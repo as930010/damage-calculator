@@ -932,7 +932,7 @@ test('內布隆襲擊戰的3%乘算只在勾選且裝備格雷特的勳章時生
   const page = await uiPage(initial);
   try {
     const { document, Event } = page.dom.window;
-    const checkbox = document.querySelector('.battle-panel > .panel-heading input[type="checkbox"]');
+    const checkbox = document.querySelector('#nephron-raid-enabled');
     assert.ok(checkbox);
     const selectEarring = name => {
       document.querySelector('button[data-slot-id="Accessory.Earring"]').click();
@@ -1264,6 +1264,15 @@ test('every canvas slot derives progress from its applicable required fields', a
   const {equipmentProgress}=await runtime.load('frontend/equipment-progress.ts');const index=createCatalogIndex(gameData);
   const fresh=()=>({...structuredClone(stateA),values:{}});
   const {getEquipmentOptionName}=await runtime.load('calculation/equipment-catalog.ts');
+  for (const [id, name] of [['Accessory.WeaponAccessory', 'Type-Q女王的勳章'], ['Accessory.Support', '命運的預言書']]) {
+    const slot = gameData.layout.slots.find(s => s.id === id);
+    const state = fresh();
+    assert.equal(equipmentProgress(slot, state, index), 'empty');
+    state.values[id] = name;
+    assert.equal(equipmentProgress(slot, state, index), 'complete');
+    delete state.values[id];
+    assert.equal(equipmentProgress(slot, state, index), 'empty');
+  }
   const pick=(state,field)=>{const mapping=index.equipmentMappings.get(field);const choices=mapping?index.equipmentItems(mapping).map(item=>getEquipmentOptionName(item,mapping.application)):index.resolveFieldChoices(field,state.values);assert.ok(choices?.length,field);state.values[field]=choices[0];};
   const fill=(slot,nephron=false)=>{
     const state=fresh();
@@ -1318,7 +1327,7 @@ test('every canvas slot derives progress from its applicable required fields', a
     for(const item of index.equipmentItems(mapping)){
       const state=fresh();state.values[slot.selectionField]=item.name;
       const group=gameData.accessoryEffects.groups.find(g=>g.selectionField===slot.selectionField),meta=item.appraisal;
-      if(meta?.canAppraise===false){assert.equal(equipmentProgress(slot,state,index),'complete');continue;}
+      if(!group || meta?.canAppraise===false){assert.equal(equipmentProgress(slot,state,index),'complete');continue;}
       assert.equal(equipmentProgress(slot,state,index),'partial');
       if(meta?.canAppraise===true&&meta.effectCount>0&&group&&meta.effectCount<=group.inputFields.length){
         const options=group.optionsByEquipmentName?.[item.name]??group.options;

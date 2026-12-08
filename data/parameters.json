@@ -53,6 +53,12 @@
   ],
   "optionalEffects": [
     {
+      "sourceId": "stage-title:suppression",
+      "stateKey": "suppressionTitleEnabled",
+      "defaultEnabled": false,
+      "stats": { "superAdaptabilityPct": 3 }
+    },
+    {
       "sourceId": "fixed-effect:pet-skill",
       "stateKey": "petSkillAttackEnabled",
       "defaultEnabled": true,

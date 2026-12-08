@@ -155,6 +155,7 @@ function legacyPayload(state: LoadoutState, data: TransferData, suppliedIndex?: 
     petSkillAttackEnabled: state.petSkillAttackEnabled ?? true,
     nutProtectionPotionEnabled: state.nutProtectionPotionEnabled === true,
     nephronRaidEnabled: state.nephronRaidEnabled === true,
+    ...(typeof state.suppressionTitleEnabled === 'boolean' ? { suppressionTitleEnabled: state.suppressionTitleEnabled } : {}),
     transcendenceSkillDamageSharePct: normalizeTranscendenceSkillDamageShare(state.transcendenceSkillDamageSharePct),
     ...(classSkillVersions ? { classSkillVersions } : {}),
     ...(bossHealthCondition ? { bossHealthCondition } : {}),
@@ -319,11 +320,13 @@ export function deserializeLoadout(raw: unknown, current: LoadoutState, data: Tr
   const petSkillAttackEnabled = typeof candidate.petSkillAttackEnabled === 'boolean' ? candidate.petSkillAttackEnabled : true;
   const nutProtectionPotionEnabled = candidate.nutProtectionPotionEnabled === true;
   const nephronRaidEnabled = candidate.nephronRaidEnabled === true;
+  const suppressionTitleEnabled = candidate.suppressionTitleEnabled === true;
   if (typeof candidate.lowerwearAlternativeEnabled !== 'boolean') clearedFields.push('強／排褲切換');
   if (!(color === '黃' || color === '綠' || color === '')) clearedFields.push('聖獸精靈石顏色');
   if (typeof candidate.petSkillAttackEnabled !== 'boolean') clearedFields.push('寵物被動');
   if (candidate.nutProtectionPotionEnabled !== undefined && typeof candidate.nutProtectionPotionEnabled !== 'boolean') clearedFields.push('特殊靈藥：努特的庇護');
   if (candidate.nephronRaidEnabled !== undefined && typeof candidate.nephronRaidEnabled !== 'boolean') clearedFields.push('內布隆襲擊戰');
+  if (candidate.suppressionTitleEnabled !== undefined && typeof candidate.suppressionTitleEnabled !== 'boolean') clearedFields.push('制壓稱號');
   normalizeOptionalEffectValues(values, index);
 
   const classSkillVersions = normalizeClassSkillVersions(candidate.classSkillVersions);
@@ -355,6 +358,7 @@ export function deserializeLoadout(raw: unknown, current: LoadoutState, data: Tr
       petSkillAttackEnabled,
       nutProtectionPotionEnabled,
       nephronRaidEnabled,
+      ...(typeof candidate.suppressionTitleEnabled === 'boolean' ? { suppressionTitleEnabled } : {}),
       transcendenceSkillDamageSharePct,
       ...(classSkillVersions ? { classSkillVersions } : {}),
       ...(bossHealthCondition ? { bossHealthCondition } : {}),

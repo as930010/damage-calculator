@@ -33,6 +33,7 @@ const semanticState = (value) => {
     schemaVersion: 3,
     nutProtectionPotionEnabled: value.nutProtectionPotionEnabled === true,
     nephronRaidEnabled: value.nephronRaidEnabled === true,
+    ...(typeof value.suppressionTitleEnabled === 'boolean' ? { suppressionTitleEnabled: value.suppressionTitleEnabled } : {}),
     transcendenceSkillDamageSharePct: Number.isInteger(value.transcendenceSkillDamageSharePct) && value.transcendenceSkillDamageSharePct >= 0 && value.transcendenceSkillDamageSharePct <= 100
       ? value.transcendenceSkillDamageSharePct : 100,
     values,
@@ -135,14 +136,17 @@ test('new optional potion and raid settings normalize legacy omissions and retai
   assert.equal(serializeLoadout(normalized.state, data).json, exported.json);
   delete legacy.nutProtectionPotionEnabled;
   delete legacy.nephronRaidEnabled;
+  delete legacy.suppressionTitleEnabled;
   const missing = parseLoadoutJson(JSON.stringify(legacy), state, data);
   assert.equal(missing.state.nutProtectionPotionEnabled, false);
   assert.equal(missing.state.nephronRaidEnabled, false);
+  assert.equal(missing.state.suppressionTitleEnabled ?? false, false);
   assert.deepEqual(missing.clearedFields, []);
-  const enabled = { ...state, nutProtectionPotionEnabled: true, nephronRaidEnabled: true };
+  const enabled = { ...state, nutProtectionPotionEnabled: true, nephronRaidEnabled: true, suppressionTitleEnabled: true };
   const restored = parseLoadoutJson(serializeLoadout(enabled, data).json, state, data);
   assert.equal(restored.state.nutProtectionPotionEnabled, true);
   assert.equal(restored.state.nephronRaidEnabled, true);
+  assert.equal(restored.state.suppressionTitleEnabled, true);
 });
 
 test("retired venue names are cleared on import", () => {

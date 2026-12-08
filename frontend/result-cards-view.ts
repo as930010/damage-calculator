@@ -138,7 +138,7 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
       const commonSources = allCommonSources.filter(source => !innerwearOrder.has(source.sourceId));
       if (firstInnerwearIndex >= 0) commonSources.splice(Math.min(firstInnerwearIndex, commonSources.length), 0, ...innerwearSources);
       else commonSources.push(...innerwearSources);
-      const passiveLabel = state.Job === 'CU' ? '精神集中' : state.Job === 'DN' ? 'DN 全新升級!' : (currentClass?.id ?? state.Job) + '自身技能';
+      const passiveLabel = state.Job === 'CU' ? '精神集中' : state.Job === 'DN' ? 'DN 全新升級!' : ['DB', 'MP'].includes(state.Job) ? state.Job + ' 解放意志' : (currentClass?.id ?? state.Job) + '自身技能';
       const passiveSourceRow = isCritDamage && currentDamage && currentDamage.result.classCritDamagePassivePct > 0
         ? `<p class="stat-source-row"><span>${h(passiveLabel)}</span><strong>+${fmt(currentDamage.result.classCritDamagePassivePct)}%</strong></p>`
         : '';

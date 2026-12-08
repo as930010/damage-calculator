@@ -99,9 +99,9 @@ export function equipmentProgress(slot: LayoutSlot, state: LoadoutState, index: 
     const mapping=index.equipmentMappings.get(slot.selectionField)!;
     const item=index.equipmentItems(mapping).find(item=>item.name===values[slot.selectionField!]);
     const appraisal=item?.appraisal;
-    if(appraisal?.canAppraise!==false){
-      const group=data.accessoryEffects.groups.find(g=>g.selectionField===slot.selectionField);
-      if(!group||!appraisal||appraisal.canAppraise!==true||!Number.isInteger(appraisal.effectCount)||!appraisal.effectCount||appraisal.effectCount>group.inputFields.length)checks.push(false);
+    const group=data.accessoryEffects.groups.find(g=>g.selectionField===slot.selectionField);
+    if(group && appraisal?.canAppraise!==false){
+      if(!appraisal||appraisal.canAppraise!==true||!Number.isInteger(appraisal.effectCount)||!appraisal.effectCount||appraisal.effectCount>group.inputFields.length)checks.push(false);
       else {const options=(group.optionsByEquipmentName?.[item!.name]??group.options).map(o=>o.name);for(const f of group.inputFields.slice(0,appraisal.effectCount))required(f,options);}
     }
   }

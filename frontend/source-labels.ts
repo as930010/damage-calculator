@@ -45,6 +45,7 @@ function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabel
     'fixed-effect:maestro-aura': 'MAESTRO光環',
     'special-potion:nut-protection': '努特的庇護',
     'nephron-raid:grett-medal': '內布隆襲擊戰',
+    'stage-title:suppression': '制壓稱號',
     'grett-medal:super-magazines': '格雷特的勳章：超級彈匣加成',
     'grett-medal:support-magazines': '格雷特的勳章：支援彈匣加成',
     'grett-medal:classic-combat-magazines': '格雷特的勳章：經典／戰鬥彈匣加成',
@@ -57,6 +58,8 @@ function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabel
     const [, classId, kind] = sourceId.split(':');
     if (kind === 'boss-damage') return classId + '自身技能';
     if (kind === 'multiplicative-crit-damage') {
+      if (classId === 'DB') return 'DB 沸騰熾血';
+      if (classId === 'MP') return 'MP 感覺擴大';
       if (sourceId === 'class-passive:CU:multiplicative-crit-damage:1') return '解放意志';
       if (sourceId === 'class-passive:MN:multiplicative-crit-damage:2') return 'MN 硝基馬達';
       if (['TB', 'BMa', 'MN', 'PO'].includes(classId)) return classId + ' 爆發模式';

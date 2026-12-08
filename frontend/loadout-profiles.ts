@@ -111,8 +111,13 @@ function validateProfileStore(data: LoadoutProfileStore): LoadoutProfileStore {
 
 /** Compare the working loadout and its baseline; omitted/null means no current baseline. */
 export function isProfileDirty(profile: SavedLoadoutProfile, current: LoadoutState, baseline: LoadoutState | null = null): boolean {
-  return canonical(snapshot(profile.loadout)) !== canonical(snapshot(current))
-    || canonical(profile.baseline ?? null) !== canonical(baseline === null ? null : snapshot(baseline));
+  const comparable = (value: LoadoutState | null | undefined) => {
+    if (value == null) return null;
+    const state = snapshot(value);
+    return { ...state, suppressionTitleEnabled: state.suppressionTitleEnabled === true };
+  };
+  return canonical(comparable(profile.loadout)) !== canonical(comparable(current))
+    || canonical(comparable(profile.baseline)) !== canonical(comparable(baseline));
 }
 
 /** Explicit persistence only. No constructor reads, startup writes or draft/history integration. */

@@ -34,7 +34,7 @@ export interface GameData {
     conditionalEffects: { sourceId: string; settingKey: string; selectorValue: string; stats: Readonly<Record<string, number>> }[];
     optionalEffects: {
       sourceId: string;
-      stateKey: "petSkillAttackEnabled" | "nutProtectionPotionEnabled" | "nephronRaidEnabled";
+      stateKey: "petSkillAttackEnabled" | "nutProtectionPotionEnabled" | "nephronRaidEnabled" | "suppressionTitleEnabled";
       defaultEnabled: boolean;
       requiredSelection?: { settingKey: string; value: string };
       stats: Readonly<Record<string, number>>;

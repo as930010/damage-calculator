@@ -4,7 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { FIELD_ID_TO_CODE, fieldIdForCode, codeForFieldId } from '../dist/frontend/field-ids.js';
 import { decodeSingle, encodeSingle, encodeLibrary } from '../dist/frontend/loadout-archive.js';
 import { exportWorkingLoadout, parseLoadoutJson } from '../dist/frontend/loadout-transfer.js';
-import { LoadoutProfiles, parseProfileBackup, profilesKey } from '../dist/frontend/loadout-profiles.js';
+import { LoadoutProfiles, parseProfileBackup, profilesKey, snapshot } from '../dist/frontend/loadout-profiles.js';
 import { createCatalogIndex } from '../dist/frontend/catalog-index.js';
 import { gameData, createRuntime } from './loadout-evaluation-harness.mjs';
 import { uiPage } from './ui-update-harness.mjs';
@@ -14,6 +14,19 @@ const history = JSON.parse(await fixture('field-map-v1'));
 const { library } = JSON.parse(await fixture('library-v1'));
 const instance = library.profiles[0].loadout;
 const catalog = createCatalogIndex(gameData);
+
+test('suppression title preserves absent and explicit boolean values in strict snapshots', () => {
+  const legacy = structuredClone(instance);
+  delete legacy.suppressionTitleEnabled;
+  assert.equal(Object.hasOwn(snapshot(legacy), 'suppressionTitleEnabled'), false);
+  for (const enabled of [false, true]) {
+    const input = { ...legacy, suppressionTitleEnabled: enabled };
+    assert.equal(snapshot(input).suppressionTitleEnabled, enabled);
+  }
+  for (const invalid of ['true', 1, null]) {
+    assert.throws(() => snapshot({ ...legacy, suppressionTitleEnabled: invalid }));
+  }
+});
 
 function assertRegistry(current, previous) {
   const ids = new Set();

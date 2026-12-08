@@ -1620,9 +1620,17 @@ async function start() {
   renderClassPicker();
   renderSkillDamageShare();
   const toggle = document.querySelector<HTMLInputElement>('#alternate')!; toggle.checked = state.lowerwearAlternativeEnabled;
+  const suppressionTitleLabel = document.createElement('label');
+  suppressionTitleLabel.className = 'toggle';
+  const suppressionTitleToggle = document.createElement('input');
+  suppressionTitleToggle.type = 'checkbox';
+  suppressionTitleToggle.checked = state.suppressionTitleEnabled === true;
+  suppressionTitleToggle.addEventListener('change', () => { state.suppressionTitleEnabled = suppressionTitleToggle.checked; update(); });
+  suppressionTitleLabel.append(suppressionTitleToggle, document.createTextNode('是否擁有「制壓」稱號'));
   const nephronRaidLabel = document.createElement('label');
   nephronRaidLabel.className = 'toggle';
   const nephronRaidToggle = document.createElement('input');
+  nephronRaidToggle.id = 'nephron-raid-enabled';
   nephronRaidToggle.type = 'checkbox';
   nephronRaidToggle.checked = state.nephronRaidEnabled;
   nephronRaidToggle.addEventListener('change', () => { state.nephronRaidEnabled = nephronRaidToggle.checked; update(); });
@@ -1647,7 +1655,7 @@ async function start() {
   };
   for (const control of [bossHealthEnabled, bossHealthComparison, bossHealthLowerwear]) control.addEventListener('change', applyBossHealthControls);
   syncBossHealthControls();
-  battleHeaderControls.append(nephronRaidLabel, bossHealthControls);
+  battleHeaderControls.append(suppressionTitleLabel, nephronRaidLabel, bossHealthControls);
   document.querySelector<HTMLElement>('.battle-panel > .panel-heading')!.append(battleHeaderControls);
   const battle = document.querySelector<HTMLElement>('#battle-settings')!;
   const battlePickers = new Map<string, { picker: HTMLElement; error: HTMLElement }>();
@@ -1691,6 +1699,7 @@ async function start() {
     renderClassPicker();
     toggle.checked = state.lowerwearAlternativeEnabled;
     nephronRaidToggle.checked = state.nephronRaidEnabled;
+    suppressionTitleToggle.checked = state.suppressionTitleEnabled === true;
     syncBossHealthControls();
     renderBattleSettings();
     renderSkillDamageShare();
@@ -1706,7 +1715,7 @@ async function start() {
     Object.assign(state, snapshot);
     // Public/legacy samples may omit these settings. A complete snapshot restore
     // must not retain properties that a later import added to the same object.
-    for (const key of ['masterBeastSpiritStoneColor', 'petSkillAttackEnabled', 'nutProtectionPotionEnabled', 'nephronRaidEnabled', 'classSkillVersions', 'bossHealthCondition'] as const) {
+    for (const key of ['masterBeastSpiritStoneColor', 'petSkillAttackEnabled', 'nutProtectionPotionEnabled', 'nephronRaidEnabled', 'suppressionTitleEnabled', 'classSkillVersions', 'bossHealthCondition'] as const) {
       if (!Object.hasOwn(snapshot, key)) delete (state as Partial<LoadoutState>)[key];
     }
     refreshConfigurationUi(previousControlSignature);
@@ -1869,6 +1878,7 @@ async function start() {
       if (baseline !== nextBaseline) baselineEvaluationCache.clear();
       baseline = nextBaseline;
       Object.assign(state, candidate);
+      if (!Object.hasOwn(candidate,'suppressionTitleEnabled')) delete state.suppressionTitleEnabled;
       if (!Object.hasOwn(candidate,'classSkillVersions')) delete state.classSkillVersions;
       if (!Object.hasOwn(candidate,'bossHealthCondition')) delete state.bossHealthCondition;
       refreshConfigurationUi(previousControlSignature, true);

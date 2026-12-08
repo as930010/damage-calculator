@@ -177,6 +177,7 @@ export interface LoadoutState {
   petSkillAttackEnabled: boolean;
   nutProtectionPotionEnabled: boolean;
   nephronRaidEnabled: boolean;
+  suppressionTitleEnabled?: boolean;
   transcendenceSkillDamageSharePct: number;
   classSkillVersions?: Record<string, boolean>;
   bossHealthCondition?: BossHealthCondition;
@@ -234,6 +235,7 @@ export function parseState(raw: string | null): LoadoutState | null {
     petSkillAttackEnabled: candidate.petSkillAttackEnabled !== false,
     nutProtectionPotionEnabled: candidate.nutProtectionPotionEnabled === true,
     nephronRaidEnabled: candidate.nephronRaidEnabled === true,
+    ...(typeof candidate.suppressionTitleEnabled === 'boolean' ? { suppressionTitleEnabled: candidate.suppressionTitleEnabled } : {}),
     transcendenceSkillDamageSharePct: normalizeTranscendenceSkillDamageShare(candidate.transcendenceSkillDamageSharePct),
     ...(classSkillVersions ? { classSkillVersions } : {}),
     ...(bossHealthCondition ? { bossHealthCondition } : {}),
@@ -241,7 +243,7 @@ export function parseState(raw: string | null): LoadoutState | null {
 }
 export function readState(defaultClass: string): LoadoutState {
   try { const stored = parseState(localStorage.getItem(stateKey)); if (stored) return stored; } catch { /* Storage is optional. */ }
-  return { schemaVersion: 3, Job: defaultClass, values: {}, lowerwearAlternativeEnabled: false, masterBeastSpiritStoneColor: "黃", petSkillAttackEnabled: true, nutProtectionPotionEnabled: false, nephronRaidEnabled: false, transcendenceSkillDamageSharePct: DEFAULT_TRANSCENDENCE_SKILL_DAMAGE_SHARE_PCT };
+  return { schemaVersion: 3, Job: defaultClass, values: {}, lowerwearAlternativeEnabled: false, masterBeastSpiritStoneColor: "黃", petSkillAttackEnabled: true, nutProtectionPotionEnabled: false, nephronRaidEnabled: false, suppressionTitleEnabled: false, transcendenceSkillDamageSharePct: DEFAULT_TRANSCENDENCE_SKILL_DAMAGE_SHARE_PCT };
 }
 export function readBaseline(): LoadoutState | null {
   try { return parseState(localStorage.getItem(baselineKey)); } catch { return null; }

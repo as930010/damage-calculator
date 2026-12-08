@@ -392,8 +392,8 @@ test('four source and production pages retain unique metadata and current footer
         const canonical = doc.querySelectorAll('head link[rel="canonical"]');
         assert.equal(canonical.length, 1);
         assert.equal(canonical[0].href, 'https://as930010.github.io/damage-calculator/' + path);
-        assert.equal(doc.querySelector('.footer-version bdi').textContent, 'v5.01.18');
-        assert.equal(doc.querySelector('.footer-updated time').dateTime, '2026-11-27');
+        assert.equal(doc.querySelector('.footer-version bdi').textContent, 'v5.02.05');
+        assert.equal(doc.querySelector('.footer-updated time').dateTime, '2026-12-08');
       } finally { dom.window.close(); }
     }
     assert.equal(new Set(descriptions).size, 4);
@@ -407,10 +407,13 @@ test('release history preserves published entries and prepends new versions with
     try {
       const list = dom.window.document.querySelector('ol.site-release-list');
       assert.ok(list);
-      const entries = [...list.children].map(li => [
+      const allEntries = [...list.children].map(li => [
         li.querySelector('strong').textContent, li.querySelector('time').dateTime, li.querySelector('p').textContent,
       ]);
+      assert.deepEqual(allEntries[0], ['v5.02.05', '2026-12-08', '新增制壓稱號功能、修正 DB、MP 被動技能致命傷害計算方式']);
+      const entries = allEntries.slice(1);
       const versions = entries.map(entry => entry[0]);
+      assert.ok(!versions.includes(allEntries[0][0]), 'new version is unique');
       assert.equal(new Set(versions).size, versions.length, 'versions are unique within release history');
       assert.deepEqual(entries[0], ['v5.01.18', '2026-11-27', '擴充隊伍技能轉換設定、記憶技能型態選擇、修正技能參照與隊伍配置介面']);
       assert.deepEqual(entries[1], ['v5.01.13', '2026-11-26', '新增職業技能轉換設定、重構隊伍增益計算並新增基礎傷害屬性設定、修正職業技能效果']);
