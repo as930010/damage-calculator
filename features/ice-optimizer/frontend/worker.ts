@@ -1,3 +1,4 @@
+import { iceSlots } from './series-order.ts';
 import { isThreeSetIceCandidate, rankIceRecommendations, searchIce } from './search.ts';
 import type { IceResult, IceSearchResult, IceStrategyMetrics } from './search.ts';
 import type { GameData } from '../../../frontend/data.ts';
@@ -17,9 +18,9 @@ self.addEventListener('message', async (event: MessageEvent<{
     const merge = (groups: readonly IceResult[], baselineDamage: number) => {
       const before = performance.now();
       const candidates = [...merged, ...groups].flatMap(group => group.alternatives ?? [group])
-        .filter(candidate => isThreeSetIceCandidate(event.data.data, candidate.choices, candidate.setNames,
+        .filter(candidate => isThreeSetIceCandidate(event.data.data, candidate.choices, candidate.seriesIds,
           event.data.constraints, event.data.state.values));
-      merged = rankIceRecommendations(candidates, baselineDamage);
+      merged = rankIceRecommendations(candidates, baselineDamage, undefined, iceSlots(event.data.data));
       mergeMs += performance.now() - before;
       return merged;
     };

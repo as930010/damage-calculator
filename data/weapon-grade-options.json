@@ -47,8 +47,8 @@
         }
       ],
       "presetByGrade": {
-        "燦爛": "red-attack-level-1-5",
-        "深淵": "red-attack-level-2"
+        "weapon-grade-brilliant": "red-attack-level-1-5",
+        "weapon-grade-abyss": "red-attack-level-2"
       },
       "settingKeys": [
         "Weapon.MagicStone.Red.1",
@@ -89,8 +89,8 @@
         }
       ],
       "presetByGrade": {
-        "燦爛": "blue-double-attack-1-5",
-        "深淵": "blue-double-attack-2"
+        "weapon-grade-brilliant": "blue-double-attack-1-5",
+        "weapon-grade-abyss": "blue-double-attack-2"
       },
       "settingKeys": [
         "Weapon.MagicStone.Blue.1",
@@ -173,8 +173,8 @@
         }
       ],
       "presetByGrade": {
-        "燦爛": "yellow-double-attack-1",
-        "深淵": "yellow-double-attack-1-5"
+        "weapon-grade-brilliant": "yellow-double-attack-1",
+        "weapon-grade-abyss": "yellow-double-attack-1-5"
       },
       "settingKeys": [
         "Weapon.MagicStone.Yellow.1",

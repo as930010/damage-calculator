@@ -1,3 +1,5 @@
+import { catalogIdentity, catalogLabel } from './catalog-identity.ts';
+import { upgradeCatalogState } from './legacy-catalog.ts';
 import { resolveSimulatorEquipmentContributions } from "../calculation/equipment-catalog.ts";
 import { resolveInnerwearSources } from "../calculation/innerwear.ts";
 import { resolveNephronArmorSources, resolveGrettMedalMagazineBonuses } from "../calculation/nephron-armor.ts";
@@ -32,6 +34,8 @@ function singleLowerwearData(data: GameData, selected: 'lowerwearA' | 'lowerwear
 
 /** UI state to supported stat sources; game arithmetic remains in calculation/. */
 export function resolveLoadoutSources(data: GameData, state: LoadoutState) {
+  state = upgradeCatalogState(state);
+  const identity = catalogIdentity(data);
   const condition = state.bossHealthCondition?.enabled ? state.bossHealthCondition : undefined;
   if (condition) {
     data = singleLowerwearData(data, condition.lowerwear);
@@ -103,10 +107,10 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState) {
     if (wearSet) groups[wearSet].push(contribution);
   }
   let lowerwearBonusSources: LoadoutCalculationInput['lowerwearBonusSources'];
-  if (text('Accessory.Earring') === '格雷特的勳章') {
+  if (text('Accessory.Earring') === 'accessories-grett-medal') {
     const bonusesFor = (wearSet: 'lowerwearA' | 'lowerwearB') => resolveGrettMedalMagazineBonuses(nephronSelections
       .filter(({ field }) => field.wearSet === 'shared' || field.wearSet === wearSet)
-      .map(({ selection }) => selection.magazine));
+      .map(({ selection }) => data.nephronArmor.magazines.find(entry => entry.id === selection.magazine)?.medalGroup));
     const lowerwearA = bonusesFor(condition?.lowerwear ?? 'lowerwearA');
     const lowerwearB = !condition && state.lowerwearAlternativeEnabled ? bonusesFor('lowerwearB') : lowerwearA;
     if (JSON.stringify(lowerwearA) === JSON.stringify(lowerwearB)) groups.shared.push(...lowerwearA);
@@ -123,7 +127,7 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState) {
     if (slot.enabledBy && !state.lowerwearAlternativeEnabled) continue;
     const chipName = text(slot.attributeField), tuning = text(slot.tuningField);
     if (!chipName && !tuning) continue;
-    const chip = data.chips.chips.find((entry) => entry.name === chipName);
+    const chip = data.chips.chips.find((entry) => entry.id === chipName);
     if (!chip || !tuning) throw new RangeError("請填完整系統芯片與芯片調校等級。");
     groups[slot.wearSet].push(resolveChipContribution(data.chips, chip.id, tuning, `chip:${slot.id}`));
   }
@@ -132,10 +136,10 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState) {
     const alternativeChip = data.chipSlots.slots.find(slot => slot.id === "lowerwearAlternative")!;
     const lowerwearAttribute = text(lowerwearChip.attributeField);
     const alternativeAttribute = text(alternativeChip.attributeField);
-    const conditionalAttributes = new Set(["強者%", "排熱%"]);
+    const conditionalAttributes = new Set(["chip-strongerPct", "chip-heatPct"]);
     if (lowerwearAttribute && lowerwearAttribute === alternativeAttribute && conditionalAttributes.has(lowerwearAttribute)
       && text(lowerwearChip.tuningField) && text(alternativeChip.tuningField)) {
-      throw new RangeError("下衣與強/排褲不可同時使用「" + lowerwearAttribute + "」芯片。請讓兩套配置分別使用「強者%」與「排熱%」，以符合 Boss 體力切換條件。");
+      throw new RangeError("下衣與強/排褲不可同時使用「" + catalogLabel(data, lowerwearChip.attributeField, lowerwearAttribute) + "」芯片。請讓兩套配置分別使用「強者%」與「排熱%」，以符合 Boss 體力切換條件。");
     }
   }
   const circuitRowsBySlot = new Map<string, CircuitBoardRow[]>();
@@ -182,11 +186,11 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState) {
   const growth = resolveWeaponGrowth(growthOptions, text(growthOptions.settingKey));
   if (growth) groups.shared.push(growth);
   for (const group of Object.values(data.weaponAppraisals.groups)) {
-    const source = resolveNamedStatOption(group.options, text(group.settingKey), `weapon-appraisal:${group.settingKey}`);
+    const source = resolveNamedStatOption(group.options, text(group.settingKey), `weapon-appraisal:${group.settingKey}`, 'id');
     if (source) groups.shared.push(source);
   }
   for (const fieldId of data.giantStones.settingKeys) {
-    const source = resolveNamedStatOption(data.giantStones.options, text(fieldId), `giant-stone:${fieldId}`);
+    const source = resolveNamedStatOption(data.giantStones.options, text(fieldId), `giant-stone:${fieldId}`, 'id');
     if (source) groups.shared.push(source);
   }
   for (const colorGroup of data.weaponGrades.colorGroups) {
@@ -194,8 +198,8 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState) {
     const presetOption = colorGroup.options.find(option => option.id === presetId);
     const hasSavedSlotSelection = colorGroup.settingKeys.some(fieldId => values[fieldId] !== undefined);
     for (const [index, fieldId] of colorGroup.settingKeys.entries()) {
-      const selection = hasSavedSlotSelection ? text(fieldId) : presetOption?.name ?? "";
-      const source = resolveNamedStatOption(colorGroup.options, selection, `weapon-magic-stone:${colorGroup.id}:${index + 1}`);
+      const selection = hasSavedSlotSelection ? text(fieldId) : presetOption?.id ?? "";
+      const source = resolveNamedStatOption(colorGroup.options, selection, `weapon-magic-stone:${colorGroup.id}:${index + 1}`, 'id');
       if (source) groups.shared.push(source);
     }
   }
@@ -205,7 +209,7 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState) {
     const mapping = data.mapping.selections.find(entry => entry.selectionField === group.selectionField);
     const itemName = text(group.selectionField);
     if (!mapping || !itemName) continue;
-    const item = data.catalogs[mapping.catalogFile]?.items.find(entry => entry.slotId === group.slotId && entry.name === itemName);
+    const item = data.catalogs[mapping.catalogFile]?.items.find(entry => entry.slotId === group.slotId && entry.id === itemName);
     const appraisal = item?.appraisal;
     if (!appraisal || appraisal.canAppraise === null || appraisal.effectCount === null) continue;
     if (appraisal.canAppraise) {
@@ -224,11 +228,11 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState) {
     .map(entry => entry.selectionField);
   const rightIceFields = data.mapping.selections.filter(entry => entry.catalogFile.endsWith("right-ice.json")).map(entry => entry.selectionField);
   groups.shared.push(
-    ...resolveRightIceSetEffects(data.rightIceSets, rightIceFields.map(text), data.rightIceSets.selectionFields.map(text)),
+    ...resolveRightIceSetEffects(data.rightIceSets, rightIceFields.map(field => identity.fields.get(field)?.get(text(field))?.item?.seriesId), data.rightIceSets.selectionFields.map(text)),
       ...resolveResonanceEffects(data.resonance, Object.fromEntries(data.resonance.effects.map(effect => [effect.settingKey, values[effect.settingKey]]))),
     ...resolveRaidSetEffects(data.raidSets, accessoryFields.map(text), weapon),
   );
-  const atmaPieces = accessoryFields.map(text).filter(name => name.includes("亞特瑪")).length;
+  const atmaPieces = accessoryFields.filter(field => identity.fields.get(field)?.get(text(field))?.item?.atmaPiece).length;
   groups.shared.push(...resolveAtmaSetEffects(data.atma, atmaPieces, text("Atma.Element"), text("Atma.Color")));
   groups.shared.push(...resolveMasterBeastEffects(data.masterBeast, {
     armorSkill: readBeastSkillSelection(beastArmorSkillFields, values),
@@ -252,7 +256,7 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState) {
   const selectedSpiritRecords = resolveSpiritRecordSelections(data.spiritRecord, selectedSpiritClasses);
   groups.shared.push(...resolveSpiritRecordEffects(data.spiritRecord, state.Job, data.classes.classes.find(entry => entry.id === state.Job)!.attackType, selectedSpiritRecords));
   const addNamedOption = (catalog: readonly import("../calculation/equipment-effects.ts").NamedStatOption[], fieldId: string, source: string) => {
-    const contribution = resolveNamedStatOption(catalog, text(fieldId), `${source}:${fieldId}`);
+    const contribution = resolveNamedStatOption(catalog, text(fieldId), `${source}:${fieldId}`, identity.fields.has(fieldId) ? "id" : "name");
     if (contribution) groups.shared.push(contribution);
   };
   addNamedOption(data.otherEffects.titles, "Effect.Title", "title");

@@ -1,10 +1,11 @@
-import { getEquipmentOptionName, type EquipmentCatalogItem, type SimulatorEquipmentSelectionMapping } from '../calculation/equipment-catalog.ts';
+import { legacyCatalogId } from './legacy-catalog.ts';
+import { catalogIdentity, resetCatalogIdentity } from './catalog-identity.ts';
+import type { EquipmentCatalogItem, SimulatorEquipmentSelectionMapping } from '../calculation/equipment-catalog.ts';
 import type { GameData } from './data.ts';
 import { createValidationCatalogIndex } from './input-validation.ts';
 import { createClassCodeResolver } from './class-code.ts';
 import { UNRELATED_TRANSFORMATION } from '../calculation/transformation-selections.ts';
 import { beastSkillEnabledChoices, beastSkills, beastSkillValueChoices } from '../calculation/beast-armor-skill.ts';
-import { abyssWeapon, defaultWeapon, weaponTypeField } from '../calculation/weapon-types.ts';
 
 export type CatalogData = Pick<GameData,
   | 'classes' | 'mapping' | 'catalogs' | 'simulatorInputs' | 'masterBeast'
@@ -52,20 +53,16 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
     ...mapping, catalogFile: data.mapping.magicStoneSelections.catalogFile, slotId: data.mapping.magicStoneSelections.slotId,
   });
 
+  resetCatalogIdentity(data);
+  const identity = catalogIdentity(data);
   const resolvers = new Map<string, (values: Values) => Choices>();
   const register = (fields: readonly string[], resolve: (values: Values) => Choices) => {
     for (const field of fields) if (!resolvers.has(field)) resolvers.set(field, resolve);
   };
   const names = (options: readonly { name: string }[]) => memoizeChoices(() => options.map(entry => entry.name));
-  register(['Effect.Title'], names(data.otherEffects.titles));
-  register(['Effect.Consumable'], names(data.otherEffects.consumables));
-  register(['Effect.Environment'], names(data.otherEffects.environments));
-  register(['Peak.Option'], names(data.otherEffects.peakOptions));
-  register(['Pet.Passive'], names(data.pets.options));
   register(['Atma.Element'], memoizeChoices(() => ['火焰', '流水', '草木']));
   register(['Atma.Color'], memoizeChoices(() => ['藍色', '綠色', '紫色', '米色']));
   register(['MasterBeast.OverallPotential'], memoizeChoices(() => data.masterBeast.options.filter(entry => entry.category === 'overall').map(entry => entry.name)));
-  for (const entry of data.otherEffects.binaryEffects) register([entry.settingKey], names(entry.options));
   for (const entry of data.otherEffects.guildFountain) register([entry.settingKey], names(entry.options));
   if (data.colorSetEffects.settingKey) register([data.colorSetEffects.settingKey], names(data.colorSetEffects.options));
   register(data.spiritRecord.classSelectors.settingKeys, () => spiritClassCodes);
@@ -74,16 +71,14 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
   const transformNames = names(data.nephronArmor.transformations);
   const transformTiers = firstBy(data.nephronArmor.transformations, entry => entry.name);
   const tiersByName = new Map([...transformTiers].map(([name, entry]) => [name, memoizeChoices(() => entry.tierValuesPct.map(value => value / 100))]));
-  const magazines = names(data.nephronArmor.magazines);
   const magazineLevels = memoizeChoices(() => [...data.nephronArmor.levelLabels]);
   const fixedMagazineLevels = new Map(data.nephronArmor.magazines.filter(entry => entry.fixedLevel !== undefined)
-    .map(entry => [entry.name, Object.freeze([`Lv.${entry.fixedLevel}`])] as const));
+    .map(entry => [entry.id, Object.freeze([`Lv.${entry.fixedLevel}`])] as const));
   for (const field of data.nephronArmor.fields) {
     for (const transform of field.transformFields) {
       register([transform.attributeField], transformNames);
       register([transform.valueField], values => tiersByName.get(values[transform.attributeField] as string)?.() ?? emptyChoices);
     }
-    register([field.magazineField], magazines);
     register([field.magazineLevelField], values => fixedMagazineLevels.get(String(values[field.magazineField] ?? '')) ?? magazineLevels());
   }
   const armorEnhancements = memoizeChoices(() => Object.keys(data.innerwear.enhancementStats).map(level => `Lv.${level}`));
@@ -92,35 +87,27 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
     const innerwear = innerwearById.get(slot.innerwearId);
     if (innerwear) { register([innerwear.enhancementField], armorEnhancements); register([innerwear.forgingField], forging); }
   }
-  register([data.weaponGrades.settingKey], names(data.weaponGrades.options));
-  for (const group of data.weaponGrades.colorGroups) register(group.settingKeys, names(group.options));
   register(['Weapon.ENHC'], memoizeChoices(() => Object.keys(data.attack.weaponEnhancementFactors).map(level => `Lv.${level}`)));
-  register([weaponTypeField], memoizeChoices(() => [abyssWeapon, defaultWeapon]));
   register([data.growth.settingKey], names(data.growth.levels));
   register([data.growth.abyss.settingKey], names(data.growth.abyss.levels));
-  const appraisals = names(data.appraisals.options);
-  for (const slot of data.appraisals.slots) register(slot.inputFields, appraisals);
   const contextualAppraisals = new Set<string>();
   for (const group of data.accessoryEffects.groups) {
-    const shared = names(group.options);
-    const overrides = new Map(Object.entries(group.optionsByEquipmentName ?? {}).map(([name, options]) => [name, names(options)]));
+    const ids = (options: typeof group.options) => memoizeChoices(() => options.map(entry => entry.id));
+    if (!group.optionsByEquipmentId) continue;
+    const shared = ids(group.options);
+    const overrides = new Map(Object.entries(group.optionsByEquipmentId ?? {}).map(([name, options]) => [name, ids(options)]));
     if (overrides.size) for (const field of group.inputFields) contextualAppraisals.add(field);
     register(group.inputFields, values => (overrides.get(String(values[group.selectionField] ?? '')) ?? shared)());
   }
   const circuits = memoizeChoices(() => [...Object.keys(data.circuits.statKeyByAttributeName), '無關傷害']);
   for (const input of data.circuits.inputs) register([input.attributeField], circuits);
-  const chipNames = names(data.chips.chips);
-  const chipTunings = new Map([...firstBy(data.chips.chips, entry => entry.name)].map(([name, entry]) =>
+  const chipTunings = new Map([...firstBy(data.chips.chips, entry => entry.id)].map(([name, entry]) =>
     [name, memoizeChoices(() => entry.tuningLevels.map(level => level.level))]));
   for (const slot of data.chipSlots.slots) {
-    register([slot.attributeField], chipNames);
     register([slot.tuningField], values => chipTunings.get(values[slot.attributeField] as string)?.() ?? emptyChoices);
   }
-  for (const group of Object.values(data.weaponAppraisals.groups)) register([group.settingKey], names(group.options));
-  register(data.giantStones.settingKeys, names(data.giantStones.options));
   const transformations = memoizeChoices(() => [...data.transformations.options, UNRELATED_TRANSFORMATION]);
   for (const slot of data.transformations.slots) register([slot.choiceField], transformations);
-  register(data.rightIceSets.selectionFields, memoizeChoices(() => [...new Set(data.rightIceSets.effects.map(entry => entry.setName))]));
   for (const skill of beastSkills) {
     register([skill.enabled], () => beastSkillEnabledChoices);
     register([skill.effect], memoizeChoices(() => skill.effects.map(effect => effect.id)));
@@ -137,14 +124,6 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
   }
 
   const catalogItems = new Map<string, readonly EquipmentCatalogItem[]>();
-  for (const application of ['armor', 'weapon'] as const) {
-    const stones = data.mapping.magicStoneSelections;
-    // Fields without a legacy validation list use the equipment mapping directly.
-    const fields = stones.inputGroups.filter(group => group.application === application && validationCatalog(group.selectionField));
-    register(fields.map(group => group.selectionField), memoizeChoices(() =>
-      activeCatalogItems(stones.catalogFile).filter(item => item.slotId === stones.slotId)
-        .map(item => getEquipmentOptionName(item, application))));
-  }
   function activeCatalogItems(file: string) {
     if (!Object.hasOwn(data.catalogs, file)) return emptyItems;
     let items = catalogItems.get(file);
@@ -154,28 +133,32 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
   const codes = new Map<string, number>();
   const codeForItem = (id: string) => { let code = codes.get(id); if (code === undefined) { code = equipmentTransferCode(id); codes.set(id, code); } return code; };
   const groups = new Map<string, { items: readonly EquipmentCatalogItem[];
-    byName?: ReadonlyMap<string, readonly EquipmentCatalogItem[]>; byCode?: ReadonlyMap<number, readonly EquipmentCatalogItem[]> }>();
+    byId?: ReadonlyMap<string, EquipmentCatalogItem | null>;
+    byCode?: ReadonlyMap<number, readonly EquipmentCatalogItem[]> }>();
   function equipmentGroup(mapping: SimulatorEquipmentSelectionMapping) {
     const key = JSON.stringify([mapping.catalogFile, mapping.slotId, mapping.application]);
     let group = groups.get(key);
     if (!group) {
-      const items = Object.freeze(activeCatalogItems(mapping.catalogFile).filter(item => item.slotId === mapping.slotId));
+      const items = Object.freeze(activeCatalogItems(mapping.catalogFile).filter(item => item.slotId === mapping.slotId && (!item.targetApplications || mapping.application && item.targetApplications[mapping.application])));
       group = { items }; groups.set(key, group);
     }
     return group;
   }
-  function matchEquipment(mapping: SimulatorEquipmentSelectionMapping, name: string) {
+  function equipmentById(mapping: SimulatorEquipmentSelectionMapping, id: unknown) {
+    if (typeof id !== 'string') return null;
     const group = equipmentGroup(mapping);
-    if (!group.byName) {
-      const byName = new Map<string, EquipmentCatalogItem[]>();
-      for (const item of group.items) try {
-        const label = getEquipmentOptionName(item, mapping.application);
-        const matches = byName.get(label) ?? []; matches.push(item); byName.set(label, matches);
-      } catch { /* Transfer historically ignores unavailable application labels. */ }
-      for (const matches of byName.values()) Object.freeze(matches);
-      group.byName = byName;
+    if (!group.byId) {
+      const byId = new Map<string, EquipmentCatalogItem | null>();
+      for (const item of group.items) byId.set(item.id, byId.has(item.id) ? null : item);
+      group.byId = byId;
     }
-    return group.byName.get(name) ?? emptyItems;
+    return group.byId.get(id) ?? null;
+  }
+  function matchEquipment(mapping: SimulatorEquipmentSelectionMapping, name: string) {
+    let id;
+    try { id = legacyCatalogId(mapping.selectionField, name); } catch { return emptyItems; }
+    const item = equipmentById(mapping, id);
+    return item ? [item] : emptyItems;
   }
   function resolveEquipmentCode(mapping: SimulatorEquipmentSelectionMapping, code: unknown) {
     if (typeof code !== 'number' || !Number.isInteger(code) || code < 0 || code > 0xffffffff) return null;
@@ -192,7 +175,15 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
     const matches = group.byCode.get(code);
     return matches?.length === 1 ? matches[0] : null;
   }
+  const idChoices = new Map<ReadonlyMap<string, unknown>, () => Choices>();
   function resolveFieldChoices(fieldId: string, values: Values): Choices | null {
+    if (contextualAppraisals.has(fieldId)) return resolvers.get(fieldId)!(values);
+    const ids = identity.fields.get(fieldId);
+    if (ids) {
+      let choices = idChoices.get(ids);
+      if (!choices) { choices = memoizeChoices(() => [...ids.keys()]); idChoices.set(ids, choices); }
+      return choices();
+    }
     const custom = resolvers.get(fieldId);
     if (custom) return custom(values);
     if (/^MasterBeast\..+\.Mirror\.\d+\.Attribute$/.test(fieldId)) return mirror();
@@ -211,7 +202,7 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
     equipmentMappings: mappings as ReadonlyMap<string, SimulatorEquipmentSelectionMapping>, activeCatalogItems,
     equipmentItems: (mapping: SimulatorEquipmentSelectionMapping) => equipmentGroup(mapping).items,
     equipmentCode: codeForItem,
-    matchEquipment, resolveEquipmentCode,
+    equipmentById, matchEquipment, resolveEquipmentCode,
     resolveFieldChoices,
   });
 }

@@ -5,12 +5,6 @@
     {
       "id": "raid-set-21",
       "name": "空中要塞的遺產",
-      "matchTerms": [
-        "死龍遺言",
-        "Type-Q女王的勳章",
-        "命運的預言書",
-        "靈魂的枷鎖"
-      ],
       "implicitPieces": 0,
       "pieceCountCap": 3,
       "tiers": [
@@ -28,17 +22,25 @@
             "bleedDamagePct": 5
           }
         }
+      ],
+      "memberGroups": [
+        [
+          "weapon-dragon"
+        ],
+        [
+          "accessories-55f06471666f"
+        ],
+        [
+          "accessories-7c03d2195006"
+        ],
+        [
+          "accessories-9fda9b758b7f"
+        ]
       ]
     },
     {
       "id": "raid-set-18",
       "name": "銳利的深淵",
-      "matchTerms": [
-        "深淵暗鬼",
-        "暗鬼的徽章",
-        "夢緣香爐",
-        "夢繞氣息"
-      ],
       "implicitPieces": 0,
       "pieceCountCap": 3,
       "tiers": [
@@ -55,16 +57,25 @@
             "bleedDamagePct": 3
           }
         }
+      ],
+      "memberGroups": [
+        [
+          "weapon-abyss"
+        ],
+        [
+          "accessories-c26cb94abffc"
+        ],
+        [
+          "accessories-4d58c9af9855"
+        ],
+        [
+          "accessories-dream-wrapped-breath"
+        ]
       ]
     },
     {
       "id": "raid-set-12",
       "name": "12襲擊套效",
-      "matchTerms": [
-        "火魔的印記",
-        "魔族之眼",
-        "不息之火"
-      ],
       "implicitPieces": 0,
       "pieceCountCap": 3,
       "tiers": [
@@ -80,6 +91,14 @@
             "polarizationPct": 5
           }
         }
+      ],
+      "memberGroups": [
+        [
+          "accessories-6903afb73192"
+        ],
+        [
+          "accessories-5267ea0433a4"
+        ]
       ]
     }
   ]

@@ -157,7 +157,7 @@ test('restore preview can cancel, merge collision copies, and replace without lo
   const before=p.storage.getItem('dab-loadout-v1'),base=p.storage.getItem('dab-baseline-v1');
   const formal=saved(p);
   for(const state of [formal.profiles[0].loadout,formal.profiles[0].baseline]){
-    for(const field of ['Accessory.FaceBottom.Appraisal.1','Accessory.FaceBottom.Appraisal.2','Accessory.FaceBottom.Appraisal.3','Accessory.Ring1.Appraisal.1','Accessory.Ring1.Appraisal.2']) state.values[field]='無關傷害';
+    for(const field of ['Accessory.FaceBottom.Appraisal.1','Accessory.FaceBottom.Appraisal.2','Accessory.FaceBottom.Appraisal.3','Accessory.Ring1.Appraisal.1','Accessory.Ring1.Appraisal.2']) state.values[field]='appraisal-neutral';
     state.values['Stage.Adapt']='0';
     state.values['Stage.CritRatePenalty']='';
   }
@@ -329,7 +329,7 @@ test('explicit unrelated appraisals survive legacy decode, restart and a second 
     await p.importJson(JSON.stringify(json));
     reopened = await pageFor({draftState:working(p)});
     const restored = decodeSingle(await reopened.exportJson());
-    for (const key of keys) assert.equal(restored.values[key], '無關傷害');
+    for (const key of keys) assert.equal(restored.values[key], 'appraisal-neutral');
     assert.doesNotMatch(reopened.doc.querySelector('#transfer-status').textContent,/鑑定選項/);
     delete json.values[FIELD_ID_TO_CODE[keys[0]]];
     json.values[FIELD_ID_TO_CODE[keys[1]]] = '非法鑑定值';

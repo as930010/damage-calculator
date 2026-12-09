@@ -8,6 +8,7 @@ const readJson = async path => JSON.parse(await readFile(new URL(`../data/${path
 const [armor, innerwear, attack] = await Promise.all([
   readJson('nephron-armor-rules.json'), readJson('innerwear-rules.json'), readJson('attack-parameters.json'),
 ]);
+const medalGroups = names => names.map(name => armor.magazines.find(magazine => magazine.name === name)?.medalGroup);
 const statsFor = sourceList => Object.assign({}, ...sourceList.map(source => source.stats));
 
 test('support and super I/II magazines force level one without providing intrinsic damage stats', () => {
@@ -16,7 +17,7 @@ test('support and super I/II magazines force level one without providing intrins
     assert.ok(magazine); assert.equal(magazine.fixedLevel, 1);
     for (const level of [undefined, '', 'Lv.1', 'Lv.6', 3]) {
       const sources = resolveNephronArmorSources(armor, [{
-        slotId: 'upper', enhancement: 'Lv.10', transformations: [{},{},{}], magazine: name, magazineLevel: level,
+        slotId: 'upper', enhancement: 'Lv.10', transformations: [{},{},{}], magazine: magazine.id, magazineLevel: level,
       }]);
       assert.deepEqual(statsFor(sources), {});
       assert.equal(sources[0].sourceId, `nephron-magazine:upper:${magazine.id}:Lv.1`);
@@ -25,10 +26,10 @@ test('support and super I/II magazines force level one without providing intrins
   for (const name of ['超級彈匣I', '超級彈匣II']) {
     assert.deepEqual(armor.magazines.find(entry => entry.name === name).otherEffects, armor.magazines.find(entry => entry.name === '支援彈匣I').otherEffects);
   }
-  assert.deepEqual(resolveGrettMedalMagazineBonuses(['超級彈匣I', '超級彈匣II']), [
+  assert.deepEqual(resolveGrettMedalMagazineBonuses(medalGroups(['超級彈匣I', '超級彈匣II'])), [
     { sourceId: 'grett-medal:super-magazines', stats: { multiplicativeDamagePct: 1 } },
   ]);
-  assert.deepEqual(resolveGrettMedalMagazineBonuses(['支援彈匣I', '支援彈匣II']), [
+  assert.deepEqual(resolveGrettMedalMagazineBonuses(medalGroups(['支援彈匣I', '支援彈匣II'])), [
     { sourceId: 'grett-medal:support-magazines', stats: { multiplicativeDamagePct: 1.5 } },
   ]);
 });
@@ -41,26 +42,26 @@ test('Grett medal magazine bonuses use exactly one tier for 0, 1, 2 and 3 magazi
     ['戰鬥彈匣', 'classic-combat-magazines', 'multiplicativeCritDamagePct', [0, 0.5, 1, 1]],
   ]) {
     for (let count = 0; count <= 3; count++) {
-      // Synthetic full names exercise caps without adding equipment to the game catalog.
-      const names = Array.from({ length: count }, (_, index) => `${prefix}[測試${index + 1}]`);
-      assert.deepEqual(resolveGrettMedalMagazineBonuses(names), count === 0 ? []
+      // Exercise the family cap independently of the equipment uniqueness check.
+      const groups = Array(count).fill(armor.magazines.find(item => item.name.startsWith(prefix)).medalGroup);
+      assert.deepEqual(resolveGrettMedalMagazineBonuses(groups), count === 0 ? []
         : [{ sourceId: `grett-medal:${sourceId}`, stats: { [statKey]: tiers[count] } }]);
     }
   }
 });
 
 test('Grett medal magazine groups coexist and classic plus combat magazines share one capped bonus', () => {
-  const result = resolveGrettMedalMagazineBonuses([
+  const result = resolveGrettMedalMagazineBonuses(medalGroups([
     '超級彈匣[極度緩慢]', '超級彈匣[推進器]',
-    '支援彈匣[測試1]', '支援彈匣[測試2]', '支援彈匣[測試3]',
+    '支援彈匣I', '支援彈匣II', '支援彈匣I',
     '經典彈匣Type - I', '戰鬥彈匣Type - I', '戰鬥彈匣Type - II', '其他彈匣', '',
-  ]);
+  ]));
   assert.deepEqual(result, [
     { sourceId: 'grett-medal:super-magazines', stats: { multiplicativeDamagePct: 1 } },
     { sourceId: 'grett-medal:support-magazines', stats: { multiplicativeDamagePct: 1.5 } },
     { sourceId: 'grett-medal:classic-combat-magazines', stats: { multiplicativeCritDamagePct: 1 } },
   ]);
-  assert.deepEqual(resolveGrettMedalMagazineBonuses(['經典彈匣Type - I', '戰鬥彈匣Type - I']), [result[2]]);
+  assert.deepEqual(resolveGrettMedalMagazineBonuses(medalGroups(['經典彈匣Type - I', '戰鬥彈匣Type - I'])), [result[2]]);
 });
 
 test('百億內裝鍛造的強烈技傷與超越技傷門檻、數值相同', () => {
@@ -181,16 +182,16 @@ test('all Nephron magazines retain their specified values and resolve the advert
       : magazine.id === 'super-booster' ? [0.5,1,1.5,2,3,4] : regular, magazine.name);
   }
   const slow = resolveNephronArmorSources(armor, [{
-    slotId:'upper', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'超級彈匣[極度緩慢]', magazineLevel:'Lv.5',
+    slotId:'upper', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'super-extreme-slow', magazineLevel:'Lv.5',
   }]);
   assert.deepEqual(statsFor(slow), { multiplicativeDamagePct: 2.5 });
   const booster = resolveNephronArmorSources(armor, [{
-    slotId:'upper', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'超級彈匣[推進器]', magazineLevel:'Lv.6',
+    slotId:'upper', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'super-booster', magazineLevel:'Lv.6',
   }]);
   assert.deepEqual(statsFor(booster), { polarizationPct: -10, superAdaptabilityPct: 4 });
   assert.throws(() => resolveNephronArmorSources(armor, [
-    { slotId:'upper', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'戰鬥彈匣Type - I', magazineLevel:'Lv.1' },
-    { slotId:'gloves', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'戰鬥彈匣Type - I', magazineLevel:'Lv.1' },
+    { slotId:'upper', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'combat-type-i', magazineLevel:'Lv.1' },
+    { slotId:'gloves', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'combat-type-i', magazineLevel:'Lv.1' },
   ]), /不可重複/);
 });
 
@@ -232,7 +233,7 @@ test('every Nephron magazine level resolves to its mapped stat and duplicate rul
     for (const [index, value] of magazine.levelValuesPct.entries()) {
       const sources = resolveNephronArmorSources(armor, [{
         slotId: 'upper', enhancement: 'Lv.10', transformations: [{},{},{}],
-        magazine: magazine.name, magazineLevel: 'Lv.' + (index + 1),
+        magazine: magazine.id, magazineLevel: 'Lv.' + (index + 1),
       }]);
       const expected = { ...(magazine.baseStats ?? {}) };
       const statKey = magazine.levelStatKey ?? magazine.statKey;
@@ -244,16 +245,16 @@ test('every Nephron magazine level resolves to its mapped stat and duplicate rul
     }
   }
   assert.throws(() => resolveNephronArmorSources(armor, [
-    { slotId:'upper', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'戰鬥彈匣Type - I', magazineLevel:'Lv.4' },
-    { slotId:'gloves', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'戰鬥彈匣Type - I', magazineLevel:'Lv.4' },
+    { slotId:'upper', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'combat-type-i', magazineLevel:'Lv.4' },
+    { slotId:'gloves', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'combat-type-i', magazineLevel:'Lv.4' },
   ]), /不可重複/);
   assert.throws(() => resolveNephronArmorSources(armor, [
-    { slotId:'upper', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'戰鬥彈匣Type - I', magazineLevel:'Lv.4' },
-    { slotId:'gloves', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'戰鬥彈匣Type - I', magazineLevel:'Lv.5' },
+    { slotId:'upper', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'combat-type-i', magazineLevel:'Lv.4' },
+    { slotId:'gloves', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'combat-type-i', magazineLevel:'Lv.5' },
   ]), /相同名稱/);
   assert.doesNotThrow(() => resolveNephronArmorSources(armor, [
-    { slotId:'upper', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'超級彈匣[極度緩慢]', magazineLevel:'Lv.4' },
-    { slotId:'gloves', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'超級彈匣[推進器]', magazineLevel:'Lv.4' },
+    { slotId:'upper', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'super-extreme-slow', magazineLevel:'Lv.4' },
+    { slotId:'gloves', enhancement:'Lv.10', transformations:[{},{},{}], magazine:'super-booster', magazineLevel:'Lv.4' },
   ]));
 });
 
@@ -294,8 +295,8 @@ test('Nephron enhancement Lv.10 and Lv.11 bonuses persist at higher supported le
 
 test('duplicate magazines compare normalized levels, including numeric aliases', () => {
   assert.throws(() => resolveNephronArmorSources(armor, [
-    { slotId: 'upper', enhancement: 'Lv.10', transformations: [{},{},{}], magazine: '戰鬥彈匣Type - I', magazineLevel: 'Lv.1' },
-    { slotId: 'gloves', enhancement: 'Lv.10', transformations: [{},{},{}], magazine: '戰鬥彈匣Type - I', magazineLevel: 1 },
+    { slotId: 'upper', enhancement: 'Lv.10', transformations: [{},{},{}], magazine: 'combat-type-i', magazineLevel: 'Lv.1' },
+    { slotId: 'gloves', enhancement: 'Lv.10', transformations: [{},{},{}], magazine: 'combat-type-i', magazineLevel: 1 },
   ]), /不可重複/);
 });
 

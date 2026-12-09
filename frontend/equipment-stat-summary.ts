@@ -23,16 +23,20 @@ export function createEquipmentStatSummary(attributes: readonly Pick<AttributeMe
       : { name, suffix: '' },
   ]));
 
-  return (stats: Readonly<Record<string, number>>) => Object.entries(stats)
-    .filter(([, value]) => value !== 0)
-    .sort(([left], [right]) => {
-      const byRank = (rankByKey.get(left) ?? equipmentStatOrder.length)
-        - (rankByKey.get(right) ?? equipmentStatOrder.length);
-      return byRank || (left < right ? -1 : left > right ? 1 : 0);
-    })
-    .map(([key, value]) => {
-      const display = displayByKey.get(key);
-      return `${display?.name ?? key} ${formatNumber(value)}${display?.suffix ?? ''}`;
-    })
-    .join(' · ');
+  return (stats: Readonly<Record<string, number>>) => {
+    const sameAttack = stats.physicalAttack === stats.magicalAttack && stats.physicalAttack !== undefined;
+    return Object.entries(stats)
+      .filter(([key, value]) => value !== 0 && !(sameAttack && key === 'magicalAttack'))
+      .sort(([left], [right]) => {
+        const byRank = (rankByKey.get(left) ?? equipmentStatOrder.length)
+          - (rankByKey.get(right) ?? equipmentStatOrder.length);
+        return byRank || (left < right ? -1 : left > right ? 1 : 0);
+      })
+      .map(([key, value]) => {
+        if (sameAttack && key === 'physicalAttack') return `攻擊力 ${formatNumber(value)}`;
+        const display = displayByKey.get(key);
+        return `${display?.name ?? key} ${formatNumber(value)}${display?.suffix ?? ''}`;
+      })
+      .join(' · ');
+  };
 }

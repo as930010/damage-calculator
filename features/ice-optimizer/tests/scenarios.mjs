@@ -1,3 +1,11 @@
+import { upgradeCatalogState, legacyCatalogId } from '../../../dist/frontend/legacy-catalog.js';
+
+export function historicalChoices(values) {
+  return Object.fromEntries(Object.entries(values).map(([field, name]) => [field, legacyCatalogId(field,name)]));
+}
+export function seriesOf(data, id) {
+  return data.catalogs['equipment/right-ice.json'].items.find(item => item.id === id)?.seriesId;
+}
 /** Fixed, independent seeds for the 20 optimizer quality scenarios. */
 export function iceScenario(data, example, index) {
   if (!Number.isInteger(index) || index < 0 || index >= 20) throw new RangeError('Scenario index must be 0–19.');
@@ -13,7 +21,7 @@ export function iceScenario(data, example, index) {
     }
     return values;
   };
-  const state = structuredClone(example);
+  const state = structuredClone(upgradeCatalogState(example));
   const right = data.mapping.selections.filter(entry => entry.catalogFile === 'equipment/right-ice.json');
   const classes = data.classes.classes.filter(entry => entry.active).map(entry => entry.id);
   state.Job = classes[(index * 17 + 3) % classes.length];
@@ -22,15 +30,15 @@ export function iceScenario(data, example, index) {
   state.values['Stage.CritRatePenalty'] = pick(stageOptions('Stage.CritRatePenalty'));
   const earring = data.mapping.selections.find(entry => entry.selectionField === 'Accessory.Earring');
   state.values['Accessory.Earring'] = pick(data.catalogs[earring.catalogFile].items
-    .filter(item => item.active && item.slotId === earring.slotId).map(item => item.name));
-  state.values['Effect.Consumable'] = pick(data.otherEffects.consumables.map(item => item.name));
-  state.values['Effect.Environment'] = pick(data.otherEffects.environments.map(item => item.name));
+    .filter(item => item.active && item.slotId === earring.slotId).map(item => item.id));
+  state.values['Effect.Consumable'] = pick(data.otherEffects.consumables.map(item => item.id));
+  state.values['Effect.Environment'] = pick(data.otherEffects.environments.map(item => item.id));
   state.nutProtectionPotionEnabled = random() < 0.5;
   state.petSkillAttackEnabled = random() < 0.5;
   for (const entry of right) {
     const names = [...new Set(data.catalogs[entry.catalogFile].items
-      .filter(item => item.active && item.slotId === entry.slotId && !['神埃', '騎士團'].includes(item.name))
-      .map(item => item.name))];
+      .filter(item => item.active && item.slotId === entry.slotId && item.seriesId && item.seriesId !== 'ice-series-01')
+      .map(item => item.id))];
     if (!names.length) throw new RangeError(`Scenario has no equipped option for ${entry.selectionField}.`);
     state.values[entry.selectionField] = pick(names);
   }
@@ -40,16 +48,16 @@ export function iceScenario(data, example, index) {
 
 /** A small real-data domain retaining exactly-2 and at-least-3 set interactions. */
 export function smallIceScenario(data, example, index) {
-  const tiny = structuredClone(data), names = ['幻影面紗', '真理假面'];
+  const tiny = structuredClone(data), names = ['ice-series-12', 'ice-series-11'];
   const right = tiny.mapping.selections.filter(entry => entry.catalogFile === 'equipment/right-ice.json');
   const selected = right.filter(entry => tiny.catalogs[entry.catalogFile].items.some(item => item.active
-    && item.slotId === entry.slotId && names.includes(item.name))).slice(0, 4);
+    && item.slotId === entry.slotId && names.includes(item.seriesId))).slice(0, 4);
   const fields = new Set(selected.map(entry => entry.selectionField));
   tiny.mapping.selections = tiny.mapping.selections.filter(entry => entry.catalogFile !== 'equipment/right-ice.json'
     || fields.has(entry.selectionField));
   tiny.catalogs['equipment/right-ice.json'].items = tiny.catalogs['equipment/right-ice.json'].items.filter(item =>
-    names.includes(item.name) && selected.some(entry => entry.slotId === item.slotId));
-  tiny.rightIceSets.effects = tiny.rightIceSets.effects.filter(effect => names.includes(effect.setName));
+    names.includes(item.seriesId) && selected.some(entry => entry.slotId === item.slotId));
+  tiny.rightIceSets.effects = tiny.rightIceSets.effects.filter(effect => names.includes(effect.seriesId));
   const state = iceScenario(data, example, index);
   for (const entry of right) state.values[entry.selectionField] = '';
   for (const field of tiny.rightIceSets.selectionFields) state.values[field] = '';

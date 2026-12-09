@@ -15,9 +15,10 @@ export function createPickerChoices(catalogIndex: CatalogIndex, magicStoneCatalo
   const magicStoneChoices = (application: 'armor' | 'weapon'): readonly PickerOption[] => {
     let choices = stonePickerChoices.get(application);
     if (!choices) {
-      choices = Object.freeze(catalogIndex.activeCatalogItems(magicStoneCatalogFile).map(item => {
+      choices = Object.freeze(catalogIndex.activeCatalogItems(magicStoneCatalogFile)
+        .filter(item => !item.targetApplications || item.targetApplications[application]).map(item => {
         const name = getEquipmentOptionName(item, application);
-        return Object.freeze({ value: name, label: name, detail: summary(item.targetApplications?.[application]?.stats ?? item.stats ?? {}) });
+        return Object.freeze({ value: item.id, label: name, detail: summary(item.targetApplications?.[application]?.stats ?? item.stats ?? {}) });
       }));
       stonePickerChoices.set(application, choices);
     }

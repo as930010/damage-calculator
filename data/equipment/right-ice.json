@@ -3,7 +3,7 @@
   "items": [
     {
       "id": "right-ice-31f837c78c3e",
-      "name": "騎士團",
+      "seriesId": "ice-series-01",
       "slotId": "weapon",
       "typeId": "right-ice",
       "level": null,
@@ -17,7 +17,7 @@
     },
     {
       "id": "right-ice-8b30ee371504",
-      "name": "幻影面紗",
+      "seriesId": "ice-series-12",
       "slotId": "weapon",
       "typeId": "right-ice",
       "level": null,
@@ -32,7 +32,7 @@
     },
     {
       "id": "right-ice-212411181d4b",
-      "name": "真理假面",
+      "seriesId": "ice-series-11",
       "slotId": "weapon",
       "typeId": "right-ice",
       "level": null,
@@ -47,7 +47,7 @@
     },
     {
       "id": "right-ice-6e9290e986d6",
-      "name": "紫霄花郎",
+      "seriesId": "ice-series-10",
       "slotId": "weapon",
       "typeId": "right-ice",
       "level": null,
@@ -61,7 +61,7 @@
     },
     {
       "id": "right-ice-2429b45ddf91",
-      "name": "星辰牧者",
+      "seriesId": "ice-series-09",
       "slotId": "weapon",
       "typeId": "right-ice",
       "level": null,
@@ -75,7 +75,7 @@
     },
     {
       "id": "right-ice-e55ee3207cea",
-      "name": "日冕．灼耀花仙",
+      "seriesId": "ice-series-08",
       "slotId": "weapon",
       "typeId": "right-ice",
       "level": null,
@@ -89,7 +89,7 @@
     },
     {
       "id": "right-ice-02a81e40927d",
-      "name": "幽潮吞源",
+      "seriesId": "ice-series-07",
       "slotId": "weapon",
       "typeId": "right-ice",
       "level": null,
@@ -103,7 +103,7 @@
     },
     {
       "id": "right-ice-41a6da7a5f9d",
-      "name": "猛虎奇談",
+      "seriesId": "ice-series-06",
       "slotId": "weapon",
       "typeId": "right-ice",
       "level": null,
@@ -117,7 +117,7 @@
     },
     {
       "id": "right-ice-f5d8da0ce0c6",
-      "name": "厄瑞玻斯的哀歌",
+      "seriesId": "ice-series-05",
       "slotId": "weapon",
       "typeId": "right-ice",
       "level": null,
@@ -132,7 +132,7 @@
     },
     {
       "id": "right-ice-a288692bfe4a",
-      "name": "薇塔芳塔娜",
+      "seriesId": "ice-series-04",
       "slotId": "weapon",
       "typeId": "right-ice",
       "level": null,
@@ -146,7 +146,7 @@
     },
     {
       "id": "right-ice-a2a986093d78",
-      "name": "深淵的存在",
+      "seriesId": "ice-series-03",
       "slotId": "weapon",
       "typeId": "right-ice",
       "level": null,
@@ -160,7 +160,7 @@
     },
     {
       "id": "right-ice-72700e9dcdab",
-      "name": "飛龍乘雲",
+      "seriesId": "ice-series-02",
       "slotId": "weapon",
       "typeId": "right-ice",
       "level": null,
@@ -174,7 +174,7 @@
     },
     {
       "id": "right-ice-eaebc73db589",
-      "name": "騎士團",
+      "seriesId": "ice-series-01",
       "slotId": "weaponAccessory",
       "typeId": "right-ice",
       "level": null,
@@ -201,7 +201,7 @@
     },
     {
       "id": "right-ice-c6066883e5fc",
-      "name": "真理假面",
+      "seriesId": "ice-series-11",
       "slotId": "weaponAccessory",
       "typeId": "right-ice",
       "level": null,
@@ -216,7 +216,7 @@
     },
     {
       "id": "right-ice-354dfaba9259",
-      "name": "日冕．灼耀花仙",
+      "seriesId": "ice-series-08",
       "slotId": "weaponAccessory",
       "typeId": "right-ice",
       "level": null,
@@ -232,7 +232,7 @@
     },
     {
       "id": "right-ice-b94c65720795",
-      "name": "騎士團",
+      "seriesId": "ice-series-01",
       "slotId": "faceTop",
       "typeId": "right-ice",
       "level": null,
@@ -260,7 +260,7 @@
     },
     {
       "id": "right-ice-2aadb08e4674",
-      "name": "幻影面紗",
+      "seriesId": "ice-series-12",
       "slotId": "faceTop",
       "typeId": "right-ice",
       "level": null,
@@ -274,7 +274,7 @@
     },
     {
       "id": "right-ice-322d214d7234",
-      "name": "星辰牧者",
+      "seriesId": "ice-series-09",
       "slotId": "faceTop",
       "typeId": "right-ice",
       "level": null,
@@ -289,7 +289,7 @@
     },
     {
       "id": "right-ice-af450dd14aaf",
-      "name": "厄瑞玻斯的哀歌",
+      "seriesId": "ice-series-05",
       "slotId": "faceTop",
       "typeId": "right-ice",
       "level": null,
@@ -304,7 +304,7 @@
     },
     {
       "id": "right-ice-55a84ad16ec8",
-      "name": "深淵的存在",
+      "seriesId": "ice-series-03",
       "slotId": "faceTop",
       "typeId": "right-ice",
       "level": null,
@@ -319,7 +319,7 @@
     },
     {
       "id": "right-ice-7df7ca526399",
-      "name": "飛龍乘雲",
+      "seriesId": "ice-series-02",
       "slotId": "faceTop",
       "typeId": "right-ice",
       "level": null,
@@ -332,7 +332,7 @@
     },
     {
       "id": "right-ice-43a1d059a6ab",
-      "name": "騎士團",
+      "seriesId": "ice-series-01",
       "slotId": "faceMiddle",
       "typeId": "right-ice",
       "level": null,
@@ -346,7 +346,7 @@
     },
     {
       "id": "right-ice-77560b5664c3",
-      "name": "紫霄花郎",
+      "seriesId": "ice-series-10",
       "slotId": "faceMiddle",
       "typeId": "right-ice",
       "level": null,
@@ -360,7 +360,7 @@
     },
     {
       "id": "right-ice-efd2d668c486",
-      "name": "幽潮吞源",
+      "seriesId": "ice-series-07",
       "slotId": "faceMiddle",
       "typeId": "right-ice",
       "level": null,
@@ -374,7 +374,7 @@
     },
     {
       "id": "right-ice-c207f596d1d9",
-      "name": "猛虎奇談",
+      "seriesId": "ice-series-06",
       "slotId": "faceMiddle",
       "typeId": "right-ice",
       "level": null,
@@ -389,7 +389,7 @@
     },
     {
       "id": "right-ice-ad4be631a942",
-      "name": "薇塔芳塔娜",
+      "seriesId": "ice-series-04",
       "slotId": "faceMiddle",
       "typeId": "right-ice",
       "level": null,
@@ -403,7 +403,7 @@
     },
     {
       "id": "right-ice-603e3eb5dfe9",
-      "name": "飛龍乘雲",
+      "seriesId": "ice-series-02",
       "slotId": "faceMiddle",
       "typeId": "right-ice",
       "level": null,
@@ -417,7 +417,7 @@
     },
     {
       "id": "right-ice-30a72cbfed8c",
-      "name": "騎士團",
+      "seriesId": "ice-series-01",
       "slotId": "faceBottom",
       "typeId": "right-ice",
       "level": null,
@@ -445,7 +445,7 @@
     },
     {
       "id": "right-ice-a148d4beb802",
-      "name": "真理假面",
+      "seriesId": "ice-series-11",
       "slotId": "faceBottom",
       "typeId": "right-ice",
       "level": null,
@@ -459,7 +459,7 @@
     },
     {
       "id": "right-ice-59ed1b451860",
-      "name": "日冕．灼耀花仙",
+      "seriesId": "ice-series-08",
       "slotId": "faceBottom",
       "typeId": "right-ice",
       "level": null,
@@ -473,7 +473,7 @@
     },
     {
       "id": "right-ice-800aa3066323",
-      "name": "厄瑞玻斯的哀歌",
+      "seriesId": "ice-series-05",
       "slotId": "faceBottom",
       "typeId": "right-ice",
       "level": null,
@@ -487,7 +487,7 @@
     },
     {
       "id": "right-ice-634d66c34ae3",
-      "name": "騎士團",
+      "seriesId": "ice-series-01",
       "slotId": "earring",
       "typeId": "right-ice",
       "level": null,
@@ -516,7 +516,7 @@
     },
     {
       "id": "right-ice-25c4646b686c",
-      "name": "真理假面",
+      "seriesId": "ice-series-11",
       "slotId": "earring",
       "typeId": "right-ice",
       "level": null,
@@ -531,7 +531,7 @@
     },
     {
       "id": "right-ice-e56069acc642",
-      "name": "星辰牧者",
+      "seriesId": "ice-series-09",
       "slotId": "earring",
       "typeId": "right-ice",
       "level": null,
@@ -545,7 +545,7 @@
     },
     {
       "id": "right-ice-c5cdd5fcee3d",
-      "name": "猛虎奇談",
+      "seriesId": "ice-series-06",
       "slotId": "earring",
       "typeId": "right-ice",
       "level": null,
@@ -560,7 +560,7 @@
     },
     {
       "id": "right-ice-8710328740f4",
-      "name": "深淵的存在",
+      "seriesId": "ice-series-03",
       "slotId": "earring",
       "typeId": "right-ice",
       "level": null,
@@ -575,7 +575,7 @@
     },
     {
       "id": "right-ice-3d1a517ff1aa",
-      "name": "騎士團",
+      "seriesId": "ice-series-01",
       "slotId": "support",
       "typeId": "right-ice",
       "level": null,
@@ -590,7 +590,7 @@
     },
     {
       "id": "right-ice-72a31f36ed70",
-      "name": "幻影面紗",
+      "seriesId": "ice-series-12",
       "slotId": "support",
       "typeId": "right-ice",
       "level": null,
@@ -605,7 +605,7 @@
     },
     {
       "id": "right-ice-88d6408d870b",
-      "name": "日冕．灼耀花仙",
+      "seriesId": "ice-series-08",
       "slotId": "support",
       "typeId": "right-ice",
       "level": null,
@@ -619,7 +619,7 @@
     },
     {
       "id": "right-ice-084193316ee7",
-      "name": "厄瑞玻斯的哀歌",
+      "seriesId": "ice-series-05",
       "slotId": "support",
       "typeId": "right-ice",
       "level": null,
@@ -634,7 +634,7 @@
     },
     {
       "id": "right-ice-63ba64ad3119",
-      "name": "騎士團",
+      "seriesId": "ice-series-01",
       "slotId": "top",
       "typeId": "right-ice",
       "level": null,
@@ -662,7 +662,7 @@
     },
     {
       "id": "right-ice-ce41f415cc50",
-      "name": "幻影面紗",
+      "seriesId": "ice-series-12",
       "slotId": "top",
       "typeId": "right-ice",
       "level": null,
@@ -676,7 +676,7 @@
     },
     {
       "id": "right-ice-cd749d053a5c",
-      "name": "紫霄花郎",
+      "seriesId": "ice-series-10",
       "slotId": "top",
       "typeId": "right-ice",
       "level": null,
@@ -690,7 +690,7 @@
     },
     {
       "id": "right-ice-9b8b6c29f507",
-      "name": "日冕．灼耀花仙",
+      "seriesId": "ice-series-08",
       "slotId": "top",
       "typeId": "right-ice",
       "level": null,
@@ -705,7 +705,7 @@
     },
     {
       "id": "right-ice-9d68dcb2a666",
-      "name": "猛虎奇談",
+      "seriesId": "ice-series-06",
       "slotId": "top",
       "typeId": "right-ice",
       "level": null,
@@ -720,7 +720,7 @@
     },
     {
       "id": "right-ice-0d73beb8d41d",
-      "name": "薇塔芳塔娜",
+      "seriesId": "ice-series-04",
       "slotId": "top",
       "typeId": "right-ice",
       "level": null,
@@ -735,7 +735,7 @@
     },
     {
       "id": "right-ice-1cf1cb2ff544",
-      "name": "飛龍乘雲",
+      "seriesId": "ice-series-02",
       "slotId": "top",
       "typeId": "right-ice",
       "level": null,
@@ -750,7 +750,7 @@
     },
     {
       "id": "right-ice-179b3506d0a2",
-      "name": "騎士團",
+      "seriesId": "ice-series-01",
       "slotId": "bottom",
       "typeId": "right-ice",
       "level": null,
@@ -778,7 +778,7 @@
     },
     {
       "id": "right-ice-4a7308dc37dd",
-      "name": "真理假面",
+      "seriesId": "ice-series-11",
       "slotId": "bottom",
       "typeId": "right-ice",
       "level": null,
@@ -793,7 +793,7 @@
     },
     {
       "id": "right-ice-607805724c45",
-      "name": "星辰牧者",
+      "seriesId": "ice-series-09",
       "slotId": "bottom",
       "typeId": "right-ice",
       "level": null,
@@ -808,7 +808,7 @@
     },
     {
       "id": "right-ice-eef8eee48601",
-      "name": "幽潮吞源",
+      "seriesId": "ice-series-07",
       "slotId": "bottom",
       "typeId": "right-ice",
       "level": null,
@@ -823,7 +823,7 @@
     },
     {
       "id": "right-ice-e54091011ff5",
-      "name": "厄瑞玻斯的哀歌",
+      "seriesId": "ice-series-05",
       "slotId": "bottom",
       "typeId": "right-ice",
       "level": null,
@@ -838,7 +838,7 @@
     },
     {
       "id": "right-ice-0bc1d5ef2971",
-      "name": "薇塔芳塔娜",
+      "seriesId": "ice-series-04",
       "slotId": "bottom",
       "typeId": "right-ice",
       "level": null,
@@ -853,7 +853,7 @@
     },
     {
       "id": "right-ice-e460d7818ae1",
-      "name": "騎士團",
+      "seriesId": "ice-series-01",
       "slotId": "arm",
       "typeId": "right-ice",
       "level": null,
@@ -881,7 +881,7 @@
     },
     {
       "id": "right-ice-67c0ec54a812",
-      "name": "紫霄花郎",
+      "seriesId": "ice-series-10",
       "slotId": "arm",
       "typeId": "right-ice",
       "level": null,
@@ -895,7 +895,7 @@
     },
     {
       "id": "right-ice-3438aa894001",
-      "name": "幽潮吞源",
+      "seriesId": "ice-series-07",
       "slotId": "arm",
       "typeId": "right-ice",
       "level": null,
@@ -910,7 +910,7 @@
     },
     {
       "id": "right-ice-b851f39f6995",
-      "name": "深淵的存在",
+      "seriesId": "ice-series-03",
       "slotId": "arm",
       "typeId": "right-ice",
       "level": null,
@@ -925,7 +925,7 @@
     },
     {
       "id": "right-ice-5cc25a99ed68",
-      "name": "騎士團",
+      "seriesId": "ice-series-01",
       "slotId": "necklace",
       "typeId": "right-ice",
       "level": null,
@@ -939,7 +939,7 @@
     },
     {
       "id": "right-ice-d9fa6ed29818",
-      "name": "紫霄花郎",
+      "seriesId": "ice-series-10",
       "slotId": "necklace",
       "typeId": "right-ice",
       "level": null,
@@ -954,7 +954,7 @@
     },
     {
       "id": "right-ice-c3dc537fe977",
-      "name": "幽潮吞源",
+      "seriesId": "ice-series-07",
       "slotId": "necklace",
       "typeId": "right-ice",
       "level": null,
@@ -969,7 +969,7 @@
     },
     {
       "id": "right-ice-33320153a23a",
-      "name": "薇塔芳塔娜",
+      "seriesId": "ice-series-04",
       "slotId": "necklace",
       "typeId": "right-ice",
       "level": null,
@@ -984,7 +984,7 @@
     },
     {
       "id": "right-ice-8bfd0b19b4ad",
-      "name": "騎士團",
+      "seriesId": "ice-series-01",
       "slotId": "ring",
       "typeId": "right-ice",
       "level": null,
@@ -999,7 +999,7 @@
     },
     {
       "id": "right-ice-0d08974ee88c",
-      "name": "幻影面紗",
+      "seriesId": "ice-series-12",
       "slotId": "ring",
       "typeId": "right-ice",
       "level": null,
@@ -1015,7 +1015,7 @@
     },
     {
       "id": "right-ice-42770cc1e51e",
-      "name": "星辰牧者",
+      "seriesId": "ice-series-09",
       "slotId": "ring",
       "typeId": "right-ice",
       "level": null,
@@ -1030,7 +1030,7 @@
     },
     {
       "id": "right-ice-ba962007ec06",
-      "name": "猛虎奇談",
+      "seriesId": "ice-series-06",
       "slotId": "ring",
       "typeId": "right-ice",
       "level": null,
@@ -1045,7 +1045,7 @@
     },
     {
       "id": "right-ice-8df834a3c6f3",
-      "name": "深淵的存在",
+      "seriesId": "ice-series-03",
       "slotId": "ring",
       "typeId": "right-ice",
       "level": null,

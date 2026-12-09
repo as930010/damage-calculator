@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { createCatalogIndex, equipmentTransferCode } from '../dist/frontend/catalog-index.js';
-import { getEquipmentOptionName } from '../dist/calculation/equipment-catalog.js';
+import { catalogLabel } from '../dist/frontend/catalog-identity.js';
+import { legacyCatalogId } from '../dist/frontend/legacy-catalog.js';
 import { createEquipmentStatSummary, equipmentStatOrder } from '../dist/frontend/equipment-stat-summary.js';
 import { createPickerChoices } from '../dist/frontend/picker-choices.js';
 import { attributeLabel } from '../dist/frontend/attribute-label.js';
@@ -25,6 +26,7 @@ function checkIdentities(data) {
       assert.equal([mapping.catalogFile, mapping.slotId, mapping.application ?? ''].join('|'), group, field);
       for (const [id, name] of Object.entries(contract.items)) {
         const context = field + ': historical ' + name + ' / ' + id;
+        assert.equal(legacyCatalogId(field,name),id,context);
         assert.deepEqual(index.matchEquipment(mapping, name).map(i=>i.id), [id], context);
         assert.equal(index.resolveEquipmentCode(mapping, equipmentTransferCode(id))?.id, id, context);
       }
@@ -57,14 +59,14 @@ function catalogs(data, nephron) {
     const appraisal = data.accessoryEffects.groups.find(g => g.selectionField === field);
     const variants = [];
     for (const item of items) {
-      const value = getEquipmentOptionName(item,map.application);
-      assert.deepEqual(index.matchEquipment(map,value).map(i => i.id),[item.id],field + ': ' + value);
+      const value = item.id;
+      assert.deepEqual(index.resolveFieldChoices(field, {}).filter(id => id === value),[item.id],field + ': ' + value);
       assert.equal(index.resolveEquipmentCode(map,index.equipmentCode(item.id))?.id,item.id,field + ': ' + item.id);
       const count = item.appraisal?.canAppraise ? item.appraisal.effectCount : 0;
       if (appraisal && count > 0) {
         assert.ok(count <= appraisal.inputFields.length, item.id);
-        const options = appraisal.optionsByEquipmentName?.[item.name] ?? appraisal.options;
-        for (const effects of selections(appraisal.inputFields.slice(0,count), names(options))) variants.push({[field]:value, ...effects});
+        const options = appraisal.optionsByEquipmentId?.[item.id] ?? appraisal.options;
+        for (const effects of selections(appraisal.inputFields.slice(0,count), options.map(option => option.id))) variants.push({[field]:value, ...effects});
       } else variants.push({[field]:value});
     }
     add(slot.id, variants);
@@ -74,15 +76,15 @@ function catalogs(data, nephron) {
     add(slot.id, [{[armor.typeField]:nephron ? '內布隆' : '百億'}]);
     add(slot.id, selections([armor.enhancementField],Object.keys(data.innerwear.enhancementStats).map(n => 'Lv.' + n)));
     add(slot.id, selections([armor.forgingField],Object.keys(data.innerwear.forgingAttack)));
-    if (!nephron) add(slot.id, selections(data.appraisals.slots.find(s=>s.id === armor.id).inputFields,names(data.appraisals.options)));
+    if (!nephron) add(slot.id, selections(data.appraisals.slots.find(s=>s.id === armor.id).inputFields,data.appraisals.options.map(o=>o.id)));
   }
   const weapon = data.layout.slots.find(s=>s.weapon).id;
   add(weapon,selections(['Weapon.ENHC'],Object.keys(data.attack.weaponEnhancementFactors).map(n=>'Lv.'+n)));
   add(weapon,selections([data.growth.settingKey],names(data.growth.levels)));
-  for (const group of Object.values(data.weaponAppraisals.groups)) add(weapon,selections([group.settingKey],names(group.options)));
-  for (const group of data.weaponGrades.colorGroups) add(null,selections(group.settingKeys,names(group.options)));
-  add(null,selections(data.giantStones.settingKeys,names(data.giantStones.options)));
-  add(null,selections([data.weaponGrades.settingKey],names(data.weaponGrades.options)));
+  for (const group of Object.values(data.weaponAppraisals.groups)) add(weapon,selections([group.settingKey],group.options.map(o=>o.id)));
+  for (const group of data.weaponGrades.colorGroups) add(null,selections(group.settingKeys,group.options.map(o=>o.id)));
+  add(null,selections(data.giantStones.settingKeys,data.giantStones.options.map(o=>o.id)));
+  add(null,selections([data.weaponGrades.settingKey],data.weaponGrades.options.map(o=>o.id)));
   return sets;
 }
 
@@ -108,7 +110,7 @@ function checkControl(doc, field, value, data) {
   }
   const input = inputFor(doc,field,data);
   assert.ok(input,field + ': missing bound picker');
-  assert.equal(input.value,attributeLabel(String(value)),field + ': visible selection');
+  assert.equal(input.value,attributeLabel(catalogLabel(data,field,String(value))),field + ': visible selection');
 }
 
 for (const nephron of [false,true]) test('all current equipment, stone and applicable appraisal choices survive canvas import/export: ' + (nephron?'內布隆':'百億'), async t => {
@@ -150,7 +152,7 @@ const specialFields = ['Accessory.FaceBottom.Appraisal.1','Accessory.FaceBottom.
   'Accessory.Ring1.Appraisal.1','Accessory.Ring1.Appraisal.2'];
 test('hidden appraisal slots preserve absence and explicit unrelated across reload but reject inapplicable effects', async () => {
   for (const present of [false,true]) {
-    const state = {...base,values:present?Object.fromEntries(specialFields.map(f=>[f,'無關傷害'])):{}};
+    const state = {...base,values:present?Object.fromEntries(specialFields.map(f=>[f,'appraisal-neutral'])):{}};
     const page = await uiPage(base,null);
     let reopened;
     try {
@@ -166,7 +168,7 @@ test('hidden appraisal slots preserve absence and explicit unrelated across relo
       const restored = decodeSingle(await reopened.exportJson());
       for (const field of specialFields) {
         assert.equal(Object.hasOwn(restored.values,field),present,field);
-        if (present) assert.equal(restored.values[field],'無關傷害',field);
+        if (present) assert.equal(restored.values[field],'appraisal-neutral',field);
       }
     } finally {reopened?.close();page.close();}
   }
@@ -180,21 +182,23 @@ test('A/B/C: isolated new equipment, magic stone and item-specific appraisal thr
   const item = structuredClone(items.find(it=>it.slotId === map.slotId && it.active && it.appraisal?.canAppraise));
   item.id='contract-new-item'; item.name='契約測試面甲'; items.push(item);
   const effect = '契約測試鑑定';
-  group.optionsByEquipmentName = {...group.optionsByEquipmentName,[item.name]:[...group.options,{name:effect,stats:{}}]};
+  group.optionsByEquipmentId = {...group.optionsByEquipmentId,[item.id]:[...group.options,{id:'contract-new-appraisal',name:effect,stats:{}}]};
   const stones = data.catalogs[data.mapping.magicStoneSelections.catalogFile].items;
   const stone = structuredClone(stones.find(it=>it.active));
   stone.id='contract-new-stone';stone.name='契約測試魔法石';
   for (const [application,target] of Object.entries(stone.targetApplications)) target.sourceName='契約魔法石 '+application;
   stones.push(stone);
   const field = group.inputFields[0], stoneField = data.layout.slots.find(s=>s.weapon).stoneFields[0];
-  const state = {...base,values:{[map.selectionField]:item.name,[field]:effect,[stoneField]:stone.targetApplications.weapon.sourceName}};
+  const state = {...base,values:{[map.selectionField]:item.id,[field]:'contract-new-appraisal',[stoneField]:stone.id}};
   const idx = createCatalogIndex(data);
   assert.deepEqual(invalidLoadoutFields(state,data,idx),[]);
   const legacy = serializeLoadout(state,data,idx);
-  assert.deepEqual(legacy.omittedFields,[]);
+  assert.deepEqual(legacy.omittedFields,[field], 'post-v3 appraisal has no historical name');
   const back = parseLoadoutJson(legacy.json,base,data,idx);
   assert.deepEqual(back.clearedFields,[]);
-  assert.equal(back.state.values[field],effect);
+  assert.equal(back.state.values[field],undefined);
+  assert.equal(back.state.values[stoneField],stone.id);
+  assert.equal(back.state.values[map.selectionField],item.id);
   const page = await uiPage(base,null,optionsFor(data));
   let reopened;
   try {
@@ -208,7 +212,7 @@ test('A/B/C: isolated new equipment, magic stone and item-specific appraisal thr
         const input = inputFor(doc,key,data);
         input.dispatchEvent(new reopened.dom.window.Event('focus'));
         const options = doc.getElementById(input.getAttribute('aria-controls')).querySelectorAll('[role="option"]');
-        assert.ok([...options].some(o=>o.querySelector('span')?.textContent === state.values[key]),key + ': selectable after reload');
+        assert.ok([...options].some(o=>o.querySelector('span')?.textContent === catalogLabel(data,key,state.values[key])),key + ': selectable after reload');
       }
     }
     const restored = decodeSingle(await reopened.exportJson());
@@ -220,7 +224,7 @@ test('F: rename, retirement, replacement and ambiguous labels have explicit comp
   const mapping = gameData.mapping.selections[0];
   const item = gameData.catalogs[mapping.catalogFile].items.find(i=>i.active && i.slotId===mapping.slotId);
   const field = mapping.selectionField;
-  const state = {...base,values:{[field]:item.name}};
+  const state = {...base,values:{[field]:item.id}};
   const legacy = serializeLoadout(state,gameData).json;
   for (const change of ['rename','disable','remove','new ID same name','alias only','duplicate name']) {
     const data = structuredClone(gameData);
@@ -233,13 +237,15 @@ test('F: rename, retirement, replacement and ambiguous labels have explicit comp
     if (change === 'new ID same name') target.id+='-replacement';
     if (change === 'duplicate name') items.push({...target,id:target.id+'-duplicate'});
     const idx = createCatalogIndex(data);
-    assert.throws(()=>checkIdentities(data),undefined,change);
+    const retired = ['disable','remove','new ID same name'].includes(change);
+    if (retired) assert.throws(()=>checkIdentities(data),undefined,change);
+    else checkIdentities(data);
     const old = parseLoadoutJson(legacy,base,data,idx);
-    if (['disable','remove','new ID same name','duplicate name'].includes(change)) {
+    if (retired) {
       assert.ok(old.clearedFields.includes(field),change);
       assert.equal(old.state.values[field],undefined);
-    } else assert.equal(old.state.values[field],target.name,change);
-    if (change !== 'new ID same name') assert.ok(invalidLoadoutFields(state,data,idx).includes(field),change);
+    } else assert.equal(old.state.values[field],target.id,change);
+    assert.equal(invalidLoadoutFields(state,data,idx).includes(field),retired,change);
   }
 });
 
@@ -258,7 +264,7 @@ test('published stone IDs, appraisal names and applicable accessory slots remain
   const frozen = JSON.parse(await readFile(new URL('./fixtures/data-contract/appraisal-and-stone-choices-v1.json',import.meta.url)));
   function retains(options, previous, scope) {
     for (const [id,name] of Object.entries(previous)) {
-      assert.deepEqual(options.filter(o=>o.name===name).map(o=>o.id),[id],scope + ': ' + name + ' / ' + id);
+      assert.deepEqual(options.filter(o=>o.id===id).map(o=>o.id),[id],scope + ': ' + name + ' / ' + id);
     }
   }
   retains(gameData.appraisals.options,frozen.armor,'armor appraisal');
@@ -283,7 +289,7 @@ test('published stone IDs, appraisal names and applicable accessory slots remain
       assert.ok(item?.appraisal?.canAppraise,field + ': ' + id);
       assert.ok(item.appraisal.effectCount>=previous.count,field + ': lost appraisal slot on ' + id);
       assert.deepEqual(group.inputFields.slice(0,previous.count),old.fields.slice(0,previous.count),field);
-      const choices=names(group.optionsByEquipmentName?.[item.name] ?? group.options);
+      const choices=names(group.optionsByEquipmentId?.[item.id] ?? group.options);
       for (const name of previous.options ?? old.options) assert.ok(choices.includes(name),id + ': removed appraisal ' + name);
     }
   }
@@ -293,7 +299,7 @@ test('removed v4 selection reports the field at import and leaves saved workspac
   const data=structuredClone(gameData);
   const mapping=data.mapping.selections[0];
   const item=data.catalogs[mapping.catalogFile].items.find(i=>i.active && i.slotId===mapping.slotId);
-  const archive=exportWorkingLoadout({...base,values:{[mapping.selectionField]:item.name}});
+  const archive=exportWorkingLoadout({...base,values:{[mapping.selectionField]:item.id}});
   item.active=false;
   const page=await uiPage(base,null,optionsFor(data));
   try {
@@ -314,9 +320,9 @@ test('removed v4 selection reports the field at import and leaves saved workspac
 test('equipment display order covers every attribute exactly once', () => {
   const keys = gameData.attributes.attributes.map(({ key }) => key);
   assert.deepEqual([...equipmentStatOrder].sort(), [...keys].sort(), 'register new attributes in equipmentStatOrder');
-  const stats = Object.fromEntries([...keys].reverse().map(key => [key, 1]));
+  const stats = Object.fromEntries([...keys].reverse().map(key => [key, key === 'magicalAttack' ? 2 : 1]));
   const summary = createEquipmentStatSummary(gameData.attributes.attributes);
-  const byKey = Object.fromEntries(keys.map(key => [key, summary({ [key]: 1 })]));
+  const byKey = Object.fromEntries(keys.map(key => [key, summary({ [key]: stats[key] })]));
   assert.equal(summary(stats), equipmentStatOrder.map(key => byKey[key]).join(' · '));
 });
 
@@ -335,7 +341,12 @@ test('equipment summaries use metadata units, preserve digits and leave source d
     '物攻 300 · 魔攻 250 · 攻擊力等級 2 · 攻擊力 4%');
   assert.equal(summary({ fullHealthKillDamagePct: 5, adaptabilityPct: 2.5, physicalAttack: -12345.678912, critDamagePct: -0.125 }),
     '物攻 -12,345.67891 · 適應力 2.5% · 致命傷害 -0.125% · 100%血殺 5%');
-  assert.equal(summary({ critRatePct: 0, attackLevel: -0 }), '');
+  const paired = Object.freeze({ extremizationPct: 5, magicalAttack: 200, physicalAttack: 200 });
+  assert.equal(summary(paired), '攻擊力 200 · 極大化 5%');
+  assert.equal(summary({ physicalAttack: 250 }), '物攻 250');
+  assert.equal(summary({ magicalAttack: 250 }), '魔攻 250');
+  assert.equal(summary({ physicalAttack: 250.000001, magicalAttack: 250 }), '物攻 250 · 魔攻 250');
+  assert.equal(summary({ physicalAttack: 0, magicalAttack: 0, critRatePct: 0, attackLevel: -0 }), '');
   assert.equal(summary({}), '');
   assert.equal(summary({ critDamagePct: 3 }), '致命傷害 3%');
   const unknown = { zPct: 1, futureRate: 2, flatPct: 3, ABC: 4, critDamagePct: 3 };
@@ -354,11 +365,93 @@ test('weapon and armor stone summaries are cached with the original equipment ch
     const list = choices.magicStoneChoices(application);
     const items = index.activeCatalogItems(catalog);
     assert.ok(list.length > 1);
-    assert.deepEqual(list.map(choice => choice.value), items.map(item => getEquipmentOptionName(item, application)));
+    assert.deepEqual(list.map(choice => choice.value), items.map(item => item.id));
+    assert.deepEqual(list.map(choice => choice.label), items.map(item => item.targetApplications[application].sourceName));
+    const weapon = application === 'weapon';
+    assert.deepEqual(list.map(choice => choice.label), weapon
+      ? ['賢者12%致命', '賢者12%極大', '亞特瑪6%B傷', '亞特瑪4%技傷', '亞特瑪5%強烈', '亞特瑪5%超越', '亞特瑪4%強烈/超越', '狩獵5%B傷', '極限5%致命極大', '無關傷害']
+      : ['賢者6%致命', '賢者6%極大', '亞特瑪3%B傷', '亞特瑪2%技傷', '亞特瑪2.5%強烈', '亞特瑪2.5%超越', '亞特瑪2%強烈/超越', '狩獵2.5%B傷', '極限2.5%致命極大', '無關傷害']);
+    const limit = list.find(choice => choice.value === 'magic-stone-limit-crit-extremization');
+    assert.equal(limit.detail, weapon ? '致命一擊 5% · 極大化 5%' : '致命一擊 2.5% · 極大化 2.5%');
     assert.equal(list[0].detail, summary(items[0].targetApplications?.[application]?.stats ?? items[0].stats ?? {}));
     assert.ok(list.some(choice => /\d%/.test(choice.detail)));
     const count = formats;
     assert.equal(choices.magicStoneChoices(application), list);
     assert.equal(formats, count);
+  }
+});
+
+test('one authoritative series rename preserves archived items, tiers, optimizer ranks and rating', async () => {
+  const { sample } = await import('./loadout-evaluation-harness.mjs');
+  const { parseState } = await import('../dist/frontend/state.js');
+  const { assertCatalogSelections } = await import('../dist/frontend/catalog-identity.js');
+  const { projectDamage } = await import('../dist/frontend/projection.js');
+  const { readRatingLoadout } = await import('../dist/features/transformation-score/loadout.js');
+  const { generateIceSearchStructures, searchIce } = await import('../dist/features/ice-optimizer/frontend/search.js');
+  const data = structuredClone(gameData);
+  const mask = 'ice-series-11';
+  const range = ['ice-series-12', mask, 'ice-series-10'];
+  const state = parseState(JSON.stringify(sample));
+  const fields = data.mapping.selections.filter(mapping => mapping.catalogFile === 'equipment/right-ice.json');
+  const left = data.mapping.selections.find(mapping => mapping.catalogFile === 'equipment/left-ice.json').selectionField;
+  state.values[left] = legacyCatalogId(left, '真理假面');
+  state.values['Effect.Emblem'] = 'mark-challenge-mode';
+  state.values['Weapon.MagicStone.1'] = 'magic-stone-limit-crit-extremization';
+  const seed = generateIceSearchStructures(data, state.values, {allowedSeries: range}, 1).seeds[0];
+  Object.assign(state.values, seed.choices);
+  data.rightIceSets.selectionFields.forEach((field, i) => {state.values[field] = seed.seriesIds[i];});
+  const constraints = {allowedSeries: range, fixedFields: fields.slice(0, 11).map(m => m.selectionField)};
+  const archive = exportWorkingLoadout(state);
+  const inspect = async revision => {
+    const loadout = decodeSingle(JSON.parse(archive));
+    assertCatalogSelections(revision, loadout.values);
+    const result = projectDamage(revision, loadout);
+    const rating = readRatingLoadout(revision, loadout);
+    const search = await searchIce(revision, loadout, () => {}, constraints);
+    return { values: loadout.values, damage: result.result.finalDamage.finalDamage, stats: result.result.attributes,
+      ratingBase: rating.baselineDamage, rating: rating.simulatedDamage(rating.actual),
+      results: search.results, best: search.bestSearchDomainDamage, budget: search.budgetUsed };
+  };
+  const before = await inspect(data);
+  const renamed = structuredClone(data);
+  renamed.rightIceSets.series.find(series => series.id === mask).name = '測試譯名';
+  const after = await inspect(renamed);
+  assert.deepEqual(after, before);
+  assert.ok(after.results.length);
+  for (const mapping of [...fields, {selectionField: left}]) {
+    const field = mapping.selectionField;
+    let id;
+    try { id = legacyCatalogId(field, '真理假面'); } catch { continue; }
+    assert.equal(catalogLabel(data, field, id), '秘宴假面');
+    assert.equal(catalogLabel(renamed, field, id), '測試譯名');
+    assert.throws(() => assertCatalogSelections(renamed, {[field]: '測試譯名'}), /識別碼/);
+  }
+  assert.equal(catalogLabel(renamed, data.rightIceSets.selectionFields[0], mask), '測試譯名');
+  assert.throws(() => assertCatalogSelections(renamed, {[left]: 'right-ice-212411181d4b'}), /識別碼/);
+});
+
+test('historical emblem labels restore once and new emblem and stone IDs round-trip', async () => {
+  const { sample } = await import('./loadout-evaluation-harness.mjs');
+  const { snapshot } = await import('../dist/frontend/loadout-profiles.js');
+  const { parseState } = await import('../dist/frontend/state.js');
+  const { codeForFieldId } = await import('../dist/frontend/field-ids.js');
+  const field = 'Effect.Emblem';
+  const current = parseState(JSON.stringify(sample));
+  for (const [label, id] of [['有', 'mark-present'], ['沒有', 'mark-absent']]) {
+    const historical = { ...sample, values: { ...sample.values, [field]: label } };
+    const legacyFile = JSON.parse(serializeLoadout(historical, gameData).json);
+    assert.equal(legacyFile.values[codeForFieldId(field)], label);
+    assert.equal(parseLoadoutJson(JSON.stringify(legacyFile), current, gameData).state.values[field], id);
+    for (const version of [3, 4]) {
+      const previous = { ...current, schemaVersion: version, values: version === 3 ? historical.values : { ...current.values, [field]: label } };
+      assert.equal(snapshot(previous).values[field], id);
+      assert.equal(parseState(JSON.stringify(previous)).values[field], id);
+    }
+  }
+  for (const id of ['mark-present', 'mark-challenge-mode', 'mark-absent']) {
+    const newer = { ...current, values: { ...current.values, [field]: id, 'Weapon.MagicStone.1': 'magic-stone-limit-crit-extremization',
+      'Left.Armor.Upper.MagicStone.1': 'magic-stone-limit-crit-extremization' } };
+    assert.deepEqual(parseLoadoutJson(exportWorkingLoadout(newer), current, gameData).state, newer);
+    assert.deepEqual(parseState(JSON.stringify(newer)), newer);
   }
 });

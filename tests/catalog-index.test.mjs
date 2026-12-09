@@ -9,10 +9,12 @@ const runtime = await createRuntime({ transformSource: candidateTransform });
 const transfer = await runtime.load('frontend/loadout-transfer.ts');
 const { createCatalogIndex, createCatalogIndexScope } = await runtime.load('frontend/catalog-index.ts');
 const { normalizeOptionalEffectValues } = await runtime.load('frontend/state.ts');
+const { upgradeCatalogState, legacyCatalogId, legacyCatalogName } = await runtime.load('frontend/legacy-catalog.ts');
+const { catalogLabel, catalogIdentity } = await runtime.load('frontend/catalog-identity.ts');
 const index = createCatalogIndex(gameData, 'fixture');
 
 function assertStoredStateMatches(actualJson, expectedJson) {
-  const actual = JSON.parse(actualJson), expected = JSON.parse(expectedJson);
+  const actual = upgradeCatalogState(JSON.parse(actualJson)), expected = upgradeCatalogState(JSON.parse(expectedJson));
   normalizeOptionalEffectValues(expected.values, index);
   assert.equal(actual.Job, expected.Job);
   for (const [fieldId, value] of Object.entries(expected.values)) assert.equal(actual.values[fieldId], value, fieldId);
@@ -23,6 +25,7 @@ function assertStoredStateMatches(actualJson, expectedJson) {
 function normalizeCapturedImport(snapshot, catalogIndex = index) {
   const expected = structuredClone(snapshot);
   if (expected.value?.state?.values) {
+    expected.value.state = normalize(upgradeCatalogState(expected.value.state));
     normalizeOptionalEffectValues(expected.value.state.values, catalogIndex);
     expected.value.state.nutProtectionPotionEnabled = false;
     expected.value.state.nephronRaidEnabled = false;
@@ -43,11 +46,15 @@ function expectedTransfer(snapshot) {
 // Pin the historical order and independently verify the entire current option list.
 // New catalog entries then need no second hand-maintained list in this test.
 function liveEquipmentChoices(field, values) {
-  const stone = index.equipmentMappings.get(field);
-  if (stone?.application && index.validationCatalog(field)) return gameData.catalogs[stone.catalogFile].items
-    .filter(item => item.active && item.slotId === stone.slotId).map(item => item.targetApplications?.[stone.application]?.sourceName ?? item.name);
+  const mapping = index.equipmentMappings.get(field);
+  if (mapping?.catalogFile === gameData.mapping.magicStoneSelections.catalogFile) return gameData.catalogs[mapping.catalogFile].items
+    .filter(item => item.active && item.slotId === mapping.slotId && (!item.targetApplications || item.targetApplications[mapping.application]))
+    .map(item => catalogLabel(gameData, field, item.id));
+  if (mapping) return gameData.catalogs[mapping.catalogFile].items
+    .filter(item => item.active && item.slotId === mapping.slotId && (!item.targetApplications || item.targetApplications[mapping.application]))
+    .map(item => legacyCatalogName(field, item.id));
   const accessory = gameData.accessoryEffects.groups.find(group => group.inputFields.includes(field));
-  if (accessory) return (accessory.optionsByEquipmentName?.[values[accessory.selectionField]] ?? accessory.options).map(option => option.name);
+  if (accessory) return (accessory.optionsByEquipmentId?.[values[accessory.selectionField]] ?? accessory.options).map(option => legacyCatalogName(field, option.id));
   if (gameData.appraisals.slots.some(slot => slot.inputFields.includes(field))) return gameData.appraisals.options.map(option => option.name);
   const group = [...Object.values(gameData.weaponAppraisals.groups), gameData.weaponGrades,
     ...gameData.weaponGrades.colorGroups, gameData.giantStones].find(g => g.settingKey === field || g.settingKeys?.includes(field));
@@ -68,11 +75,36 @@ for (const context of choiceContexts()) {
           : { '亞特瑪5%超越': ['亞特瑪5%強烈', '亞特瑪5%超越', '亞特瑪4%強烈/超越'] }
         : {};
       const currentExpected = Array.isArray(expected) ? expected.flatMap(choice => stoneAdditions[choice] ?? [choice]) : expected;
-      const actual = normalize(index.resolveFieldChoices(field, context.values));
-      const live = liveEquipmentChoices(field, context.values);
+      const values = upgradeCatalogState({schemaVersion: 3, values: context.values}).values;
+      const choices = index.resolveFieldChoices(field, values);
+      const actual = choices ? Array.from(choices, id => magicStoneMapping?.catalogFile === gameData.mapping.magicStoneSelections.catalogFile
+        ? catalogLabel(gameData, field, id) : field === 'Effect.Emblem' && id === 'mark-challenge-mode' ? id : legacyCatalogName(field, id)) : null;
+      if (field === 'Effect.Emblem') {
+        assert.deepEqual(actual, ['有', 'mark-challenge-mode', '沒有'], field);
+        assert.deepEqual(actual.filter(value => value !== 'mark-challenge-mode'), expected, field + ': historical choices');
+        continue;
+      }
+      const live = liveEquipmentChoices(field, values);
+      if (expected === null && live) {
+        assert.deepEqual(actual, live, field + ': scoped catalog');
+        continue;
+      }
       if (live && Array.isArray(currentExpected)) {
         assert.deepEqual(actual, live, field + ': current catalog');
-        assert.deepEqual(actual.filter(choice => currentExpected.includes(choice)), currentExpected, field + ': historical choices');
+        const historical = actual.filter(choice => currentExpected.includes(choice));
+        if (magicStoneMapping?.catalogFile === gameData.mapping.magicStoneSelections.catalogFile) {
+          const hunting = currentExpected.find(choice => choice.startsWith('狩獵'));
+          if (hunting) {
+            const others = currentExpected.filter(choice => choice !== hunting);
+            const unrelated = others.indexOf('無關傷害');
+            others.splice(unrelated < 0 ? others.length : unrelated, 0, hunting);
+            assert.deepEqual(historical, others, field + ': historical stones in adjusted order');
+            continue;
+          }
+        }
+        // Equipment pickers follow the item catalog; the retired validator sometimes enumerated the same IDs in a different order.
+        if (magicStoneMapping && !magicStoneMapping.application) assert.deepEqual([...historical].sort(), [...currentExpected].sort(), field);
+        else assert.deepEqual(historical, currentExpected, field + ': historical choices');
       } else {
         assert.deepEqual(actual, additions.length ? [...currentExpected, ...additions] : currentExpected, field);
       }
@@ -99,7 +131,7 @@ for (const scenario of importCases(fixture.transfers.export.json)) {
       assert.ok(actual.value.clearedFields.includes('Effect.Environment'));
       assert.notEqual(values['Left.Armor.Gloves.Circuit.Attribute'], '單技傷%');
       assert.notEqual(values['MasterBeast.Head.CustomAttribute'], '其他');
-      assert.equal(values['Effect.Title'], complete.values['Effect.Title']);
+      assert.equal(values['Effect.Title'], legacyCatalogId('Effect.Title', complete.values['Effect.Title']));
       assert.equal(actual.value.state.Job, complete.Job);
     } else assert.deepEqual(actual, normalizeCapturedImport(fixture.transfers[scenario.id]));
     assert.equal(digest(complete), before);
@@ -139,6 +171,16 @@ function choiceIdentities(choices) {
 for (const [id, state] of [['complete', complete], ['legacy-startup', legacyStartup], ['incomplete', incomplete]]) {
   test(`actual main candidates, results and saved states: ${id}`, async () => {
     const choices = [], before = digest(gameData);
+    if (id !== 'complete') {
+      const page = await createPage(state, complete, { expectStartupError: true });
+      try {
+        assert.match(page.dom.window.document.querySelector('.error-card').textContent, /Effect.Environment.*小屋/);
+        assert.equal(page.dom.window.localStorage.getItem('dab-loadout-v1'), JSON.stringify(state));
+        assert.equal(page.dom.window.localStorage.getItem('dab-baseline-v1'), JSON.stringify(complete));
+        assert.equal(digest(gameData), before);
+      } finally { page.close(); }
+      return;
+    }
     const page = await createPage(state, complete, { transformSource: candidateTransform,
       globals: { __captureChoices: (label, options) => choices.push(normalize({ label, options })) } });
     try {
@@ -152,30 +194,34 @@ for (const [id, state] of [['complete', complete], ['legacy-startup', legacyStar
         assert.deepEqual(choice.options.at(-1), { value: '無關傷害', label: '無關傷害' });
         return { ...choice, options: choice.options.slice(0, -1) };
       });
-      assert.equal(digest(historicalCandidates), fixture.pages[id].choicesHash);
+      const historicNames = historicalCandidates.map(({ label, options }) => {
+        let historicalOptions = options;
+        if (label === '標誌') {
+          historicalOptions = options.filter(option => option.value !== 'mark-challenge-mode').map(option => {
+            const name = legacyCatalogName('Effect.Emblem', option.value);
+            return { ...option, value: name, label: name };
+          });
+        } else if (options.some(option => option.value === 'magic-stone-limit-crit-extremization')) {
+          historicalOptions = [
+            options.find(option => option.value === 'magic-stone-hunting-boss-damage'),
+            ...options.filter(option => !['magic-stone-limit-crit-extremization', 'magic-stone-hunting-boss-damage'].includes(option.value)),
+          ];
+        }
+        return { label, options: historicalOptions.map(option => {
+          const historical = option.label.replace('秘宴假面', '真理假面');
+          return option.value !== option.label && typeof option.value === 'string' && /^([a-z]+-)+/.test(option.value)
+            ? { ...option, value: historical, label: historical } : option;
+        }) };
+      });
+      assert.equal(digest(historicNames), fixture.pages[id].choicesHash);
       assert.deepEqual(choiceIdentities(choices), choiceIdentities(historicalChoices));
       assert.equal(choices.filter(({ label }) => label === '效果').length, 3);
       assert.equal(choices.filter(({ label }) => label === '數值').length, 3);
       assert.equal(choices.length, fixture.pages[id].pickerCount + 6);
-      if (id === 'complete') {
-        assert.equal(resultHash, fixture.pages[id].resultHash);
-        assert.ok(page.dom.window.document.querySelector('#results [data-disclosure-key="stat:cooldownResetPct"]'));
-        assert.doesNotMatch(page.dom.window.document.querySelector('#damage-result').textContent, /尚未計算/);
-        assertStoredStateMatches(page.dom.window.localStorage.getItem('dab-loadout-v1'), fixture.pages[id].savedState);
-      } else {
-        const doc = page.dom.window.document;
-        assert.match(doc.querySelector('#damage-result').textContent, /Unknown option: 小屋/);
-        assert.match(doc.querySelector('#results').textContent, /Unknown option: 小屋/);
-        const saved = JSON.parse(page.dom.window.localStorage.getItem('dab-loadout-v1'));
-        assert.equal(saved.Job, state.Job);
-        assert.equal(saved.values['Effect.Environment'], '小屋');
-        assert.notEqual(saved.values['Effect.Environment'], '小屋/溫泉');
-        if (id === 'legacy-startup') {
-          assert.equal(saved.values['Effect.Title'], complete.values['Effect.Title']);
-          assert.notEqual(saved.values['Left.Armor.Gloves.Circuit.Attribute'], '單技傷%');
-          assert.notEqual(saved.values['MasterBeast.Head.CustomAttribute'], '其他');
-        }
-      }
+      assert.equal(resultHash, fixture.pages[id].resultHash);
+      assert.ok(page.dom.window.document.querySelector('#results [data-disclosure-key="stat:cooldownResetPct"]'));
+      assert.doesNotMatch(page.dom.window.document.querySelector('#damage-result').textContent, /尚未計算/);
+      assertStoredStateMatches(page.dom.window.localStorage.getItem('dab-loadout-v1'), fixture.pages[id].savedState);
       assertStoredStateMatches(page.dom.window.localStorage.getItem('dab-baseline-v1'), fixture.pages[id].savedBaseline);
       assert.equal(page.runtime.counts.createCatalogIndex, 1);
       assert.equal(digest(gameData), before);
@@ -211,7 +257,8 @@ test('one revision builds one index; reload and in-place data edits with a new v
   data.otherEffects.titles[0].name = 'renamed-title';
   const second = scope.get(data, 2);
   assert.notEqual(first, second);
-  assert.equal(second.resolveFieldChoices('Effect.Title', {})[0], 'renamed-title');
+  assert.equal(second.resolveFieldChoices('Effect.Title', {})[0], data.otherEffects.titles[0].id);
+  assert.equal(catalogLabel(data, 'Effect.Title', data.otherEffects.titles[0].id), 'renamed-title');
   assert.equal(runtime.counts.createCatalogIndex, 2);
   assert.notEqual(scope.get(structuredClone(data), 2), second);
   assert.equal(runtime.counts.createCatalogIndex, 3);
@@ -231,7 +278,7 @@ test('cold query only materializes its requested candidates; warm lookups do not
   for (let i = 0; i < 100; i++) assert.equal(cold.resolveFieldChoices('Effect.Title', {}), choices);
   assert.equal(runtime.counts.staticChoiceArrays ?? 0, 0);
   assert.deepEqual(observed.counts, {});
-  assert.throws(() => choices.push('pollution'), TypeError);
+  assert.throws(() => choices.push('pollution'), { name: 'TypeError' });
 });
 
 test('warm complete export/import reuse equipment, validation and candidate indices', () => {
@@ -262,10 +309,10 @@ test('warm complete export/import reuse equipment, validation and candidate indi
 test('equipment label changes/removal remain local; ambiguous IDs/names remain invalid', () => {
   const data = structuredClone(gameData), mapping = data.mapping.selections[0];
   const item = data.catalogs[mapping.catalogFile].items.find(entry => entry.active && entry.slotId === mapping.slotId);
-  const state = { ...complete, values: { [mapping.selectionField]: item.name } };
+  const state = { ...complete, schemaVersion: 4, values: { [mapping.selectionField]: item.id } };
   const json = transfer.serializeLoadout(state, data).json;
   item.name = 'renamed-item';
-  assert.equal(transfer.parseLoadoutJson(json, state, data).state.values[mapping.selectionField], item.name);
+  assert.equal(transfer.parseLoadoutJson(json, state, data).state.values[mapping.selectionField], item.id);
   data.catalogs[mapping.catalogFile].items = data.catalogs[mapping.catalogFile].items.filter(entry => entry.id !== item.id);
   const removed = transfer.parseLoadoutJson(json, state, data);
   assert.equal(removed.state.values[mapping.selectionField], undefined);
@@ -273,8 +320,8 @@ test('equipment label changes/removal remain local; ambiguous IDs/names remain i
   data.catalogs[mapping.catalogFile].items.push(item, { ...item });
   const duplicate = createCatalogIndex(data);
   assert.equal(duplicate.resolveEquipmentCode(mapping, transfer.equipmentTransferCode(item.id)), null);
-  assert.equal(duplicate.matchEquipment(mapping, item.name).length, 2);
-  assert.ok(transfer.serializeLoadout({ ...state, values: { [mapping.selectionField]: item.name } }, data, duplicate).omittedFields.includes(mapping.selectionField));
+  assert.equal(duplicate.equipmentById(mapping, item.id), null);
+  assert.ok(transfer.serializeLoadout({ ...state, values: { [mapping.selectionField]: item.id } }, data, duplicate).omittedFields.includes(mapping.selectionField));
 });
 
 test('magic stone application labels and stats remain distinct; inactive items do not resolve', () => {
@@ -293,13 +340,13 @@ test('every selectable magic stone remains valid after input normalization', () 
   const catalog = gameData.catalogs[gameData.mapping.magicStoneSelections.catalogFile].items.filter(item => item.active);
   let validatedFields = 0;
   for (const mapping of gameData.mapping.magicStoneSelections.inputGroups) {
-    const names = catalog.map(item => item.targetApplications?.[mapping.application]?.sourceName ?? item.name);
+    const names = catalog.filter(item => !item.targetApplications || item.targetApplications[mapping.application]).map(item => item.id);
     const choices = index.resolveFieldChoices(mapping.selectionField, {});
     if (choices) {
       validatedFields++;
       for (const name of names) assert.ok(choices.includes(name), `${mapping.selectionField}: ${name}`);
     }
-    for (const name of names.filter(name => name.startsWith('亞特瑪') && name.includes('強烈'))) {
+    for (const name of names) {
       const values = { [mapping.selectionField]: name };
       normalizeOptionalEffectValues(values, index);
       assert.equal(values[mapping.selectionField], name, mapping.selectionField);

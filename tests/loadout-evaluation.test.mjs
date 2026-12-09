@@ -238,7 +238,8 @@ test('actual import keeps baseline and save/export contracts; cleared storage ha
     state.values['Weapon.Transform.4.Value'] = 0.013;
     const json = serializeLoadout(state, gameData).json;
     const imported = parseLoadoutJson(json, state, gameData).state;
-    const expectedValues = structuredClone(state.values);
+    const { upgradeCatalogState } = await runtime.load('frontend/legacy-catalog.ts');
+    const expectedValues = structuredClone(upgradeCatalogState(state).values);
     normalizeOptionalEffectValues(expectedValues, createCatalogIndex(gameData));
     assert.deepEqual(normalize(imported.values), normalize(expectedValues));
     assert.equal(imported.Job, state.Job);
@@ -321,7 +322,7 @@ test('source labels use current readonly selections and source rows escape and p
   state.values['MasterBeast.Head.CustomAttribute'] = '測試<屬性>';
   assert.equal(label('master-beast:head-manual'), '聖獸頭飾精靈石：測試<屬性>');
   const chip = gameData.chipSlots.slots[0];
-  state.values[chip.attributeField] = 'Boss傷害%'; state.values[chip.tuningField] = 'Lv.1';
+  state.values[chip.attributeField] = 'chip-bossDamagePct'; state.values[chip.tuningField] = 'Lv.1';
   assert.ok(label('chip:' + chip.id).includes('Boss傷害%（調校 Lv.1）'));
   const circuit = gameData.circuits.inputs[0];
   state.values[circuit.attributeField] = 'Boss傷害%'; state.values[circuit.valueField] = 0.12;
@@ -336,12 +337,16 @@ test('source labels use current readonly selections and source rows escape and p
 test('magic stone source labels identify combined ice equipment and guild skills', async () => {
   const { sourceLabel, renderSourceRows } = await runtime.load('frontend/source-labels.ts');
   const state = structuredClone(sample);
-  const label = id => sourceLabel(id, gameData, state);
+  const data = structuredClone(gameData);
+  const stones = data.catalogs[data.mapping.magicStoneSelections.catalogFile].items.filter(item => item.active && item.targetApplications);
+  stones[0].targetApplications.armor.sourceName = '測試<魔法石>';
+  stones[0].targetApplications.weapon.sourceName = '相同魔法石';
+  const label = id => sourceLabel(id, data, state);
   for (const part of ['上衣', '下衣', '手套', '鞋子']) {
     const slots = gameData.layout.slots.filter(slot => slot.label === part && slot.stoneFields);
     assert.equal(slots.length, 2);
     const sources = slots.map(slot => {
-      const field = slot.stoneFields[0]; state.values[field] = '測試<魔法石>';
+      const field = slot.stoneFields[0]; state.values[field] = stones[0].id;
       assert.equal(label('simulator:' + field), part + '魔法石(含冰裝)：測試<魔法石>');
       return { sourceId: 'simulator:' + field, valuePct: 3 };
     });
@@ -350,11 +355,11 @@ test('magic stone source labels identify combined ice equipment and guild skills
   const weapons = gameData.layout.slots.filter(slot => ['weapon', 'iceWeapon'].includes(slot.group));
   assert.equal(weapons.length, 2);
   const sources = weapons.map(slot => {
-    const field = slot.stoneFields[0]; state.values[field] = '相同魔法石';
+    const field = slot.stoneFields[0]; state.values[field] = stones[0].id;
     return { sourceId: 'simulator:' + field, valuePct: 6 };
   });
   assert.equal(renderSourceRows(sources, true, label), '<p class="stat-source-row"><span>武器魔法石(含冰武)：相同魔法石</span><strong>12%</strong></p>');
-  state.values[weapons[1].stoneFields[0]] = '另一種魔法石';
+  state.values[weapons[1].stoneFields[0]] = stones[1].id;
   assert.equal((renderSourceRows(sources, true, label).match(/stat-source-row/g) ?? []).length, 2);
   assert.equal(label('hunter-instinct'), '獵人的本能(公會技能)');
 });

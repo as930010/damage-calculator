@@ -1,12 +1,13 @@
 import type { WeaponGrowthDocument } from './equipment-effects.ts';
 import type { StatContribution } from './types.ts';
 
-export const defaultWeapon = '死龍遺言';
-export const abyssWeapon = '深淵暗鬼';
+export const defaultWeapon = 'weapon-dragon';
+export const abyssWeapon = 'weapon-abyss';
 export const weaponTypeField = 'Weapon.Type';
 
 type GrowthSelection = WeaponGrowthDocument & { settingKey: string };
 export interface WeaponGrowthOptions extends GrowthSelection {
+  weapons: readonly { id: string; name: string }[];
   abyss: GrowthSelection & {
     attackLevelOffset: number;
     enhancementMilestones: readonly { level: number; stats: StatContribution['stats'] }[];

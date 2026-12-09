@@ -47,7 +47,7 @@ test('公開配裝範例保留技能占比與武器魔力石設定', async () =>
 
   const manuallyChanged = structuredClone(sample);
   for (const group of data.weaponGrades.colorGroups) {
-    const preset = group.options.find(option => option.id === group.presetByGrade['深淵']);
+    const preset = group.options.find(option => option.id === group.presetByGrade['weapon-grade-abyss']);
     for (const fieldId of group.settingKeys) manuallyChanged.values[fieldId] = preset.name;
   }
   manuallyChanged.values['Weapon.MagicStone.Red.1'] = '攻擊力等級+1.5';

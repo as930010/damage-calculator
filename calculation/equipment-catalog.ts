@@ -11,8 +11,10 @@ export interface EquipmentAppraisalMetadata {
 
 export interface EquipmentCatalogItem {
   id: string;
-  name: string;
+  name?: string;
   slotId: string;
+  seriesId?: string;
+  atmaPiece?: boolean;
   active: boolean;
   /** Player-facing explanation shown when this item is selected. */
   description?: string;
@@ -61,7 +63,7 @@ export interface SimulatorEquipmentMappingDocument {
 }
 
 export interface SimulatorEquipmentSelectionInput {
-  /** Selected visible item names, keyed by semantic selection field ID. */
+  /** Selected permanent item IDs, keyed by semantic selection field ID. */
   selectedItems: Readonly<Record<string, string | null | undefined>>;
   /** Named boolean switches such as Lowerwear.Alternative.Enabled. */
   enabledValues?: Readonly<Record<string, boolean | undefined>>;
@@ -150,6 +152,7 @@ export function getEquipmentOptionName(
     if (!target) throw new RangeError(item.name + " has no " + application + " application.");
     return target.sourceName;
   }
+  if (!item.name) throw new RangeError("Missing standalone name for " + item.id);
   return item.name;
 }
 
@@ -178,7 +181,7 @@ export function resolveSimulatorEquipmentContributions(
     const catalog = catalogs[catalogFile];
     if (!catalog) throw new RangeError("Missing equipment catalog: " + catalogFile);
     contributions[configuration].push(
-      resolveEquipmentItemContributionByName(
+      resolveEquipmentItemContribution(
         catalog,
         itemName,
         slotId,

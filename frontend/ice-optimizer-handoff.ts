@@ -3,11 +3,11 @@ const key = 'dab-ice-optimizer-apply-v1';
 
 export interface IceOptimizerHandoff {
   format: 'ice-optimizer-selection';
-  version: 1;
+  version: 2;
   baseRaw: string;
   dataRevision: string;
   choices: Record<string, string>;
-  setNames: string[];
+  seriesIds: string[];
   expectedDamage: number;
   externalDefenseBreakRate?: number;
   defenseIgnoreAdditive?: number;

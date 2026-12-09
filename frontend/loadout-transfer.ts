@@ -1,4 +1,5 @@
-import { getEquipmentOptionName, type EquipmentCatalogItem, type SimulatorEquipmentSelectionMapping } from '../calculation/equipment-catalog.ts';
+import { assertCatalogSelections } from './catalog-identity.ts';
+import { legacyCatalogId, legacyCatalogName } from './legacy-catalog.ts';
 import { createCatalogIndex, type CatalogData, type CatalogIndex } from './catalog-index.ts';
 export { equipmentTransferCode } from './catalog-index.ts';
 import { isResonanceInputField, parseResonancePoints } from '../calculation/resonance-input.ts';
@@ -42,9 +43,6 @@ function indexFor(data: TransferData, supplied?: CatalogIndex): CatalogIndex {
   return supplied ?? createCatalogIndex(data);
 }
 
-function getOptionName(item: EquipmentCatalogItem, mapping: SimulatorEquipmentSelectionMapping): string | null {
-  try { return getEquipmentOptionName(item, mapping.application); } catch { return null; }
-}
 
 function isValidPrimitive(value: unknown): value is string | number {
   return typeof value === 'string' || typeof value === 'number' && Number.isFinite(value);
@@ -63,12 +61,16 @@ function matchesFieldChoice(field: string, value: string | number, choices: read
     || (stageFields.some(id => id === field) && Number.isFinite(Number(value)) && resolveUnsignedInteger(String(value)) !== null);
 }
 
-function legacyPayload(state: LoadoutState, data: TransferData, suppliedIndex?: CatalogIndex) {
+function legacyPayload(state: LoadoutState, data: TransferData, suppliedIndex?: CatalogIndex, currentIds = false) {
   const index = indexFor(data, suppliedIndex);
   const mappings = index.equipmentMappings;
   const values: Record<string, string | number> = {};
   const omittedFields: string[] = [];
   const fieldValues = { ...state.values };
+  if (state.schemaVersion === 3) for (const [field, value] of Object.entries(fieldValues)) {
+    try { fieldValues[field] = legacyCatalogId(field, value); }
+    catch { delete fieldValues[field]; omittedFields.push(field); }
+  }
   omittedFields.push(...clearInvalidWeaponEngravingFields(fieldValues));
   const invalidBeastFields = invalidBeastSkillFields(fieldValues);
   for (const { enabled } of beastSkills) if (invalidBeastFields.includes(enabled)) {
@@ -122,9 +124,12 @@ function legacyPayload(state: LoadoutState, data: TransferData, suppliedIndex?: 
     const mapping = mappings.get(fieldId);
     if (mapping) {
       if (typeof transferValue !== 'string') { omittedFields.push(fieldId); continue; }
-      const matches = index.matchEquipment(mapping, transferValue);
-      if (matches.length !== 1) { omittedFields.push(fieldId); continue; }
-      values[String(fieldCode)] = index.equipmentCode(matches[0].id);
+      const item = index.equipmentById(mapping, transferValue);
+      if (!item || (!currentIds && index.resolveEquipmentCode(mapping, index.equipmentCode(item.id)) !== item)) {
+        omittedFields.push(fieldId);
+        continue;
+      }
+      values[String(fieldCode)] = currentIds ? item.id : index.equipmentCode(item.id);
       continue;
     }
 
@@ -132,7 +137,8 @@ function legacyPayload(state: LoadoutState, data: TransferData, suppliedIndex?: 
     if (choices) {
       if (transferValue === 0 && isUnrelatedEffectValue(fieldId, fieldValues, index)) { values[String(fieldCode)] = 0; continue; }
       if (!matchesFieldChoice(fieldId, transferValue, choices, index)) { omittedFields.push(fieldId); continue; }
-      values[String(fieldCode)] = transferValue;
+      try { values[String(fieldCode)] = currentIds ? transferValue : legacyCatalogName(fieldId, transferValue); }
+      catch { omittedFields.push(fieldId); }
       continue;
     }
     values[String(fieldCode)] = transferValue;
@@ -169,12 +175,16 @@ export function serializeLoadout(state: LoadoutState, data: TransferData, index?
 }
 
 export function invalidLoadoutFields(state: LoadoutState, data: TransferData, index: CatalogIndex): string[] {
-  const {payload, omittedFields} = legacyPayload(state, data, index);
-  const checked = deserializeLoadout(payload, state, data, index);
+  const {payload, omittedFields} = legacyPayload(state, data, index, true);
+  const checked = readFieldPayload(payload, state, data, index, true);
   return [...new Set([...omittedFields.filter(key => state.values[key] !== '' && state.values[key] !== undefined), ...checked.clearedFields])];
 }
 
 export function deserializeLoadout(raw: unknown, current: LoadoutState, data: TransferData, suppliedIndex?: CatalogIndex): LoadoutImportResult {
+  return readFieldPayload(raw, current, data, suppliedIndex, false);
+}
+
+function readFieldPayload(raw: unknown, current: LoadoutState, data: TransferData, suppliedIndex: CatalogIndex | undefined, currentIds: boolean): LoadoutImportResult {
   if (!isRecord(raw) || raw.format !== 'damage-calculator-loadout' || raw.formatVersion !== 3) {
     throw new TypeError('檔案格式或版本不支援，請使用本網站匯出的 JSON 配裝檔。');
   }
@@ -212,18 +222,20 @@ export function deserializeLoadout(raw: unknown, current: LoadoutState, data: Tr
       if (isResonanceInputField(fieldId)) {
         const points = parseResonancePoints(fieldId, candidateValue[fieldId]);
         if (points !== null) optionValuesById[fieldId] = points;
-      } else optionValuesById[fieldId] = candidateValue[fieldId];
+      } else if (!mappings.has(fieldId)) {
+        try { optionValuesById[fieldId] = currentIds ? importedValue : legacyCatalogId(fieldId, importedValue); }
+        catch { /* Report this field in the validation pass below. */ }
+      }
     }
   }
-  // A v3 selection is an item code. Dependent appraisal choices need its equipment name.
+  // Resolve parent selections before validating dependent tuning and appraisal fields.
   const equipmentValues: Record<string, string> = {};
   const invalidEquipment: string[] = [];
   for (const [fieldId, mapping] of mappings) {
     const selection = rawValues[String(codeForFieldId(fieldId)!)];
     if (selection === undefined || selection === null || selection === '') continue;
-    const item = index.resolveEquipmentCode(mapping, selection);
-    const name = item && getOptionName(item, mapping);
-    if (name && index.matchEquipment(mapping, name).length === 1) equipmentValues[fieldId] = name;
+    const item = currentIds ? index.equipmentById(mapping, selection) : index.resolveEquipmentCode(mapping, selection);
+    if (item) equipmentValues[fieldId] = item.id;
     else invalidEquipment.push(fieldId);
   }
   const optionValues = { ...optionValuesById, ...equipmentValues };
@@ -240,7 +252,9 @@ export function deserializeLoadout(raw: unknown, current: LoadoutState, data: Tr
       if (mappings.has(fieldId)) continue;
       if (typeof importedValue === 'string' && importedValue.trim() === '') continue;
       const candidateValue: Record<string, string | number> = { [fieldId]: importedValue };
-      const normalizedValue = candidateValue[fieldId];
+      let normalizedValue;
+      try { normalizedValue = currentIds ? candidateValue[fieldId] : legacyCatalogId(fieldId, candidateValue[fieldId]); }
+      catch { clearedFields.push(fieldId); continue; }
       if (isResonanceInputField(fieldId)) {
         const points = parseResonancePoints(fieldId, normalizedValue);
         if (points === null) clearedFields.push(fieldId);
@@ -350,7 +364,7 @@ export function deserializeLoadout(raw: unknown, current: LoadoutState, data: Tr
   return {
     ...(transformationCleanup.messages.length ? { transformationWarnings: transformationCleanup.messages } : {}),
     state: {
-      schemaVersion: 3,
+      schemaVersion: 4,
       Job: Job ?? current.Job,
       values,
       lowerwearAlternativeEnabled,
@@ -371,9 +385,14 @@ export function parseLoadoutJson(json: string, current: LoadoutState, data: Tran
   const raw = parseArchiveJson(json);
   if (raw.format === 'damage-calculator-profile') {
     const [profile] = readProfileArchive(raw).profiles;
+    assertCatalogSelections(data, profile.loadout.values);
+    if (profile.baseline) assertCatalogSelections(data, profile.baseline.values);
     return { state: profile.loadout, name: profile.name, ...(Object.hasOwn(profile,'baseline') ? {baseline: profile.baseline} : {}), clearedFields: [], exact: true };
   }
-  if (raw.format === 'damage-calculator-loadout' && raw.formatVersion === 4)
-    return { state: snapshot(decodeSingle(raw)), clearedFields: [], exact: true };
+  if (raw.format === 'damage-calculator-loadout' && (raw.formatVersion === 4 || raw.formatVersion === 5)) {
+    const state = snapshot(decodeSingle(raw));
+    assertCatalogSelections(data, state.values);
+    return { state, clearedFields: [], exact: true };
+  }
   return deserializeLoadout(raw, current, data, suppliedIndex);
 }

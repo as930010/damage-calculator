@@ -9,8 +9,6 @@
   "effects": [
     {
       "id": "right-ice-set-effects-eb590d92a2b9",
-      "name": "騎士團3set",
-      "setName": "騎士團",
       "requiredPieces": {
         "operator": "exactly",
         "count": 3
@@ -21,15 +19,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "騎士團",
         "operator": "exactly",
-        "count": 3
-      }
+        "count": 3,
+        "seriesId": "ice-series-01"
+      },
+      "seriesId": "ice-series-01"
     },
     {
       "id": "right-ice-set-effects-c979fe541d3c",
-      "name": "騎士團4set",
-      "setName": "騎士團",
       "requiredPieces": {
         "operator": "atLeast",
         "count": 4
@@ -41,15 +38,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "騎士團",
         "operator": "atLeast",
-        "count": 4
-      }
+        "count": 4,
+        "seriesId": "ice-series-01"
+      },
+      "seriesId": "ice-series-01"
     },
     {
       "id": "right-ice-set-effects-656dd55982fe",
-      "name": "面紗2set",
-      "setName": "幻影面紗",
       "requiredPieces": {
         "operator": "exactly",
         "count": 2
@@ -60,15 +56,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "幻影面紗",
         "operator": "exactly",
-        "count": 2
-      }
+        "count": 2,
+        "seriesId": "ice-series-12"
+      },
+      "seriesId": "ice-series-12"
     },
     {
       "id": "right-ice-set-effects-68641ac41a43",
-      "name": "面紗3set",
-      "setName": "幻影面紗",
       "requiredPieces": {
         "operator": "atLeast",
         "count": 3
@@ -80,15 +75,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "幻影面紗",
         "operator": "atLeast",
-        "count": 3
-      }
+        "count": 3,
+        "seriesId": "ice-series-12"
+      },
+      "seriesId": "ice-series-12"
     },
     {
       "id": "right-ice-set-effects-0f6e4a7c77c3",
-      "name": "真理2set",
-      "setName": "真理假面",
       "requiredPieces": {
         "operator": "exactly",
         "count": 2
@@ -100,15 +94,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "真理假面",
         "operator": "exactly",
-        "count": 2
-      }
+        "count": 2,
+        "seriesId": "ice-series-11"
+      },
+      "seriesId": "ice-series-11"
     },
     {
       "id": "right-ice-set-effects-187f73c42a2a",
-      "name": "真理3set",
-      "setName": "真理假面",
       "requiredPieces": {
         "operator": "atLeast",
         "count": 3
@@ -124,15 +117,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "真理假面",
         "operator": "atLeast",
-        "count": 3
-      }
+        "count": 3,
+        "seriesId": "ice-series-11"
+      },
+      "seriesId": "ice-series-11"
     },
     {
       "id": "right-ice-set-effects-54245a7bd7c9",
-      "name": "花郎2set",
-      "setName": "紫霄花郎",
       "requiredPieces": {
         "operator": "exactly",
         "count": 2
@@ -143,15 +135,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "紫霄花郎",
         "operator": "exactly",
-        "count": 2
-      }
+        "count": 2,
+        "seriesId": "ice-series-10"
+      },
+      "seriesId": "ice-series-10"
     },
     {
       "id": "right-ice-set-effects-5f8643cf2f6f",
-      "name": "花郎3set",
-      "setName": "紫霄花郎",
       "requiredPieces": {
         "operator": "atLeast",
         "count": 3
@@ -164,15 +155,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "紫霄花郎",
         "operator": "atLeast",
-        "count": 3
-      }
+        "count": 3,
+        "seriesId": "ice-series-10"
+      },
+      "seriesId": "ice-series-10"
     },
     {
       "id": "right-ice-set-effects-d4e0d29be3de",
-      "name": "牡羊2set",
-      "setName": "星辰牧者",
       "requiredPieces": {
         "operator": "exactly",
         "count": 2
@@ -184,15 +174,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "星辰牧者",
         "operator": "exactly",
-        "count": 2
-      }
+        "count": 2,
+        "seriesId": "ice-series-09"
+      },
+      "seriesId": "ice-series-09"
     },
     {
       "id": "right-ice-set-effects-614cec1b8a5d",
-      "name": "牡羊3set",
-      "setName": "星辰牧者",
       "requiredPieces": {
         "operator": "atLeast",
         "count": 3
@@ -207,15 +196,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "星辰牧者",
         "operator": "atLeast",
-        "count": 3
-      }
+        "count": 3,
+        "seriesId": "ice-series-09"
+      },
+      "seriesId": "ice-series-09"
     },
     {
       "id": "right-ice-set-effects-29d2a4e6f143",
-      "name": "繁花2set",
-      "setName": "日冕．灼耀花仙",
       "requiredPieces": {
         "operator": "exactly",
         "count": 2
@@ -227,15 +215,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "日冕．灼耀花仙",
         "operator": "exactly",
-        "count": 2
-      }
+        "count": 2,
+        "seriesId": "ice-series-08"
+      },
+      "seriesId": "ice-series-08"
     },
     {
       "id": "right-ice-set-effects-cf29c386218b",
-      "name": "繁花3set",
-      "setName": "日冕．灼耀花仙",
       "requiredPieces": {
         "operator": "atLeast",
         "count": 3
@@ -249,15 +236,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "日冕．灼耀花仙",
         "operator": "atLeast",
-        "count": 3
-      }
+        "count": 3,
+        "seriesId": "ice-series-08"
+      },
+      "seriesId": "ice-series-08"
     },
     {
       "id": "right-ice-set-effects-f51e8d7cca2b",
-      "name": "幽潮2set",
-      "setName": "幽潮吞源",
       "requiredPieces": {
         "operator": "exactly",
         "count": 2
@@ -269,15 +255,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "幽潮吞源",
         "operator": "exactly",
-        "count": 2
-      }
+        "count": 2,
+        "seriesId": "ice-series-07"
+      },
+      "seriesId": "ice-series-07"
     },
     {
       "id": "right-ice-set-effects-e144e9f45752",
-      "name": "幽潮3set",
-      "setName": "幽潮吞源",
       "requiredPieces": {
         "operator": "atLeast",
         "count": 3
@@ -291,15 +276,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "幽潮吞源",
         "operator": "atLeast",
-        "count": 3
-      }
+        "count": 3,
+        "seriesId": "ice-series-07"
+      },
+      "seriesId": "ice-series-07"
     },
     {
       "id": "right-ice-set-effects-71df282c7844",
-      "name": "猛虎2set",
-      "setName": "猛虎奇談",
       "requiredPieces": {
         "operator": "exactly",
         "count": 2
@@ -312,15 +296,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "猛虎奇談",
         "operator": "exactly",
-        "count": 2
-      }
+        "count": 2,
+        "seriesId": "ice-series-06"
+      },
+      "seriesId": "ice-series-06"
     },
     {
       "id": "right-ice-set-effects-0ef89e0b78cb",
-      "name": "猛虎3set",
-      "setName": "猛虎奇談",
       "requiredPieces": {
         "operator": "atLeast",
         "count": 3
@@ -334,15 +317,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "猛虎奇談",
         "operator": "atLeast",
-        "count": 3
-      }
+        "count": 3,
+        "seriesId": "ice-series-06"
+      },
+      "seriesId": "ice-series-06"
     },
     {
       "id": "right-ice-set-effects-a3a7d9ebc87c",
-      "name": "哀歌2set",
-      "setName": "厄瑞玻斯的哀歌",
       "requiredPieces": {
         "operator": "exactly",
         "count": 2
@@ -353,15 +335,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "厄瑞玻斯的哀歌",
         "operator": "exactly",
-        "count": 2
-      }
+        "count": 2,
+        "seriesId": "ice-series-05"
+      },
+      "seriesId": "ice-series-05"
     },
     {
       "id": "right-ice-set-effects-b7558aa028fd",
-      "name": "哀歌3set",
-      "setName": "厄瑞玻斯的哀歌",
       "requiredPieces": {
         "operator": "atLeast",
         "count": 3
@@ -374,15 +355,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "厄瑞玻斯的哀歌",
         "operator": "atLeast",
-        "count": 3
-      }
+        "count": 3,
+        "seriesId": "ice-series-05"
+      },
+      "seriesId": "ice-series-05"
     },
     {
       "id": "right-ice-set-effects-aa7966721de3",
-      "name": "生命2set",
-      "setName": "薇塔芳塔娜",
       "requiredPieces": {
         "operator": "exactly",
         "count": 2
@@ -393,15 +373,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "薇塔芳塔娜",
         "operator": "exactly",
-        "count": 2
-      }
+        "count": 2,
+        "seriesId": "ice-series-04"
+      },
+      "seriesId": "ice-series-04"
     },
     {
       "id": "right-ice-set-effects-6bf10c0db76c",
-      "name": "生命3set",
-      "setName": "薇塔芳塔娜",
       "requiredPieces": {
         "operator": "atLeast",
         "count": 3
@@ -413,15 +392,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "薇塔芳塔娜",
         "operator": "atLeast",
-        "count": 3
-      }
+        "count": 3,
+        "seriesId": "ice-series-04"
+      },
+      "seriesId": "ice-series-04"
     },
     {
       "id": "right-ice-set-effects-289d1e845c0d",
-      "name": "深淵2set",
-      "setName": "深淵的存在",
       "requiredPieces": {
         "operator": "exactly",
         "count": 2
@@ -432,15 +410,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "深淵的存在",
         "operator": "exactly",
-        "count": 2
-      }
+        "count": 2,
+        "seriesId": "ice-series-03"
+      },
+      "seriesId": "ice-series-03"
     },
     {
       "id": "right-ice-set-effects-9e01ffacad37",
-      "name": "深淵3set",
-      "setName": "深淵的存在",
       "requiredPieces": {
         "operator": "atLeast",
         "count": 3
@@ -452,15 +429,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "深淵的存在",
         "operator": "atLeast",
-        "count": 3
-      }
+        "count": 3,
+        "seriesId": "ice-series-03"
+      },
+      "seriesId": "ice-series-03"
     },
     {
       "id": "right-ice-set-effects-0bffe8b2686f",
-      "name": "飛龍2set",
-      "setName": "飛龍乘雲",
       "requiredPieces": {
         "operator": "exactly",
         "count": 2
@@ -471,15 +447,14 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "飛龍乘雲",
         "operator": "exactly",
-        "count": 2
-      }
+        "count": 2,
+        "seriesId": "ice-series-02"
+      },
+      "seriesId": "ice-series-02"
     },
     {
       "id": "right-ice-set-effects-e08dcb21e78c",
-      "name": "飛龍3set",
-      "setName": "飛龍乘雲",
       "requiredPieces": {
         "operator": "atLeast",
         "count": 3
@@ -491,10 +466,110 @@
       },
       "condition": {
         "type": "rightIcePieceCount",
-        "setName": "飛龍乘雲",
         "operator": "atLeast",
-        "count": 3
-      }
+        "count": 3,
+        "seriesId": "ice-series-02"
+      },
+      "seriesId": "ice-series-02"
     }
-  ]
+  ],
+  "series": [
+    {
+      "id": "ice-series-01",
+      "name": "騎士團",
+      "abbreviation": "full"
+    },
+    {
+      "id": "ice-series-02",
+      "name": "飛龍乘雲",
+      "manualSelectable": false
+    },
+    {
+      "id": "ice-series-03",
+      "name": "深淵的存在"
+    },
+    {
+      "id": "ice-series-04",
+      "name": "薇塔芳塔娜"
+    },
+    {
+      "id": "ice-series-05",
+      "name": "厄瑞玻斯的哀歌",
+      "abbreviation": "suffix"
+    },
+    {
+      "id": "ice-series-06",
+      "name": "猛虎奇談"
+    },
+    {
+      "id": "ice-series-07",
+      "name": "幽潮吞源"
+    },
+    {
+      "id": "ice-series-08",
+      "name": "日冕．灼耀花仙"
+    },
+    {
+      "id": "ice-series-09",
+      "name": "星辰牧者"
+    },
+    {
+      "id": "ice-series-10",
+      "name": "紫霄花郎",
+      "abbreviation": "suffix"
+    },
+    {
+      "id": "ice-series-11",
+      "name": "秘宴假面"
+    },
+    {
+      "id": "ice-series-12",
+      "name": "幻影面紗",
+      "abbreviation": "suffix"
+    }
+  ],
+  "tieOrder": {
+    "outfit": [
+      "ice-series-05",
+      "ice-series-12",
+      "ice-series-07",
+      "ice-series-08",
+      "ice-series-09",
+      "ice-series-03",
+      "ice-series-06",
+      "ice-series-11",
+      "right-ice-494667811336",
+      "right-ice-4906468faf57",
+      "right-ice-a42a0cffd6f4",
+      "right-ice-356ccef5a543",
+      "right-ice-6fcf6ba3ea3e",
+      "right-ice-82ef8b84cbc3",
+      "right-ice-b9729ef76858",
+      "ice-series-10",
+      "ice-series-04",
+      "ice-series-02",
+      "ice-series-01"
+    ],
+    "selection": [
+      "ice-series-05",
+      "ice-series-12",
+      "ice-series-08",
+      "ice-series-07",
+      "ice-series-09",
+      "ice-series-02",
+      "ice-series-11",
+      "right-ice-494667811336",
+      "right-ice-4906468faf57",
+      "right-ice-a42a0cffd6f4",
+      "right-ice-356ccef5a543",
+      "right-ice-6fcf6ba3ea3e",
+      "right-ice-82ef8b84cbc3",
+      "right-ice-b9729ef76858",
+      "ice-series-03",
+      "ice-series-06",
+      "ice-series-10",
+      "ice-series-04",
+      "ice-series-01"
+    ]
+  }
 }

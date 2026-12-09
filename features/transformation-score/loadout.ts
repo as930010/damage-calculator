@@ -3,7 +3,9 @@ import { resolveNephronArmorSources } from '../../calculation/nephron-armor.ts';
 import { attributeLabel } from '../../frontend/attribute-label.ts';
 import { calculateLoadout } from '../../calculation/loadout-engine.ts';
 import { resolveWeaponTransformationsFromFields } from '../../calculation/weapon-transformations.ts';
-import { abyssWeapon, selectedWeapon } from '../../calculation/weapon-types.ts';
+import { catalogLabel } from '../../frontend/catalog-identity.ts';
+import { upgradeCatalogState } from '../../frontend/legacy-catalog.ts';
+import { weaponTypeField, abyssWeapon, selectedWeapon } from '../../calculation/weapon-types.ts';
 import type { GameData } from '../../frontend/data.ts';
 import { evaluateLoadout } from '../../frontend/projection.ts';
 import type { LoadoutState } from '../../frontend/state.ts';
@@ -11,9 +13,10 @@ import { compareRolls, ratingRule, type Selection } from './scoring.ts';
 import { normalizeTransformationSelections, normalizeTransformationValues, UNRELATED_TRANSFORMATION } from '../../calculation/transformation-selections.ts';
 
 export function readRatingLoadout(data: GameData, state: LoadoutState, externalDefenseBreakRate: number | null = 0, defenseIgnoreAdditive: number | null = 0) {
+  state = upgradeCatalogState(state);
   const job = data.classes.classes.find(entry => entry.id === state.Job);
   if (!job) throw new Error('目前配裝的職業無法辨識。');
-  if (selectedWeapon(state.values) === abyssWeapon) throw new Error('深淵暗鬼沒有武器變換，可切換至防具評分。');
+  if (selectedWeapon(state.values) === abyssWeapon) throw new Error(catalogLabel(data, weaponTypeField, abyssWeapon) + '沒有武器變換，可切換至防具評分。');
   const transforms = data.transformations;
   const enhancementText = String(state.values[transforms.enhancementField] ?? '');
   const enhancement = Number(enhancementText.match(/\d+/)?.[0]);
@@ -75,6 +78,7 @@ export function readArmorRatingLoadout(data: GameData, state: LoadoutState, slot
       : field.wearSet === 'lowerwearB' && !state.lowerwearAlternativeEnabled)) {
     throw new Error(`${slot.name}未參與首頁目前的下衣計算條件，請調整首頁條件或選擇其他部位。`);
   }
+  state = upgradeCatalogState(state);
   const job = data.classes.classes.find(item => item.id === state.Job);
   if (!job) throw new Error('目前配裝的職業無法辨識。');
   const enhancement = Number(String(state.values[slot.enhancementField] ?? '').match(/\d+/)?.[0]);

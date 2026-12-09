@@ -392,8 +392,8 @@ test('four source and production pages retain unique metadata and current footer
         const canonical = doc.querySelectorAll('head link[rel="canonical"]');
         assert.equal(canonical.length, 1);
         assert.equal(canonical[0].href, 'https://as930010.github.io/damage-calculator/' + path);
-        assert.equal(doc.querySelector('.footer-version bdi').textContent, 'v5.02.05');
-        assert.equal(doc.querySelector('.footer-updated time').dateTime, '2026-12-08');
+        assert.equal(doc.querySelector('.footer-version bdi').textContent, 'v5.03.04');
+        assert.equal(doc.querySelector('.footer-updated time').dateTime, '2026-12-09');
       } finally { dom.window.close(); }
     }
     assert.equal(new Set(descriptions).size, 4);
@@ -410,11 +410,11 @@ test('release history preserves published entries and prepends new versions with
       const allEntries = [...list.children].map(li => [
         li.querySelector('strong').textContent, li.querySelector('time').dateTime, li.querySelector('p').textContent,
       ]);
-      assert.deepEqual(allEntries[0], ['v5.02.05', '2026-12-08', '新增制壓稱號功能、修正 DB、MP 被動技能致命傷害計算方式']);
-      const entries = allEntries.slice(1);
+      assert.deepEqual(allEntries[0], ['v5.03.04', '2026-12-09', '新增雙重極限魔法石、挑戰標誌']);
+      assert.deepEqual(allEntries[1], ['v5.02.05', '2026-12-08', '新增制壓稱號功能、修正 DB、MP 被動技能致命傷害計算方式']);
+      const entries = allEntries.slice(2);
       const versions = entries.map(entry => entry[0]);
-      assert.ok(!versions.includes(allEntries[0][0]), 'new version is unique');
-      assert.equal(new Set(versions).size, versions.length, 'versions are unique within release history');
+      assert.equal(new Set(allEntries.map(entry => entry[0])).size, allEntries.length, 'versions are unique within release history');
       assert.deepEqual(entries[0], ['v5.01.18', '2026-11-27', '擴充隊伍技能轉換設定、記憶技能型態選擇、修正技能參照與隊伍配置介面']);
       assert.deepEqual(entries[1], ['v5.01.13', '2026-11-26', '新增職業技能轉換設定、重構隊伍增益計算並新增基礎傷害屬性設定、修正職業技能效果']);
       assert.deepEqual(entries[2], ['v4.12.07', '2026-11-25', '全面重構裝備畫布與設定介面、統一選擇器及版面樣式、優化操作效能']);
@@ -436,10 +436,10 @@ test('release history preserves published entries and prepends new versions with
       assert.ok(current >= 0 && previous > current);
       assert.deepEqual(entries[previous], ['v3.04.18', '2026-10-30', '新增切換佈景主題功能、按鈕反應與視覺效果優化']);
       assert.deepEqual(entries[current], ['v3.04.19', '2026-11-04', '修正幻影面紗左五數值錯誤的問題']);
-      for (let i = 1; i < entries.length; i++) {
-        assert.ok(entries[i - 1][1] >= entries[i][1], 'dates descend');
-        const newer = versions[i - 1].slice(1).split('.').map(Number);
-        const older = versions[i].slice(1).split('.').map(Number);
+      for (let i = 1; i < allEntries.length; i++) {
+        assert.ok(allEntries[i - 1][1] >= allEntries[i][1], 'dates descend');
+        const newer = allEntries[i - 1][0].slice(1).split('.').map(Number);
+        const older = allEntries[i][0].slice(1).split('.').map(Number);
         const part = newer.findIndex((value, j) => value !== older[j]);
         assert.ok(part >= 0 && newer[part] > older[part], 'versions descend');
       }

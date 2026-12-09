@@ -15,29 +15,34 @@
           "name": "攻擊力+1%",
           "stats": {
             "doubleAttackPct": 1
-          }
+          },
+          "id": "accessory-upper-clothing-option-1"
         },
         {
           "name": "所有技能傷害+1%",
           "stats": {
             "allSkillDamagePct": 1
-          }
+          },
+          "id": "accessory-upper-clothing-option-2"
         },
         {
           "name": "致命一擊+3%",
           "stats": {
             "critRatePct": 3
-          }
+          },
+          "id": "accessory-upper-clothing-option-3"
         },
         {
           "name": "極大化+3%",
           "stats": {
             "extremizationPct": 3
-          }
+          },
+          "id": "accessory-upper-clothing-option-4"
         },
         {
           "name": "無關傷害",
-          "stats": {}
+          "stats": {},
+          "id": "appraisal-neutral"
         }
       ],
       "selectionField": "Accessory.Top",
@@ -56,71 +61,83 @@
           "name": "無視防禦%",
           "stats": {
             "defenseIgnorePct": 1.5
-          }
+          },
+          "id": "accessory-face-middle-option-1"
         },
         {
           "name": "所有技能傷害%",
           "stats": {
             "allSkillDamagePct": 1.5
-          }
+          },
+          "id": "accessory-face-middle-option-2"
         },
         {
           "name": "Boss傷害%",
           "stats": {
             "bossDamagePct": 1.5
-          }
+          },
+          "id": "accessory-face-middle-option-3"
         },
         {
           "name": "致命傷害%",
           "stats": {
             "critDamagePct": 1.5
-          }
+          },
+          "id": "accessory-face-middle-option-4"
         },
         {
           "name": "雙攻%",
           "stats": {
             "doubleAttackPct": 1.5
-          }
+          },
+          "id": "accessory-face-middle-option-5"
         },
         {
           "name": "兩極化%",
           "stats": {
             "polarizationPct": 1.5
-          }
+          },
+          "id": "accessory-face-middle-option-6"
         },
         {
           "name": "適應力%",
           "stats": {
             "adaptabilityPct": 1.5
-          }
+          },
+          "id": "accessory-face-middle-option-7"
         },
         {
           "name": "100%血殺%",
           "stats": {
             "fullHealthKillDamagePct": 1.5
-          }
+          },
+          "id": "accessory-face-middle-option-8"
         },
         {
           "name": "流血%",
           "stats": {
             "bleedDamagePct": 1.5
-          }
+          },
+          "id": "accessory-face-middle-option-9"
         },
         {
           "name": "致命一擊%",
           "stats": {
             "critRatePct": 1
-          }
+          },
+          "id": "accessory-face-middle-option-10"
         },
         {
           "name": "極大化%",
           "stats": {
             "extremizationPct": 1
-          }
+          },
+          "id": "accessory-face-middle-option-11"
         },
         {
           "name": "無關傷害",
-          "stats": {}
+          "stats": {},
+          "id": "appraisal-neutral"
         }
       ],
       "selectionField": "Accessory.FaceMiddle",
@@ -139,71 +156,83 @@
           "name": "無視防禦%",
           "stats": {
             "defenseIgnorePct": 2
-          }
+          },
+          "id": "accessory-face-bottom-option-1"
         },
         {
           "name": "所有技能傷害%",
           "stats": {
             "allSkillDamagePct": 2
-          }
+          },
+          "id": "accessory-face-bottom-option-2"
         },
         {
           "name": "Boss傷害%",
           "stats": {
             "bossDamagePct": 2
-          }
+          },
+          "id": "accessory-face-bottom-option-3"
         },
         {
           "name": "致命傷害%",
           "stats": {
             "critDamagePct": 2
-          }
+          },
+          "id": "accessory-face-bottom-option-4"
         },
         {
           "name": "雙攻%",
           "stats": {
             "doubleAttackPct": 2
-          }
+          },
+          "id": "accessory-face-bottom-option-5"
         },
         {
           "name": "兩極化%",
           "stats": {
             "polarizationPct": 2
-          }
+          },
+          "id": "accessory-face-bottom-option-6"
         },
         {
           "name": "適應力%",
           "stats": {
             "adaptabilityPct": 2
-          }
+          },
+          "id": "accessory-face-bottom-option-7"
         },
         {
           "name": "100%血殺%",
           "stats": {
             "fullHealthKillDamagePct": 2
-          }
+          },
+          "id": "accessory-face-bottom-option-8"
         },
         {
           "name": "流血%",
           "stats": {
             "bleedDamagePct": 2
-          }
+          },
+          "id": "accessory-face-bottom-option-9"
         },
         {
           "name": "致命一擊%",
           "stats": {
             "critRatePct": 2
-          }
+          },
+          "id": "accessory-face-bottom-option-10"
         },
         {
           "name": "極大化%",
           "stats": {
             "extremizationPct": 2
-          }
+          },
+          "id": "accessory-face-bottom-option-11"
         },
         {
           "name": "無關傷害",
-          "stats": {}
+          "stats": {},
+          "id": "appraisal-neutral"
         }
       ],
       "selectionField": "Accessory.FaceBottom",
@@ -222,71 +251,83 @@
           "name": "無視防禦%",
           "stats": {
             "defenseIgnorePct": 1
-          }
+          },
+          "id": "accessory-arm-option-1"
         },
         {
           "name": "所有技能傷害%",
           "stats": {
             "allSkillDamagePct": 1
-          }
+          },
+          "id": "accessory-arm-option-2"
         },
         {
           "name": "Boss傷害%",
           "stats": {
             "bossDamagePct": 1
-          }
+          },
+          "id": "accessory-arm-option-3"
         },
         {
           "name": "致命傷害%",
           "stats": {
             "critDamagePct": 1
-          }
+          },
+          "id": "accessory-arm-option-4"
         },
         {
           "name": "雙攻%",
           "stats": {
             "doubleAttackPct": 1
-          }
+          },
+          "id": "accessory-arm-option-5"
         },
         {
           "name": "兩極化%",
           "stats": {
             "polarizationPct": 1
-          }
+          },
+          "id": "accessory-arm-option-6"
         },
         {
           "name": "適應力%",
           "stats": {
             "adaptabilityPct": 1
-          }
+          },
+          "id": "accessory-arm-option-7"
         },
         {
           "name": "100%血殺%",
           "stats": {
             "fullHealthKillDamagePct": 1
-          }
+          },
+          "id": "accessory-arm-option-8"
         },
         {
           "name": "流血%",
           "stats": {
             "bleedDamagePct": 1
-          }
+          },
+          "id": "accessory-arm-option-9"
         },
         {
           "name": "致命一擊%",
           "stats": {
             "critRatePct": 1.5
-          }
+          },
+          "id": "accessory-arm-option-10"
         },
         {
           "name": "極大化%",
           "stats": {
             "extremizationPct": 1.5
-          }
+          },
+          "id": "accessory-arm-option-11"
         },
         {
           "name": "無關傷害",
-          "stats": {}
+          "stats": {},
+          "id": "appraisal-neutral"
         }
       ],
       "selectionField": "Accessory.Arm",
@@ -305,92 +346,107 @@
           "name": "無視防禦%",
           "stats": {
             "defenseIgnorePct": 1
-          }
+          },
+          "id": "accessory-necklace-option-1"
         },
         {
           "name": "所有技能傷害%",
           "stats": {
             "allSkillDamagePct": 1
-          }
+          },
+          "id": "accessory-necklace-option-2"
         },
         {
           "name": "Boss傷害%",
           "stats": {
             "bossDamagePct": 1
-          }
+          },
+          "id": "accessory-necklace-option-3"
         },
         {
           "name": "致命傷害%",
           "stats": {
             "critDamagePct": 1
-          }
+          },
+          "id": "accessory-necklace-option-4"
         },
         {
           "name": "雙攻%",
           "stats": {
             "doubleAttackPct": 1
-          }
+          },
+          "id": "accessory-necklace-option-5"
         },
         {
           "name": "兩極化%",
           "stats": {
             "polarizationPct": 1
-          }
+          },
+          "id": "accessory-necklace-option-6"
         },
         {
           "name": "適應力%",
           "stats": {
             "adaptabilityPct": 1
-          }
+          },
+          "id": "accessory-necklace-option-7"
         },
         {
           "name": "100%血殺%",
           "stats": {
             "fullHealthKillDamagePct": 1
-          }
+          },
+          "id": "accessory-necklace-option-8"
         },
         {
           "name": "流血%",
           "stats": {
             "bleedDamagePct": 1
-          }
+          },
+          "id": "accessory-necklace-option-9"
         },
         {
           "name": "致命一擊%",
           "stats": {
             "critRatePct": 2
-          }
+          },
+          "id": "accessory-necklace-option-10"
         },
         {
           "name": "極大化%",
           "stats": {
             "extremizationPct": 2
-          }
+          },
+          "id": "accessory-necklace-option-11"
         },
         {
           "name": "無關傷害",
-          "stats": {}
+          "stats": {},
+          "id": "appraisal-neutral"
         }
       ],
       "selectionField": "Accessory.Necklace",
       "slotId": "necklace",
-      "optionsByEquipmentName": {
-        "堅毅的鬥士項鍊": [
+      "optionsByEquipmentId": {
+        "accessories-c7472449e875": [
           {
             "name": "致命一擊+2%",
             "stats": {
               "critRatePct": 2
-            }
+            },
+            "id": "accessory-necklace-option-13"
           },
           {
             "name": "極大化+2%",
             "stats": {
               "extremizationPct": 2
-            }
+            },
+            "id": "accessory-necklace-option-14"
           },
           {
             "name": "無關傷害",
-            "stats": {}
+            "stats": {},
+            "id": "appraisal-neutral"
           }
         ]
       }
@@ -407,17 +463,20 @@
           "name": "致命一擊+2%",
           "stats": {
             "critRatePct": 2
-          }
+          },
+          "id": "accessory-ring-one-special-option-1"
         },
         {
           "name": "極大化+2%",
           "stats": {
             "extremizationPct": 2
-          }
+          },
+          "id": "accessory-ring-one-special-option-2"
         },
         {
           "name": "無關傷害",
-          "stats": {}
+          "stats": {},
+          "id": "appraisal-neutral"
         }
       ],
       "selectionField": "Accessory.Ring1",
@@ -435,17 +494,20 @@
           "name": "致命一擊+2%",
           "stats": {
             "critRatePct": 2
-          }
+          },
+          "id": "accessory-ring-two-special-option-1"
         },
         {
           "name": "極大化+2%",
           "stats": {
             "extremizationPct": 2
-          }
+          },
+          "id": "accessory-ring-two-special-option-2"
         },
         {
           "name": "無關傷害",
-          "stats": {}
+          "stats": {},
+          "id": "appraisal-neutral"
         }
       ],
       "selectionField": "Accessory.Ring2",

@@ -121,7 +121,7 @@ export async function createPage(state, baseline, options = {}) {
   for (const [key, value] of Object.entries(options.storage ?? {})) dom.window.localStorage.setItem(key, value);
   const runtime = await createRuntime({ dom, ...options });
   await runtime.start();
-  if (dom.window.document.querySelector('.error-card')) throw new Error(dom.window.document.querySelector('.error-card').textContent);
+  if (!options.expectStartupError && dom.window.document.querySelector('.error-card')) throw new Error(dom.window.document.querySelector('.error-card').textContent);
   return { dom, runtime, close: () => dom.window.close() };
 }
 

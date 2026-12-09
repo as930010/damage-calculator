@@ -80,7 +80,7 @@
       "defaultEnabled": false,
       "requiredSelection": {
         "settingKey": "Accessory.Earring",
-        "value": "格雷特的勳章"
+        "value": "accessories-grett-medal"
       },
       "stats": {
         "multiplicativeDamagePct": 3
@@ -90,7 +90,7 @@
   "conditionalEffects": [
     {
       "sourceId": "fixed-effect:maestro-aura",
-      "selectorValue": "MAESTRO光環",
+      "selectorValue": "accessories-52b0a3f7e43a",
       "stats": {
         "multiplicativeCritDamagePct": 2
       },

@@ -43,11 +43,11 @@ test("saved state accepts semantic IDs and ignores unrecognized field keys", () 
   };
   storage.set("dab-loadout-v1", JSON.stringify({ schemaVersion: 3, Job: "DaB", values: { "Weapon.MagicStone.Grade": "深淵", UnknownField: "無效欄位" } }));
   const state = readState("KE");
-  assert.equal(state.schemaVersion, 3);
+  assert.equal(state.schemaVersion, 4);
   assert.equal(state.Job, "DaB");
-  assert.equal(state.values["Weapon.MagicStone.Grade"], "深淵");
+  assert.equal(state.values["Weapon.MagicStone.Grade"], "weapon-grade-abyss");
   assert.equal(state.values.UnknownField, undefined);
   assert.equal(saveState(state), true);
   const saved = JSON.parse(storage.get("dab-loadout-v1"));
-  assert.deepEqual(saved.values, { "Weapon.MagicStone.Grade": "深淵" });
+  assert.deepEqual(saved.values, { "Weapon.MagicStone.Grade": "weapon-grade-abyss" });
 });

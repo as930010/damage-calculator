@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { describeIceSearchStatus, rankIceRecommendations, sameDamage } from '../../../dist/features/ice-optimizer/frontend/search.js';
 
 const outfit = (name, damage, isBaseline = false) => ({
-  choices: { 'Right.Ice.FaceTop': name }, setNames: ['A', 'B', 'C'], damage, isBaseline,
+  choices: { 'Right.Ice.FaceTop': name }, seriesIds: ['A', 'B', 'C'], damage, isBaseline,
 });
 
 test('recommendations exclude below-baseline outfits and retain all ties at the Top-K boundary', () => {

@@ -1,0 +1,807 @@
+[
+  {
+    "fields": [
+      "Costume.OnePiece"
+    ],
+    "names": {
+      "東方美食": "one-piece-costumes-c0ad27783ebb",
+      "天下一味": "one-piece-costumes-cc80e4b42591",
+      "成長強化透明時裝": "one-piece-costumes-growth-transparent",
+      "貝斯馬共存節": "one-piece-costumes-80f4924cb34b",
+      "艾利亞諾德共存節": "one-piece-costumes-1ea57b09512d",
+      "運動女僕": "one-piece-costumes-8ea6657956e0",
+      "共存節禮服": "one-piece-costumes-5f39f7831987",
+      "高貴格鬥士": "one-piece-costumes-d5243fda69e6"
+    }
+  },
+  {
+    "fields": [
+      "Left.Ice.Set"
+    ],
+    "names": {
+      "幻影面紗": "left-ice-734c964b39a6",
+      "真理假面": "left-ice-70e8bd7bfbb8",
+      "紫霄花郎": "left-ice-470c33d294a5",
+      "星辰牧者": "left-ice-428091305670",
+      "日冕．灼耀花仙": "left-ice-30f5e8befebf",
+      "幽潮吞源": "left-ice-ccf7fa891692",
+      "猛虎奇談": "left-ice-20c88b3b11d9",
+      "厄瑞玻斯的哀歌": "left-ice-c67eb4b17855",
+      "薇塔芳塔娜": "left-ice-a66b917b6af3"
+    }
+  },
+  {
+    "fields": [
+      "Ice.Weapon.Set"
+    ],
+    "names": {
+      "騎士團": "right-ice-31f837c78c3e",
+      "幻影面紗": "right-ice-8b30ee371504",
+      "真理假面": "right-ice-212411181d4b",
+      "紫霄花郎": "right-ice-6e9290e986d6",
+      "星辰牧者": "right-ice-2429b45ddf91",
+      "日冕．灼耀花仙": "right-ice-e55ee3207cea",
+      "幽潮吞源": "right-ice-02a81e40927d",
+      "猛虎奇談": "right-ice-41a6da7a5f9d",
+      "厄瑞玻斯的哀歌": "right-ice-f5d8da0ce0c6",
+      "薇塔芳塔娜": "right-ice-a288692bfe4a",
+      "深淵的存在": "right-ice-a2a986093d78",
+      "飛龍乘雲": "right-ice-72700e9dcdab"
+    }
+  },
+  {
+    "fields": [
+      "Right.Ice.WeaponAccessory"
+    ],
+    "names": {
+      "騎士團": "right-ice-eaebc73db589",
+      "神埃": "right-ice-494667811336",
+      "真理假面": "right-ice-c6066883e5fc",
+      "日冕．灼耀花仙": "right-ice-354dfaba9259"
+    }
+  },
+  {
+    "fields": [
+      "Right.Ice.FaceTop"
+    ],
+    "names": {
+      "騎士團": "right-ice-b94c65720795",
+      "神埃": "right-ice-4906468faf57",
+      "幻影面紗": "right-ice-2aadb08e4674",
+      "星辰牧者": "right-ice-322d214d7234",
+      "厄瑞玻斯的哀歌": "right-ice-af450dd14aaf",
+      "深淵的存在": "right-ice-55a84ad16ec8",
+      "飛龍乘雲": "right-ice-7df7ca526399"
+    }
+  },
+  {
+    "fields": [
+      "Right.Ice.FaceMiddle"
+    ],
+    "names": {
+      "騎士團": "right-ice-43a1d059a6ab",
+      "紫霄花郎": "right-ice-77560b5664c3",
+      "幽潮吞源": "right-ice-efd2d668c486",
+      "猛虎奇談": "right-ice-c207f596d1d9",
+      "薇塔芳塔娜": "right-ice-ad4be631a942",
+      "飛龍乘雲": "right-ice-603e3eb5dfe9"
+    }
+  },
+  {
+    "fields": [
+      "Right.Ice.FaceBottom"
+    ],
+    "names": {
+      "騎士團": "right-ice-30a72cbfed8c",
+      "神埃": "right-ice-a42a0cffd6f4",
+      "真理假面": "right-ice-a148d4beb802",
+      "日冕．灼耀花仙": "right-ice-59ed1b451860",
+      "厄瑞玻斯的哀歌": "right-ice-800aa3066323"
+    }
+  },
+  {
+    "fields": [
+      "Right.Ice.Earring"
+    ],
+    "names": {
+      "騎士團": "right-ice-634d66c34ae3",
+      "神埃": "right-ice-356ccef5a543",
+      "真理假面": "right-ice-25c4646b686c",
+      "星辰牧者": "right-ice-e56069acc642",
+      "猛虎奇談": "right-ice-c5cdd5fcee3d",
+      "深淵的存在": "right-ice-8710328740f4"
+    }
+  },
+  {
+    "fields": [
+      "Right.Ice.Support"
+    ],
+    "names": {
+      "騎士團": "right-ice-3d1a517ff1aa",
+      "幻影面紗": "right-ice-72a31f36ed70",
+      "日冕．灼耀花仙": "right-ice-88d6408d870b",
+      "厄瑞玻斯的哀歌": "right-ice-084193316ee7"
+    }
+  },
+  {
+    "fields": [
+      "Right.Ice.Top"
+    ],
+    "names": {
+      "騎士團": "right-ice-63ba64ad3119",
+      "神埃": "right-ice-6fcf6ba3ea3e",
+      "幻影面紗": "right-ice-ce41f415cc50",
+      "紫霄花郎": "right-ice-cd749d053a5c",
+      "日冕．灼耀花仙": "right-ice-9b8b6c29f507",
+      "猛虎奇談": "right-ice-9d68dcb2a666",
+      "薇塔芳塔娜": "right-ice-0d73beb8d41d",
+      "飛龍乘雲": "right-ice-1cf1cb2ff544"
+    }
+  },
+  {
+    "fields": [
+      "Right.Ice.Bottom"
+    ],
+    "names": {
+      "騎士團": "right-ice-179b3506d0a2",
+      "神埃": "right-ice-82ef8b84cbc3",
+      "真理假面": "right-ice-4a7308dc37dd",
+      "星辰牧者": "right-ice-607805724c45",
+      "幽潮吞源": "right-ice-eef8eee48601",
+      "厄瑞玻斯的哀歌": "right-ice-e54091011ff5",
+      "薇塔芳塔娜": "right-ice-0bc1d5ef2971"
+    }
+  },
+  {
+    "fields": [
+      "Right.Ice.Arm"
+    ],
+    "names": {
+      "騎士團": "right-ice-e460d7818ae1",
+      "神埃": "right-ice-b9729ef76858",
+      "紫霄花郎": "right-ice-67c0ec54a812",
+      "幽潮吞源": "right-ice-3438aa894001",
+      "深淵的存在": "right-ice-b851f39f6995"
+    }
+  },
+  {
+    "fields": [
+      "Right.Ice.Necklace"
+    ],
+    "names": {
+      "騎士團": "right-ice-5cc25a99ed68",
+      "紫霄花郎": "right-ice-d9fa6ed29818",
+      "幽潮吞源": "right-ice-c3dc537fe977",
+      "薇塔芳塔娜": "right-ice-33320153a23a"
+    }
+  },
+  {
+    "fields": [
+      "Right.Ice.Ring"
+    ],
+    "names": {
+      "騎士團": "right-ice-8bfd0b19b4ad",
+      "幻影面紗": "right-ice-0d08974ee88c",
+      "星辰牧者": "right-ice-42770cc1e51e",
+      "猛虎奇談": "right-ice-ba962007ec06",
+      "深淵的存在": "right-ice-8df834a3c6f3"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.WeaponAccessory"
+    ],
+    "names": {
+      "Type-Q女王的勳章": "accessories-55f06471666f",
+      "暗鬼的徽章": "accessories-c26cb94abffc",
+      "火魔的印記": "accessories-6903afb73192"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.FaceTop"
+    ],
+    "names": {
+      "MAESTRO光環": "accessories-52b0a3f7e43a",
+      "魂靈皇冠": "accessories-3c8801d7376b",
+      "麻木皇冠": "accessories-e3208062ddd2",
+      "被侵蝕的荊棘角": "accessories-corrupted-thorn-horn"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.FaceMiddle"
+    ],
+    "names": {
+      "亞特瑪臉中": "accessories-78963f024026"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.FaceBottom"
+    ],
+    "names": {
+      "亞特瑪臉下": "accessories-a6048e80cfef",
+      "精銳格雷特的面甲": "accessories-aceceeff098c",
+      "巴力溫毛飾": "accessories-ed320a117d68",
+      "瑪瑙碎片": "accessories-935dedaba0b2"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.Earring"
+    ],
+    "names": {
+      "天線耳環": "accessories-00b2b054cdd1",
+      "軍團幹部裝飾": "accessories-2bb5f7c00dfb",
+      "格雷特的勳章": "accessories-grett-medal"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.Ring1"
+    ],
+    "names": {
+      "憤怒戒指": "accessories-7e998f1b36ba",
+      "鬥士憤怒戒指": "accessories-88ae18e2898b",
+      "完整的能量變換裝置": "accessories-0530073b32cc",
+      "鏡之世界的碎片": "accessories-e9c1d70ee92e"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.Support"
+    ],
+    "names": {
+      "命運的預言書": "accessories-7c03d2195006",
+      "機器人偶頭": "accessories-8ba1f88318c3",
+      "夢緣香爐": "accessories-4d58c9af9855",
+      "普萊卡斯的形象": "accessories-f3023522a762",
+      "攜帶式能量環": "accessories-94c39a781ccf",
+      "魔族之眼": "accessories-5267ea0433a4",
+      "粉絲手燈": "accessories-524951c1617b"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.Top"
+    ],
+    "names": {
+      "亞特瑪上衣 - 橘": "accessories-95e201845618",
+      "亞特瑪上衣 - 米": "accessories-16419061ad91",
+      "亞特瑪上衣 - 紫": "accessories-6df481e697c8",
+      "亞特瑪上衣 - 綠": "accessories-dfe5aa6a6da8",
+      "亞特瑪上衣 - 藍": "accessories-cd17fc7008c5"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.Bottom"
+    ],
+    "names": {
+      "靈魂的枷鎖": "accessories-9fda9b758b7f",
+      "發光之花": "accessories-e625c38fc206",
+      "夢繞氣息": "accessories-dream-wrapped-breath"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.Arm"
+    ],
+    "names": {
+      "亞特瑪手臂": "accessories-b1c45bb85f99",
+      "新皇后的手臂裝飾": "accessories-82cab3c7f6d7"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.Necklace"
+    ],
+    "names": {
+      "亞特瑪項鍊": "accessories-53df98059aae",
+      "班德王國項鍊": "accessories-58a63def64ee",
+      "堅毅的鬥士項鍊": "accessories-c7472449e875"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.Ring2"
+    ],
+    "names": {
+      "強烈的技術戒指": "accessories-strong-technical-ring",
+      "超越的技術戒指": "accessories-decc7e3a2bd6",
+      "強烈鬥士的技術戒指": "accessories-strong-warrior-technical-ring",
+      "超越鬥士的技術戒指": "accessories-ddbdfcbdbd3e",
+      "技術的戒指": "accessories-63bcda2a2d49"
+    }
+  },
+  {
+    "fields": [
+      "Costume.MagicStone",
+      "Left.Ice.Hair.MagicStone",
+      "Left.Ice.Upper.MagicStone",
+      "Left.Ice.Bottom.MagicStone",
+      "Left.Ice.Gloves.MagicStone",
+      "Left.Ice.Shoes.MagicStone",
+      "Left.Armor.Upper.MagicStone.1",
+      "Left.Armor.Upper.MagicStone.2",
+      "Left.Armor.Upper.MagicStone.3",
+      "Left.Armor.Upper.MagicStone.4",
+      "Left.Armor.Bottom.MagicStone.1",
+      "Left.Armor.Bottom.MagicStone.2",
+      "Left.Armor.Bottom.MagicStone.3",
+      "Left.Armor.Bottom.MagicStone.4",
+      "Left.Armor.SwitchBottom.MagicStone.1",
+      "Left.Armor.SwitchBottom.MagicStone.2",
+      "Left.Armor.SwitchBottom.MagicStone.3",
+      "Left.Armor.SwitchBottom.MagicStone.4",
+      "Left.Armor.Gloves.MagicStone.1",
+      "Left.Armor.Gloves.MagicStone.2",
+      "Left.Armor.Gloves.MagicStone.3",
+      "Left.Armor.Gloves.MagicStone.4",
+      "Left.Armor.Shoes.MagicStone.1",
+      "Left.Armor.Shoes.MagicStone.2",
+      "Left.Armor.Shoes.MagicStone.3",
+      "Left.Armor.Shoes.MagicStone.4",
+      "Left.Armor.Upper.MagicStone.5",
+      "Left.Armor.Bottom.MagicStone.5",
+      "Left.Armor.SwitchBottom.MagicStone.5",
+      "Left.Armor.Gloves.MagicStone.5",
+      "Left.Armor.Shoes.MagicStone.5"
+    ],
+    "names": {
+      "狩獵2.5%B傷": "magic-stone-hunting-boss-damage",
+      "賢者6%致命": "magic-stone-sage-crit-rate",
+      "賢者6%極大": "magic-stone-sage-extremization",
+      "亞特瑪3%B傷": "magic-stone-atma-boss-damage",
+      "亞特瑪2%技傷": "magic-stone-atma-all-skill-damage",
+      "亞特瑪2.5%強烈": "magic-stone-atma-strong-skill-damage-25-5",
+      "亞特瑪2.5%超越": "magic-stone-atma-transcendence-skill-damage",
+      "亞特瑪2%強烈/超越": "magic-stone-atma-strong-transcendence-skill-damage-2-4",
+      "無關傷害": "magic-stone-no-damage"
+    }
+  },
+  {
+    "fields": [
+      "Weapon.MagicStone.1",
+      "Weapon.MagicStone.2",
+      "Weapon.MagicStone.3",
+      "Weapon.MagicStone.4",
+      "Weapon.MagicStone.5",
+      "Weapon.MagicStone.6",
+      "Ice.Weapon.MagicStone.1",
+      "Ice.Weapon.MagicStone.2"
+    ],
+    "names": {
+      "狩獵5%B傷": "magic-stone-hunting-boss-damage",
+      "賢者12%致命": "magic-stone-sage-crit-rate",
+      "賢者12%極大": "magic-stone-sage-extremization",
+      "亞特瑪6%B傷": "magic-stone-atma-boss-damage",
+      "亞特瑪4%技傷": "magic-stone-atma-all-skill-damage",
+      "亞特瑪5%強烈": "magic-stone-atma-strong-skill-damage-25-5",
+      "亞特瑪5%超越": "magic-stone-atma-transcendence-skill-damage",
+      "亞特瑪4%強烈/超越": "magic-stone-atma-strong-transcendence-skill-damage-2-4",
+      "無關傷害": "magic-stone-no-damage"
+    }
+  },
+  {
+    "fields": [
+      "Right.Ice.SetEffect.1",
+      "Right.Ice.SetEffect.2",
+      "Right.Ice.SetEffect.3"
+    ],
+    "names": {
+      "騎士團": "ice-series-01",
+      "飛龍乘雲": "ice-series-02",
+      "深淵的存在": "ice-series-03",
+      "薇塔芳塔娜": "ice-series-04",
+      "厄瑞玻斯的哀歌": "ice-series-05",
+      "猛虎奇談": "ice-series-06",
+      "幽潮吞源": "ice-series-07",
+      "日冕．灼耀花仙": "ice-series-08",
+      "星辰牧者": "ice-series-09",
+      "紫霄花郎": "ice-series-10",
+      "真理假面": "ice-series-11",
+      "幻影面紗": "ice-series-12"
+    }
+  },
+  {
+    "fields": [
+      "Effect.Title"
+    ],
+    "names": {
+      "純淨": "title-pure",
+      "Dogma": "title-dogma"
+    }
+  },
+  {
+    "fields": [
+      "Effect.Consumable"
+    ],
+    "names": {
+      "適應靈藥": "consumable-2",
+      "天上甜點": "consumable-3",
+      "巨人靈藥": "consumable-4",
+      "其他": "consumable-5"
+    }
+  },
+  {
+    "fields": [
+      "Effect.Environment"
+    ],
+    "names": {
+      "小屋/溫泉": "location-2",
+      "強化小屋": "location-3",
+      "集合地": "location-4",
+      "共存節": "location-coexistence-festival"
+    }
+  },
+  {
+    "fields": [
+      "Peak.Option"
+    ],
+    "names": {
+      "嗜肉骨斷": "peak-option-meatbone",
+      "精神挑戰者": "peak-option-spirit-challenger"
+    }
+  },
+  {
+    "fields": [
+      "Pet.Passive"
+    ],
+    "names": {
+      "致命一擊+4%": "pet-crit-4",
+      "極大化+4%": "pet-extremization-4",
+      "致命一擊+2%": "pet-crit-2",
+      "極大化+2%": "pet-extremization-2",
+      "致命一擊+2%、極大化+2%": "pet-crit-extremization-2",
+      "無關傷害": "pet-no-effect"
+    }
+  },
+  {
+    "fields": [
+      "Weapon.MagicStone.Grade"
+    ],
+    "names": {
+      "燦爛": "weapon-grade-brilliant",
+      "深淵": "weapon-grade-abyss"
+    }
+  },
+  {
+    "fields": [
+      "Weapon.MagicStone.Red.1",
+      "Weapon.MagicStone.Red.2",
+      "Weapon.MagicStone.Red.3",
+      "Weapon.MagicStone.Red.4",
+      "Weapon.MagicStone.Red.5",
+      "Weapon.MagicStone.Red.6",
+      "Weapon.MagicStone.Red.7",
+      "Weapon.MagicStone.Red.8",
+      "Weapon.MagicStone.Red.9"
+    ],
+    "names": {
+      "攻擊力等級+1.5": "red-attack-level-1-5",
+      "攻擊力等級+1.75": "red-attack-level-1-75",
+      "攻擊力等級+2": "red-attack-level-2"
+    }
+  },
+  {
+    "fields": [
+      "Weapon.MagicStone.Blue.1",
+      "Weapon.MagicStone.Blue.2",
+      "Weapon.MagicStone.Blue.3",
+      "Weapon.MagicStone.Blue.4",
+      "Weapon.MagicStone.Blue.5",
+      "Weapon.MagicStone.Blue.6",
+      "Weapon.MagicStone.Blue.7",
+      "Weapon.MagicStone.Blue.8",
+      "Weapon.MagicStone.Blue.9"
+    ],
+    "names": {
+      "攻擊力+1.5%": "blue-double-attack-1-5",
+      "攻擊力+1.75%": "blue-double-attack-1-75",
+      "攻擊力+2%": "blue-double-attack-2"
+    }
+  },
+  {
+    "fields": [
+      "Weapon.MagicStone.Yellow.1",
+      "Weapon.MagicStone.Yellow.2",
+      "Weapon.MagicStone.Yellow.3",
+      "Weapon.MagicStone.Yellow.4",
+      "Weapon.MagicStone.Yellow.5",
+      "Weapon.MagicStone.Yellow.6",
+      "Weapon.MagicStone.Yellow.7",
+      "Weapon.MagicStone.Yellow.8",
+      "Weapon.MagicStone.Yellow.9"
+    ],
+    "names": {
+      "攻擊力等級+1": "yellow-attack-level-1",
+      "攻擊力+1%": "yellow-double-attack-1",
+      "致命一擊傷害+1.5%": "yellow-crit-damage-1-5",
+      "攻擊力等級+1.25": "yellow-attack-level-1-25",
+      "攻擊力+1.25%": "yellow-double-attack-1-25",
+      "攻擊力等級+1.5": "yellow-attack-level-1-5",
+      "攻擊力+1.5%": "yellow-double-attack-1-5",
+      "致命一擊傷害+1.6%": "yellow-crit-damage-1-6",
+      "致命一擊傷害+1.7%": "yellow-crit-damage-1-7"
+    }
+  },
+  {
+    "fields": [
+      "Weapon.GiantStone.1",
+      "Weapon.GiantStone.2",
+      "Weapon.GiantStone.3"
+    ],
+    "names": {
+      "攻擊力+5%": "giant-stone-6",
+      "攻擊力等級+6": "giant-stone-7",
+      "攻擊力+5.5%": "giant-stone-2",
+      "攻擊力+6%": "giant-stone-3",
+      "攻擊力等級+7": "giant-stone-4",
+      "攻擊力等級+8": "giant-stone-5"
+    }
+  },
+  {
+    "fields": [
+      "Weapon.Appraisal.Primary"
+    ],
+    "names": {
+      "攻擊力等級+4": "weapon-appraisal-a-2",
+      "攻擊力等級+3.5": "weapon-appraisal-a-3",
+      "攻擊力等級+3": "weapon-appraisal-a-4",
+      "致命一擊+8%": "weapon-appraisal-a-5",
+      "致命一擊+7%": "weapon-appraisal-a-6",
+      "致命一擊+6%": "weapon-appraisal-a-7",
+      "極大化+8%": "weapon-appraisal-a-8",
+      "極大化+7%": "weapon-appraisal-a-9",
+      "極大化+6%": "weapon-appraisal-a-10",
+      "無關傷害": "weapon-appraisal-a-11"
+    }
+  },
+  {
+    "fields": [
+      "Weapon.Appraisal.Additional1"
+    ],
+    "names": {
+      "攻擊力等級+3.25": "weapon-appraisal-b-2",
+      "攻擊力等級+2.75": "weapon-appraisal-b-3",
+      "攻擊力等級+2.25": "weapon-appraisal-b-4",
+      "致命一擊+6.5%": "weapon-appraisal-b-5",
+      "致命一擊+5.5%": "weapon-appraisal-b-6",
+      "致命一擊+4.5%": "weapon-appraisal-b-7",
+      "極大化+6.5%": "weapon-appraisal-b-8",
+      "極大化+5.5%": "weapon-appraisal-b-9",
+      "極大化+4.5%": "weapon-appraisal-b-10",
+      "無關傷害": "weapon-appraisal-b-11"
+    }
+  },
+  {
+    "fields": [
+      "Weapon.Appraisal.Additional2"
+    ],
+    "names": {
+      "攻擊力等級+3.25": "weapon-appraisal-b-2",
+      "攻擊力等級+2.75": "weapon-appraisal-b-3",
+      "攻擊力等級+2.25": "weapon-appraisal-b-4",
+      "致命一擊+6.5%": "weapon-appraisal-b-5",
+      "致命一擊+5.5%": "weapon-appraisal-b-6",
+      "致命一擊+4.5%": "weapon-appraisal-b-7",
+      "極大化+6.5%": "weapon-appraisal-b-8",
+      "極大化+5.5%": "weapon-appraisal-b-9",
+      "極大化+4.5%": "weapon-appraisal-b-10",
+      "無關傷害": "weapon-appraisal-b-11"
+    }
+  },
+  {
+    "fields": [
+      "Left.Armor.Upper.Appraisal.1",
+      "Left.Armor.Upper.Appraisal.2",
+      "Left.Armor.Upper.Appraisal.3",
+      "Left.Armor.Bottom.Appraisal.1",
+      "Left.Armor.Bottom.Appraisal.2",
+      "Left.Armor.Bottom.Appraisal.3",
+      "Left.Armor.SwitchBottom.Appraisal.1",
+      "Left.Armor.SwitchBottom.Appraisal.2",
+      "Left.Armor.SwitchBottom.Appraisal.3",
+      "Left.Armor.Gloves.Appraisal.1",
+      "Left.Armor.Gloves.Appraisal.2",
+      "Left.Armor.Gloves.Appraisal.3",
+      "Left.Armor.Shoes.Appraisal.1",
+      "Left.Armor.Shoes.Appraisal.2",
+      "Left.Armor.Shoes.Appraisal.3"
+    ],
+    "names": {
+      "致命一擊+1%": "armor-appraisal-crit-1",
+      "致命一擊+1.5%": "armor-appraisal-crit-1-5",
+      "致命一擊+2%": "armor-appraisal-crit-2",
+      "極大化+1%": "armor-appraisal-extremization-1",
+      "極大化+1.5%": "armor-appraisal-extremization-1-5",
+      "極大化+2%": "armor-appraisal-extremization-2",
+      "所有技能傷害+0.5%": "armor-appraisal-all-skill-0-5",
+      "無關傷害": "armor-appraisal-no-effect"
+    }
+  },
+  {
+    "fields": [
+      "Left.Armor.Upper.Chip.Attribute",
+      "Left.Armor.Bottom.Chip.Attribute",
+      "Left.Armor.SwitchBottom.Chip.Attribute",
+      "Left.Armor.Gloves.Chip.Attribute",
+      "Left.Armor.Shoes.Chip.Attribute"
+    ],
+    "names": {
+      "流血%": "chip-bleedDamagePct",
+      "兩極化%": "chip-polarizationPct",
+      "強者%": "chip-strongerPct",
+      "排熱%": "chip-heatPct",
+      "雙攻%": "chip-doubleAttackPct",
+      "強烈技傷%": "chip-strongSkillDamagePct",
+      "超越技傷%": "chip-transcendenceSkillDamagePct",
+      "Boss傷害%": "chip-bossDamagePct"
+    }
+  },
+  {
+    "fields": [
+      "Innerwear.Upper.Magazine.Type",
+      "Innerwear.Lowerwear.Magazine.Type",
+      "Innerwear.LowerwearAlternative.Magazine.Type",
+      "Innerwear.Gloves.Magazine.Type",
+      "Innerwear.Shoes.Magazine.Type"
+    ],
+    "names": {
+      "超級彈匣[極度緩慢]": "super-extreme-slow",
+      "超級彈匣[推進器]": "super-booster",
+      "戰鬥彈匣Type - I": "combat-type-i",
+      "戰鬥彈匣Type - II": "combat-type-ii",
+      "戰鬥彈匣Type - III": "combat-type-iii",
+      "戰鬥彈匣Type - IV": "combat-type-iv",
+      "戰鬥彈匣Type - V": "combat-type-v",
+      "經典彈匣Type - I": "classic-type-i",
+      "支援彈匣I": "support-type-i",
+      "支援彈匣II": "support-type-ii",
+      "超級彈匣I": "super-type-i",
+      "超級彈匣II": "super-type-ii"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.Top.Appraisal.1",
+      "Accessory.Top.Appraisal.2",
+      "Accessory.Top.Appraisal.3"
+    ],
+    "names": {
+      "攻擊力+1%": "accessory-upper-clothing-option-1",
+      "所有技能傷害+1%": "accessory-upper-clothing-option-2",
+      "致命一擊+3%": "accessory-upper-clothing-option-3",
+      "極大化+3%": "accessory-upper-clothing-option-4",
+      "無關傷害": "appraisal-neutral"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.FaceMiddle.Appraisal.1",
+      "Accessory.FaceMiddle.Appraisal.2",
+      "Accessory.FaceMiddle.Appraisal.3"
+    ],
+    "names": {
+      "無視防禦%": "accessory-face-middle-option-1",
+      "所有技能傷害%": "accessory-face-middle-option-2",
+      "Boss傷害%": "accessory-face-middle-option-3",
+      "致命傷害%": "accessory-face-middle-option-4",
+      "雙攻%": "accessory-face-middle-option-5",
+      "兩極化%": "accessory-face-middle-option-6",
+      "適應力%": "accessory-face-middle-option-7",
+      "100%血殺%": "accessory-face-middle-option-8",
+      "流血%": "accessory-face-middle-option-9",
+      "致命一擊%": "accessory-face-middle-option-10",
+      "極大化%": "accessory-face-middle-option-11",
+      "無關傷害": "appraisal-neutral"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.FaceBottom.Appraisal.1",
+      "Accessory.FaceBottom.Appraisal.2",
+      "Accessory.FaceBottom.Appraisal.3"
+    ],
+    "names": {
+      "無視防禦%": "accessory-face-bottom-option-1",
+      "所有技能傷害%": "accessory-face-bottom-option-2",
+      "Boss傷害%": "accessory-face-bottom-option-3",
+      "致命傷害%": "accessory-face-bottom-option-4",
+      "雙攻%": "accessory-face-bottom-option-5",
+      "兩極化%": "accessory-face-bottom-option-6",
+      "適應力%": "accessory-face-bottom-option-7",
+      "100%血殺%": "accessory-face-bottom-option-8",
+      "流血%": "accessory-face-bottom-option-9",
+      "致命一擊%": "accessory-face-bottom-option-10",
+      "極大化%": "accessory-face-bottom-option-11",
+      "無關傷害": "appraisal-neutral"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.Arm.Appraisal.1",
+      "Accessory.Arm.Appraisal.2",
+      "Accessory.Arm.Appraisal.3"
+    ],
+    "names": {
+      "無視防禦%": "accessory-arm-option-1",
+      "所有技能傷害%": "accessory-arm-option-2",
+      "Boss傷害%": "accessory-arm-option-3",
+      "致命傷害%": "accessory-arm-option-4",
+      "雙攻%": "accessory-arm-option-5",
+      "兩極化%": "accessory-arm-option-6",
+      "適應力%": "accessory-arm-option-7",
+      "100%血殺%": "accessory-arm-option-8",
+      "流血%": "accessory-arm-option-9",
+      "致命一擊%": "accessory-arm-option-10",
+      "極大化%": "accessory-arm-option-11",
+      "無關傷害": "appraisal-neutral"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.Necklace.Appraisal.1",
+      "Accessory.Necklace.Appraisal.2",
+      "Accessory.Necklace.Appraisal.3"
+    ],
+    "names": {
+      "無視防禦%": "accessory-necklace-option-1",
+      "所有技能傷害%": "accessory-necklace-option-2",
+      "Boss傷害%": "accessory-necklace-option-3",
+      "致命傷害%": "accessory-necklace-option-4",
+      "雙攻%": "accessory-necklace-option-5",
+      "兩極化%": "accessory-necklace-option-6",
+      "適應力%": "accessory-necklace-option-7",
+      "100%血殺%": "accessory-necklace-option-8",
+      "流血%": "accessory-necklace-option-9",
+      "致命一擊%": "accessory-necklace-option-10",
+      "極大化%": "accessory-necklace-option-11",
+      "無關傷害": "appraisal-neutral",
+      "致命一擊+2%": "accessory-necklace-option-13",
+      "極大化+2%": "accessory-necklace-option-14"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.Ring1.Appraisal.1",
+      "Accessory.Ring1.Appraisal.2"
+    ],
+    "names": {
+      "致命一擊+2%": "accessory-ring-one-special-option-1",
+      "極大化+2%": "accessory-ring-one-special-option-2",
+      "無關傷害": "appraisal-neutral"
+    }
+  },
+  {
+    "fields": [
+      "Accessory.Ring2.Appraisal.1",
+      "Accessory.Ring2.Appraisal.2"
+    ],
+    "names": {
+      "致命一擊+2%": "accessory-ring-two-special-option-1",
+      "極大化+2%": "accessory-ring-two-special-option-2",
+      "無關傷害": "appraisal-neutral"
+    }
+  },
+  {
+    "fields": [
+      "Weapon.Type"
+    ],
+    "names": {
+      "深淵暗鬼": "weapon-abyss",
+      "死龍遺言": "weapon-dragon"
+    }
+  },
+  {
+    "fields": [
+      "Effect.Emblem"
+    ],
+    "names": {
+      "有": "mark-present",
+      "沒有": "mark-absent"
+    }
+  }
+]

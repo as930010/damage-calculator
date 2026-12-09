@@ -221,7 +221,7 @@ test('armor editor updates its own selections through changes, history, profiles
 test('ice search and transformation rating keep the same active skill as the homepage', async () => {
   const state = loadout(skill('all-damage', 4));
   const reference = damage(state).finalDamage.finalDamage;
-  const search = await searchIce(gameData, state, () => {}, { allowedSeries: ['幻影面紗', '真理假面', '紫霄花郎'] });
+  const search = await searchIce(gameData, state, () => {}, { allowedSeries: ['ice-series-12', 'ice-series-11', 'ice-series-10'] });
   assert.equal(search.baselineDamage, reference);
   const rating = readRatingLoadout(gameData, state);
   const withoutTransforms = { ...state, values: { ...state.values } };

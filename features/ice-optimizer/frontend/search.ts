@@ -1,13 +1,15 @@
+import { iceSlots, outfitItems } from './series-order.ts';
+import { upgradeCatalogState } from '../../../frontend/legacy-catalog.ts';
 import { projectDamage } from '../../../frontend/projection.ts';
 import { resolveRightIceSetEffects } from '../../../calculation/equipment-effects.ts';
 import type { GameData } from '../../../frontend/data.ts';
 import type { LoadoutState } from '../../../frontend/state.ts';
-import { createIceSearchDomains, requiredIceSetNames, snapshotIceSearchConstraints } from './search-policy.ts';
+import { createIceSeriesDomains, requiredIceSetNames, snapshotIceSearchConstraints } from './search-policy.ts';
 import type { IceSearchConstraints, IceSearchDomain } from './search-policy.ts';
 
 export interface IceResult {
   choices: Record<string, string>;
-  setNames: string[];
+  seriesIds: string[];
   damage: number;
   /** All exact outfit alternatives tied with this damage rank. */
   alternatives?: IceResultAlternative[];
@@ -15,7 +17,7 @@ export interface IceResult {
 }
 export interface IceResultAlternative {
   choices: Record<string, string>;
-  setNames: string[];
+  seriesIds: string[];
   damage: number;
   isBaseline?: boolean;
 }
@@ -82,7 +84,7 @@ export interface IceStrategyMetrics {
   results: IceResult[];
 }
 type Domain = IceSearchDomain;
-type StructureSeed = { setNames: string[]; counts: number[]; choices: Record<string, string>; variant: number };
+type StructureSeed = { seriesIds: string[]; counts: number[]; choices: Record<string, string>; variant: number };
 
 const RESULT_LIMIT = 5;
 const MAX_EVALUATIONS = 50_000;
@@ -113,32 +115,35 @@ export function isThreeSetIceCandidate(data: GameData, choices: Readonly<Record<
   if (selected.length !== 3 || new Set(selected).size !== 3) return false;
   try { if (!requiredIceSetNames(data, constraints).every(name => selected.includes(name))) return false; }
   catch { return false; }
+  const order = iceSlots(data);
+  const {keys} = order;
   const fields = iceFields(data).right;
   const counts = new Map(selected.map(name => [name, 0]));
   let domains: IceSearchDomain[];
   const baselineChoices = Object.fromEntries(fields.map(field => [field.selectionField,
-    String(currentChoices[field.selectionField] ?? '')]));
-  try { domains = createIceSearchDomains(data, baselineChoices, constraints); }
+    keys.get(String(currentChoices[field.selectionField] ?? '')) ?? '']));
+  try { domains = createIceSeriesDomains(data, baselineChoices, constraints); }
   catch { return false; }
   for (const field of fields) {
-    const name = choices[field.selectionField];
-    if (!name || !domains.some(domain => domain.field === field.selectionField && domain.names.includes(name))) return false;
+    const name = keys.get(choices[field.selectionField]);
+    if (!name || iceSlots(data).slots.get(field.selectionField)?.get(name) !== choices[field.selectionField]
+      || !domains.some(domain => domain.field === field.selectionField && domain.names.includes(name))) return false;
     if (counts.has(name)) counts.set(name, counts.get(name)! + 1);
   }
   if ([...counts.values()].some(count => count < 3)) return false;
   try {
     const resolved = resolveRightIceSetEffects(data.rightIceSets,
-      fields.map(field => choices[field.selectionField]), selected);
+      fields.map(field => keys.get(choices[field.selectionField])), selected);
     const effective = new Set(resolved.flatMap(source => data.rightIceSets.effects
-      .filter(effect => effect.id === source.sourceId).map(effect => effect.setName)));
+      .filter(effect => effect.id === source.sourceId).map(effect => effect.seriesId)));
     return selected.every(name => effective.has(name));
   } catch { return false; }
 }
 
-function withSelections(base: LoadoutState, choices: Record<string, string>, setNames: readonly string[],
+function withSelections(data: GameData, base: LoadoutState, choices: Record<string, string>, seriesIds: readonly string[],
   setFields: readonly string[]): LoadoutState {
-  const values = { ...base.values, ...choices };
-  for (const [index, field] of setFields.entries()) values[field] = setNames[index] ?? '';
+  const values = { ...base.values, ...outfitItems(data, choices) };
+  for (const [index, field] of setFields.entries()) values[field] = seriesIds[index] ?? '';
   return { ...base, values };
 }
 
@@ -149,8 +154,12 @@ function damage(data: GameData, state: LoadoutState, externalDefenseBreakRate = 
   } catch { return null; }
 }
 
-function rank<T extends { damage: number }>(items: T[], limit: number): T[] {
-  return items.sort((a, b) => b.damage - a.damage || JSON.stringify(a).localeCompare(JSON.stringify(b), 'en'))
+type IceOrder = Pick<ReturnType<typeof iceSlots>, 'tieKey' | 'compareSeries'>;
+const defaultOrder: IceOrder = { tieKey: id => id, compareSeries: (a, b) => a.localeCompare(b, 'zh-Hant') };
+
+function rank<T extends { damage: number }>(items: T[], limit: number, order: IceOrder): T[] {
+  const key = (item: T) => JSON.stringify(item, (_, value) => typeof value === 'string' ? order.tieKey(value) : value);
+  return items.sort((a, b) => b.damage - a.damage || key(a).localeCompare(key(b), 'en'))
     .slice(0, limit);
 }
 
@@ -162,13 +171,13 @@ export function sameDamage(left: number, right: number): boolean {
   return Math.abs(left - right) <= Math.max(damageTolerance(left), damageTolerance(right));
 }
 
-function resultIdentity(result: IceResultAlternative): string {
-  return JSON.stringify([Object.entries(result.choices).sort(([a], [b]) => a.localeCompare(b, 'en')),
-    [...result.setNames].sort((a, b) => a.localeCompare(b, 'zh-Hant'))]);
+function resultIdentity(result: IceResultAlternative, order = defaultOrder): string {
+  return JSON.stringify([Object.entries(result.choices).sort(([a], [b]) => a.localeCompare(b, 'en')).map(([field, id]) => [field, order.tieKey(id)]),
+    [...result.seriesIds].sort(order.compareSeries).map(order.tieKey)]);
 }
 
 /** Groups full-engine results by a tight, explicit floating-point tolerance. */
-export function groupIceResults(candidates: readonly IceResultAlternative[], limit = RESULT_LIMIT): IceResult[] {
+export function groupIceResults(candidates: readonly IceResultAlternative[], limit = RESULT_LIMIT, order = defaultOrder): IceResult[] {
   const unique = new Map<string, IceResultAlternative>();
   for (const candidate of candidates) {
     const key = resultIdentity(candidate);
@@ -178,8 +187,10 @@ export function groupIceResults(candidates: readonly IceResultAlternative[], lim
       unique.set(key, { ...candidate, isBaseline: Boolean(previous?.isBaseline || candidate.isBaseline) });
     }
   }
-  const ordered = [...unique].sort(([leftKey, left], [rightKey, right]) => right.damage - left.damage
-    || leftKey.localeCompare(rightKey, 'en')).map(([, candidate]) => candidate);
+  const ordered = [...unique].map(([id, candidate]) => ({ id, candidate, tie: resultIdentity(candidate, order) }))
+    .sort((left, right) => right.candidate.damage - left.candidate.damage
+      || left.tie.localeCompare(right.tie, 'en') || left.id.localeCompare(right.id, 'en'))
+    .map(entry => entry.candidate);
   const groups: IceResult[] = [];
   for (const candidate of ordered) {
     const group = groups.at(-1);
@@ -195,9 +206,9 @@ export function groupIceResults(candidates: readonly IceResultAlternative[], lim
 
 /** Recommendations may tie with the baseline, but must never be materially weaker. */
 export function rankIceRecommendations(candidates: readonly IceResultAlternative[], baselineDamage: number,
-  limit = RESULT_LIMIT): IceResult[] {
+  limit = RESULT_LIMIT, order = defaultOrder): IceResult[] {
   return groupIceResults(candidates.filter(candidate => candidate.damage > baselineDamage
-    || sameDamage(candidate.damage, baselineDamage)), limit);
+    || sameDamage(candidate.damage, baselineDamage)), limit, order);
 }
 
 export function describeIceSearchStatus(search: Pick<IceSearchResult,
@@ -255,19 +266,19 @@ function countVectors(slotCount: number, setCount: number, minimum = 3): number[
 
 function activeSetNames(data: GameData, steps: readonly Domain[]): string[] {
   const available = new Set(steps.flatMap(step => step.names));
-  return [...new Set(data.rightIceSets.effects.filter(effect => effect.active && available.has(effect.setName))
-    .map(effect => effect.setName))];
+  return [...new Set(data.rightIceSets.effects.filter(effect => effect.active && available.has(effect.seriesId))
+    .map(effect => effect.seriesId))];
 }
 
-function hasEffectiveTiers(data: GameData, setNames: readonly string[], counts: readonly number[]): boolean {
-  const equipped = setNames.flatMap((name, index) => Array.from({ length: counts[index] }, () => name));
+function hasEffectiveTiers(data: GameData, seriesIds: readonly string[], counts: readonly number[]): boolean {
+  const equipped = seriesIds.flatMap((name, index) => Array.from({ length: counts[index] }, () => name));
   try {
-    const resolved = resolveRightIceSetEffects(data.rightIceSets, equipped, setNames);
+    const resolved = resolveRightIceSetEffects(data.rightIceSets, equipped, seriesIds);
     const resolvedNames = new Set(resolved.flatMap(source => {
       const effect = data.rightIceSets.effects.find(candidate => candidate.id === source.sourceId);
-      return effect ? [effect.setName] : [];
+      return effect ? [effect.seriesId] : [];
     }));
-    return setNames.every(name => resolvedNames.has(name));
+    return seriesIds.every(name => resolvedNames.has(name));
   } catch { return false; }
 }
 
@@ -302,9 +313,9 @@ function setSupportMasks(steps: readonly Domain[], names: readonly string[]): Re
     step.names.includes(name) ? mask | (1 << index) : mask, 0)]));
 }
 
-function structurallyFeasible(masks: ReadonlyMap<string, number>, setNames: readonly string[],
+function structurallyFeasible(masks: ReadonlyMap<string, number>, seriesIds: readonly string[],
   counts: readonly number[], slotCount: number): boolean {
-  return canAssignSetCounts(setNames.map(name => masks.get(name) ?? 0), counts, slotCount);
+  return canAssignSetCounts(seriesIds.map(name => masks.get(name) ?? 0), counts, slotCount);
 }
 
 /** Exact joint field assignment; flexible slots retain the base item unless it breaks the target counts. */
@@ -359,10 +370,10 @@ function findExactAssignment(steps: readonly Domain[], suiteNames: readonly stri
   return choices;
 }
 
-export function generateThreeSetStructures(data: GameData,
+function generateStructuresBySeries(data: GameData,
   currentChoices: Record<string, string>, constraints: IceSearchConstraints = {}, seedLimit = Infinity): { stats: IceStructureStats; seeds: StructureSeed[] } {
   if (seedLimit !== Infinity && (!Number.isSafeInteger(seedLimit) || seedLimit < 1)) throw new RangeError('Invalid structural seed limit.');
-  const steps = createIceSearchDomains(data, currentChoices, constraints);
+  const steps = createIceSeriesDomains(data, currentChoices, constraints);
   const suites = activeSetNames(data, steps);
   const requiredSets = requiredIceSetNames(data, constraints);
   const supportMasks = setSupportMasks(steps, suites);
@@ -371,25 +382,25 @@ export function generateThreeSetStructures(data: GameData,
     seedAttempts: 0, seedEvaluated: 0,
     priorityThreeSetProfiles: 0, priorityThreeSetSeeds: 0, profilesBySelectedSetCount: [0, 0, 0, 0] };
   const seeds: StructureSeed[] = [];
-  priorityProfiles: for (const setNames of combinations(suites, 3)) for (const counts of vectors) {
-    if (!requiredSets.every(name => setNames.includes(name))) continue;
+  priorityProfiles: for (const seriesIds of combinations(suites, 3)) for (const counts of vectors) {
+    if (!requiredSets.every(name => seriesIds.includes(name))) continue;
     stats.raw += 1;
-    if (!hasEffectiveTiers(data, setNames, counts)) { stats.tierRejected += 1; continue; }
-    if (!structurallyFeasible(supportMasks, setNames, counts, steps.length)) {
+    if (!hasEffectiveTiers(data, seriesIds, counts)) { stats.tierRejected += 1; continue; }
+    if (!structurallyFeasible(supportMasks, seriesIds, counts, steps.length)) {
       stats.infeasible += 1; continue;
     }
-    const first = findExactAssignment(steps, setNames, counts, currentChoices);
+    const first = findExactAssignment(steps, seriesIds, counts, currentChoices);
     if (!first) { stats.infeasible += 1; continue; }
     stats.feasible += 1;
     const assigned = new Set<string>();
     for (let variant = 0; variant < STRUCTURE_ASSIGNMENT_VARIANTS; variant += 1) {
       const candidate = variant === 0 ? first
-        : findExactAssignment(steps, setNames, counts, currentChoices, variant);
+        : findExactAssignment(steps, seriesIds, counts, currentChoices, variant);
       if (!candidate) continue;
       const key = choiceKey(candidate, steps.map(step => step.field));
       if (assigned.has(key)) continue;
       assigned.add(key);
-      seeds.push({ setNames, counts, choices: candidate, variant });
+      seeds.push({ seriesIds, counts, choices: candidate, variant });
       if (seeds.length >= seedLimit) { stats.generationComplete = false; break priorityProfiles; }
     }
   }
@@ -398,6 +409,16 @@ export function generateThreeSetStructures(data: GameData,
   stats.priorityThreeSetSeeds = seeds.length;
   stats.profilesBySelectedSetCount[3] = stats.feasible;
   return { stats, seeds };
+}
+
+/** Public candidates use the same per-slot item IDs as the saved loadout. */
+export function generateThreeSetStructures(data: GameData, currentChoices: Record<string, string>,
+  constraints: IceSearchConstraints = {}, seedLimit = Infinity) {
+  const order = iceSlots(data);
+  const {keys} = order;
+  const current = Object.fromEntries(Object.entries(currentChoices).map(([field, id]) => [field, keys.get(id) ?? '']));
+  const generated = generateStructuresBySeries(data, current, constraints, seedLimit);
+  return { stats: generated.stats, seeds: generated.seeds.map(seed => ({ ...seed, choices: outfitItems(data, seed.choices) })) };
 }
 
 /** Only feasible three-set profiles with at least three pieces per active set enter the search. */
@@ -411,6 +432,9 @@ export function generateIceSearchStructures(data: GameData,
 export async function searchIce(data: GameData, base: LoadoutState,
   onProgress: (progress: IceProgress) => void, constraints: IceSearchConstraints = {},
   strategy: 'A' | 'C' = 'A', externalDefenseBreakRate = 0, defenseIgnoreAdditive = 0): Promise<IceSearchResult> {
+  base = upgradeCatalogState(base);
+  const order = iceSlots(data);
+  const {keys} = order;
   constraints = snapshotIceSearchConstraints(constraints);
   for (const field of ['Stage.Adapt', 'Stage.BossDEF', 'Stage.CritRatePenalty']) {
     const input = data.simulatorInputs.inputs.find(entry => entry.fieldIds.includes(field));
@@ -424,16 +448,16 @@ export async function searchIce(data: GameData, base: LoadoutState,
   if (!Number.isFinite(baselineDamage) || baselineDamage <= 0) throw new RangeError('目前配裝無法取得有效的最終傷害。');
   const fields = iceFields(data);
   const rawChoices = Object.fromEntries(iceFields(data).right.map(entry => [entry.selectionField,
-    String(base.values[entry.selectionField] ?? '')]));
-  const steps = createIceSearchDomains(data, rawChoices, constraints);
+    keys.get(String(base.values[entry.selectionField] ?? '')) ?? '']));
+  const steps = createIceSeriesDomains(data, rawChoices, constraints);
   const rightFieldOrder = fields.right.map(entry => entry.selectionField);
   const fieldOrder = steps.map(step => step.field);
   const allowedNames = new Map(steps.map(step => [step.field, new Set(step.names)]));
   const effectSetNames = new Map<string, string>();
   for (const effect of data.rightIceSets.effects) {
-    if (!effectSetNames.has(effect.id)) effectSetNames.set(effect.id, effect.setName);
+    if (!effectSetNames.has(effect.id)) effectSetNames.set(effect.id, effect.seriesId);
   }
-  const currentChoices = Object.fromEntries(fieldOrder.map(field => [field, String(base.values[field] ?? '')]));
+  const currentChoices = Object.fromEntries(fieldOrder.map(field => [field, keys.get(String(base.values[field] ?? '')) ?? '']));
   const allSuitNames = activeSetNames(data, steps);
   const requiredSets = requiredIceSetNames(data, constraints);
   let evaluated = 1;
@@ -462,7 +486,7 @@ export async function searchIce(data: GameData, base: LoadoutState,
   let nextResultPoolPrune = MAX_RESULT_POOL;
   const currentResults = () => {
     if (rankingDirty) {
-      results = groupIceResults([...resultPool.values()], RESULT_LIMIT);
+      results = groupIceResults([...resultPool.values()], RESULT_LIMIT, order);
       rankingDirty = false;
     }
     return results;
@@ -474,7 +498,7 @@ export async function searchIce(data: GameData, base: LoadoutState,
     return JSON.stringify([sorted, equippedCounts(choices, sorted)]);
   };
   const candidateKey = (candidate: IceResultAlternative) => JSON.stringify([
-    choiceKey(candidate.choices, fieldOrder), [...candidate.setNames].sort((a, b) => a.localeCompare(b, 'zh-Hant')),
+    choiceKey(candidate.choices, fieldOrder), [...candidate.seriesIds].sort(order.compareSeries),
   ]);
   const validSelectedEffects = (choices: Record<string, string>, selected: readonly string[], allowed = allowedNames) => {
     if (selected.length > data.rightIceSets.maxSelectedSets
@@ -495,15 +519,19 @@ export async function searchIce(data: GameData, base: LoadoutState,
     && requiredSets.every(name => selected.includes(name))
     && selected.every(name => rightFieldOrder.filter(field => choices[field] === name).length >= 3);
   const baselineSetNames = fields.setFields.map(field => String(base.values[field] ?? ''))
-    .filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+    .filter(Boolean).sort(order.compareSeries);
   const baselineCandidate: IceResultAlternative = {
-    choices: { ...currentChoices }, setNames: baselineSetNames, damage: baselineDamage, isBaseline: true,
+    choices: { ...currentChoices }, seriesIds: baselineSetNames, damage: baselineDamage, isBaseline: true,
   };
   const baselineInScope = meetsThreeSetPolicy(currentChoices, baselineSetNames)
     && validSelectedEffects(currentChoices, baselineSetNames);
-  const gameAllowedNames = new Map(createIceSearchDomains(data, currentChoices)
+  const gameAllowedNames = new Map(createIceSeriesDomains(data, currentChoices)
     .map(step => [step.field, new Set(step.names)]));
   const baselineGameLegal = validSelectedEffects(currentChoices, baselineSetNames, gameAllowedNames);
+  const exportResult = (result: IceResult): IceResult => ({
+    ...result, choices: outfitItems(data, result.choices),
+    ...(result.alternatives ? {alternatives: result.alternatives.map(exportResult)} : {}),
+  });
   const progress = (phase: string, force = false) => {
     const now = performance.now();
     if (!force && now - lastProgressAt < 160) return;
@@ -515,11 +543,11 @@ export async function searchIce(data: GameData, base: LoadoutState,
       lastRankingAt = now;
       const ranked = rankIceRecommendations([
         ...resultPool.values(), ...(baselineInScope ? [baselineCandidate] : []),
-      ], baselineDamage, RESULT_LIMIT);
+      ], baselineDamage, RESULT_LIMIT, order);
       const signature = JSON.stringify(ranked.map(group => group.alternatives?.map(item =>
         [candidateKey(item), item.damage, Boolean(item.isBaseline)])));
       if (signature !== lastRankingSignature || force) {
-        update.results = ranked;
+        update.results = ranked.map(exportResult);
         lastRankingSignature = signature;
       }
     }
@@ -534,13 +562,13 @@ export async function searchIce(data: GameData, base: LoadoutState,
       rankingDirty = true;
     }
     if (resultPool.size >= nextResultPoolPrune) {
-      const keep = new Set(groupIceResults([...resultPool.values()], RESULT_LIMIT)
+      const keep = new Set(groupIceResults([...resultPool.values()], RESULT_LIMIT, order)
         .flatMap(group => group.alternatives ?? [group]).map(candidateKey));
       for (const storedKey of resultPool.keys()) if (!keep.has(storedKey)) resultPool.delete(storedKey);
       nextResultPoolPrune = resultPool.size + MAX_RESULT_POOL;
       rankingDirty = true;
     }
-    const profileKey = structureKey(retained.choices, retained.setNames);
+    const profileKey = structureKey(retained.choices, retained.seriesIds);
     const previousElite = eliteByStructure.get(profileKey);
     if (!previousElite || better(retained, previousElite)) eliteByStructure.set(profileKey, retained);
     if (!bestMain || retained.damage > bestMain.damage) bestMain = retained;
@@ -550,12 +578,12 @@ export async function searchIce(data: GameData, base: LoadoutState,
     rememberMain(baselineCandidate);
   }
   const score = (choices: Record<string, string>, selected: readonly string[], ceiling: number): IceResult | null | undefined => {
-    const names = [...selected].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+    const names = [...selected].sort(order.compareSeries);
     const key = JSON.stringify([choiceKey(choices, fieldOrder), names]);
     if (scored.has(key)) {
       duplicateCandidates += 1;
       const cached = scored.get(key) ?? null;
-      const candidate = cached === null ? null : { choices: { ...choices }, setNames: names, damage: cached };
+      const candidate = cached === null ? null : { choices: { ...choices }, seriesIds: names, damage: cached };
       if (candidate && !resultPool.has(key)) rememberMain(candidate);
       return candidate;
     }
@@ -566,10 +594,10 @@ export async function searchIce(data: GameData, base: LoadoutState,
       scored.set(key, null);
       return null;
     }
-    const value = damage(data, withSelections(base, choices, names, fields.setFields), externalDefenseBreakRate, defenseIgnoreAdditive);
+    const value = damage(data, withSelections(data, base, choices, names, fields.setFields), externalDefenseBreakRate, defenseIgnoreAdditive);
     evaluated += 1;
     mainEvaluated += 1;
-    const candidate = value === null ? null : { choices: { ...choices }, setNames: names, damage: value };
+    const candidate = value === null ? null : { choices: { ...choices }, seriesIds: names, damage: value };
     if (candidate && candidate.damage < baselineDamage
       && !sameDamage(candidate.damage, baselineDamage)) belowBaselineEvaluated += 1;
     scored.set(key, candidate?.damage ?? null);
@@ -582,7 +610,7 @@ export async function searchIce(data: GameData, base: LoadoutState,
   // variants within that profile are deduplicated. Only the baseline can already
   // be cached here. This prefix therefore includes the first budget-stopping
   // attempt even if that one cached baseline is encountered along the way.
-  const generated = generateIceSearchStructures(data, currentChoices, constraints, EXPLORATION_LIMIT + 1);
+  const generated = generateStructuresBySeries(data, currentChoices, constraints, EXPLORATION_LIMIT + 1);
   if (!generated.seeds.length) {
     throw new RangeError('搜尋約束無可行解：無法組成三組各至少三件的有效右冰套效。');
   }
@@ -590,7 +618,7 @@ export async function searchIce(data: GameData, base: LoadoutState,
   const evaluationsBeforeSeeds = mainEvaluated;
   // Every structural seed meets the three-active-set, three-piece minimum policy.
   for (const seed of generated.seeds) {
-    const candidate = score(seed.choices, seed.setNames, EXPLORATION_LIMIT);
+    const candidate = score(seed.choices, seed.seriesIds, EXPLORATION_LIMIT);
     if (candidate === undefined) { budgetExhausted = true; break; }
     seedsAttempted += 1;
     if (seedsAttempted % 120 === 0) {
@@ -607,8 +635,8 @@ export async function searchIce(data: GameData, base: LoadoutState,
     fieldOrder.filter(field => a.choices[field] !== b.choices[field]).length;
   const diverseStarts = (items: readonly IceResult[], limit: number): IceResult[] => {
     const unique = new Map<string, IceResult>();
-    for (const item of items) unique.set(JSON.stringify([choiceKey(item.choices, fieldOrder), item.setNames]), item);
-    const candidates = rank([...unique.values()], Math.max(limit * 14, limit));
+    for (const item of items) unique.set(JSON.stringify([choiceKey(item.choices, fieldOrder), item.seriesIds]), item);
+    const candidates = rank([...unique.values()], Math.max(limit * 14, limit), order);
     const starts: IceResult[] = [];
     const suiteProfiles = new Set<string>();
     const setCountQuota = strategy === 'C' ? limit : Math.max(1, Math.floor(limit / (Math.min(data.rightIceSets.maxSelectedSets,
@@ -616,8 +644,8 @@ export async function searchIce(data: GameData, base: LoadoutState,
     for (let setCount = 0; setCount <= data.rightIceSets.maxSelectedSets; setCount += 1) {
       let count = 0;
       for (const candidate of candidates) {
-        if (candidate.setNames.length !== setCount) continue;
-        const suites = [...candidate.setNames].sort().join('|');
+        if (candidate.seriesIds.length !== setCount) continue;
+        const suites = [...candidate.seriesIds].sort().join('|');
         if (suiteProfiles.has(suites) || starts.some(item => distance(item, candidate) < 2)) continue;
         suiteProfiles.add(suites);
         starts.push(candidate);
@@ -627,8 +655,8 @@ export async function searchIce(data: GameData, base: LoadoutState,
       if (starts.length >= limit) return starts;
     }
     for (const candidate of candidates) {
-      if (starts.some(item => JSON.stringify([choiceKey(item.choices, fieldOrder), item.setNames])
-        === JSON.stringify([choiceKey(candidate.choices, fieldOrder), candidate.setNames]))) continue;
+      if (starts.some(item => JSON.stringify([choiceKey(item.choices, fieldOrder), item.seriesIds])
+        === JSON.stringify([choiceKey(candidate.choices, fieldOrder), candidate.seriesIds]))) continue;
       if (starts.some(item => distance(item, candidate) < 1)) continue;
       starts.push(candidate);
       if (starts.length >= limit) break;
@@ -647,8 +675,8 @@ export async function searchIce(data: GameData, base: LoadoutState,
         for (const name of domain.names) {
           if (name === current.choices[domain.field]) continue;
           const choices = { ...current.choices, [domain.field]: name };
-          if (!meetsThreeSetPolicy(choices, current.setNames)) continue;
-          const trial = score(choices, current.setNames, ceiling);
+          if (!meetsThreeSetPolicy(choices, current.seriesIds)) continue;
+          const trial = score(choices, current.seriesIds, ceiling);
           if (trial === undefined) return { result: best, complete: false };
           if (better(trial, best)) best = trial!;
         }
@@ -657,10 +685,10 @@ export async function searchIce(data: GameData, base: LoadoutState,
           await pause();
         }
       }
-      const currentNames = [...current.setNames];
+      const currentNames = [...current.seriesIds];
       const neighbors = new Map<string, string[]>();
       const addSetNeighbor = (names: string[]) => {
-        const normalized = [...new Set(names)].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+        const normalized = [...new Set(names)].sort(order.compareSeries);
         if (normalized.length <= data.rightIceSets.maxSelectedSets) {
           neighbors.set(JSON.stringify(normalized), normalized);
         }
@@ -701,7 +729,7 @@ export async function searchIce(data: GameData, base: LoadoutState,
       for (const a of first.names) for (const b of second.names) {
         if (a === start.choices[first.field] || b === start.choices[second.field]) continue;
         const choices = { ...start.choices, [first.field]: a, [second.field]: b };
-        if (meetsThreeSetPolicy(choices, start.setNames)) yield choices;
+        if (meetsThreeSetPolicy(choices, start.seriesIds)) yield choices;
       }
     }
   }
@@ -717,7 +745,7 @@ export async function searchIce(data: GameData, base: LoadoutState,
       active = true;
       state.tried += 1;
       const previous = bestMain;
-      const trial = score(next.value, state.start.setNames, EXPLORATION_LIMIT);
+      const trial = score(next.value, state.start.seriesIds, EXPLORATION_LIMIT);
       if (trial === undefined) { budgetExhausted = true; break; }
       if (trial && previous && better(trial, previous)) pairImprovement = true;
       if (budgetUsed % 240 === 0) { progress('跨結構雙部位交叉替換'); await pause(); }
@@ -739,17 +767,17 @@ export async function searchIce(data: GameData, base: LoadoutState,
       for (const name of domain.names) {
         if (name === start.choices[domain.field]) continue;
         const choices = { ...start.choices, [domain.field]: name };
-        if (!meetsThreeSetPolicy(choices, start.setNames)) continue;
-        const trial = score(choices, start.setNames, EXPLORATION_LIMIT);
+        if (!meetsThreeSetPolicy(choices, start.seriesIds)) continue;
+        const trial = score(choices, start.seriesIds, EXPLORATION_LIMIT);
         if (trial === undefined) { budgetExhausted = true; break; }
         if (trial) individual.push({ name, damage: trial.damage });
       }
-      const bestIndividual = rank(individual, individual.length)[0]?.name;
-      const target = start.setNames[(fieldIndex + startIndex + 1) % start.setNames.length];
+      const bestIndividual = rank(individual, individual.length, order)[0]?.name;
+      const target = start.seriesIds[(fieldIndex + startIndex + 1) % start.seriesIds.length];
       let structural = domain.names.find(name => name !== start.choices[domain.field]
         && name !== bestIndividual && name === target);
       const outsider = domain.names.find(name => name !== start.choices[domain.field]
-        && name !== bestIndividual && name !== structural && !start.setNames.includes(name));
+        && name !== bestIndividual && name !== structural && !start.seriesIds.includes(name));
       if (!structural) structural = domain.names.find(name => name !== start.choices[domain.field]
         && name !== bestIndividual);
       options.set(domain.field, [...new Set([bestIndividual, structural, outsider]
@@ -762,7 +790,7 @@ export async function searchIce(data: GameData, base: LoadoutState,
     options: ReadonlyMap<string, string[]>): Generator<Record<string, string>> {
     const visit = function* (index: number, choices: Record<string, string>): Generator<Record<string, string>> {
       if (index === selectedFields.length) {
-        if (meetsThreeSetPolicy(choices, start.setNames)) yield choices;
+        if (meetsThreeSetPolicy(choices, start.seriesIds)) yield choices;
         return;
       }
       const field = selectedFields[index];
@@ -794,11 +822,11 @@ export async function searchIce(data: GameData, base: LoadoutState,
       active = true;
       lnsVisited += 1;
       if (lnsVisited % 240 === 0) { progress('三／四部位冰裝重組'); await pause(); }
-      const key = JSON.stringify([choiceKey(next.value, fieldOrder), state.start.setNames]);
+      const key = JSON.stringify([choiceKey(next.value, fieldOrder), state.start.seriesIds]);
       if (lnsSeen.has(key)) { lnsDuplicateCandidates += 1; continue; }
       lnsSeen.add(key);
       const previous = bestMain;
-      const trial = score(next.value, state.start.setNames, EXPLORATION_LIMIT);
+      const trial = score(next.value, state.start.seriesIds, EXPLORATION_LIMIT);
       if (trial === undefined) { budgetExhausted = true; break; }
       if (trial && previous && better(trial, previous)) lnsImprovement = true;
       if (budgetUsed % 240 === 0) { progress('三／四部位冰裝重組'); await pause(); }
@@ -822,7 +850,7 @@ export async function searchIce(data: GameData, base: LoadoutState,
     if (budgetUsed >= MAX_EVALUATIONS) { budgetExhausted = true; break; }
     budgetUsed += 1;
     const representative = result.alternatives?.[0] ?? result;
-    const verified = damage(data, withSelections(base, representative.choices, representative.setNames, fields.setFields), externalDefenseBreakRate, defenseIgnoreAdditive);
+    const verified = damage(data, withSelections(data, base, representative.choices, representative.seriesIds, fields.setFields), externalDefenseBreakRate, defenseIgnoreAdditive);
     evaluated += 1;
     if (verified === null || Math.abs(verified - result.damage) > damageTolerance(result.damage)) {
       throw new RangeError('冰裝排名與完整傷害引擎的驗算結果不一致。');
@@ -831,14 +859,14 @@ export async function searchIce(data: GameData, base: LoadoutState,
   const bestSearchDomainDamage = currentResults()[0]?.damage ?? null;
   const recommendations = rankIceRecommendations([
     ...resultPool.values(), ...(baselineInScope ? [baselineCandidate] : []),
-  ], baselineDamage, RESULT_LIMIT);
+  ], baselineDamage, RESULT_LIMIT, order);
   progress('搜尋結束', true);
   return {
-    baseline: baselineCandidate, baselineDamage, baselineInScope, baselineGameLegal,
+    baseline: exportResult(baselineCandidate), baselineDamage, baselineInScope, baselineGameLegal,
     candidatePolicy: snapshotIceSearchConstraints(constraints), bestSearchDomainDamage, belowBaselineEvaluated,
     evaluated, budgetUsed, mainEvaluated, duplicateCandidates, invalidCandidates, lnsDuplicateCandidates,
     structures: { ...generated.stats, seedAttempts: seedsAttempted, seedEvaluated },
-    results: recommendations, scope: 'three-set-3x3-bounded', globallyOptimalProven: false,
+    results: recommendations.map(exportResult), scope: 'three-set-3x3-bounded', globallyOptimalProven: false,
     exploredSetCounts: generated.stats.profilesBySelectedSetCount
       .map((count, setCount) => count > 0 ? setCount : -1).filter(setCount => setCount >= 0),
     localOptimality: singleComplete ? 'single-local' : 'current-best',

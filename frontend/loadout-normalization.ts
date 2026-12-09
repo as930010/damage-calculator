@@ -5,18 +5,18 @@ export function clearInvalidAccessoryAppraisals(data: GameData, target: LoadoutS
   const clearedFields: string[] = [];
   for (const group of data.accessoryEffects.groups) {
     const mapping = data.mapping.selections.find(entry => entry.selectionField === group.selectionField);
-    const itemName = String(target.values[group.selectionField] ?? '');
-    const item = mapping && itemName
-      ? data.catalogs[mapping.catalogFile].items.find(entry => entry.slotId === group.slotId && entry.name === itemName)
+    const itemId = String(target.values[group.selectionField] ?? '');
+    const item = mapping && itemId
+      ? data.catalogs[mapping.catalogFile].items.find(entry => entry.slotId === group.slotId && entry.id === itemId)
       : undefined;
-    const options = itemName ? group.optionsByEquipmentName?.[itemName] ?? group.options : group.options;
+    const options = itemId ? group.optionsByEquipmentId?.[itemId] ?? group.options : group.options;
     const effectCount = item?.appraisal?.canAppraise && Number.isInteger(item.appraisal.effectCount)
       && item.appraisal.effectCount! > 0 && item.appraisal.effectCount! <= group.inputFields.length
       ? item.appraisal.effectCount!
       : 0;
     for (const [index, fieldId] of group.inputFields.entries()) {
       const value = String(target.values[fieldId] ?? '');
-      if (!value || value === '無關傷害' || (index < effectCount && options.some(option => option.name === value))) continue;
+      if (!value || value === 'appraisal-neutral' || (index < effectCount && options.some(option => option.id === value))) continue;
       delete target.values[fieldId];
       clearedFields.push(fieldId);
     }
@@ -64,6 +64,6 @@ export function applyWeaponMagicStonePreset(data: GameData, target: LoadoutState
     const optionId = colorGroup.presetByGrade[grade];
     const option = colorGroup.options.find(entry => entry.id === optionId);
     if (!option) continue;
-    for (const fieldId of colorGroup.settingKeys) target.values[fieldId] = option.name;
+    for (const fieldId of colorGroup.settingKeys) target.values[fieldId] = option.id;
   }
 }

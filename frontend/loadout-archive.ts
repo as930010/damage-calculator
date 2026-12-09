@@ -1,4 +1,5 @@
 import { codeForFieldId, fieldIdForCode } from './field-ids.ts';
+import { upgradeCatalogState } from './legacy-catalog.ts';
 import type { LoadoutState } from './state.ts';
 import type { LoadoutProfileStore, SavedLoadoutProfile } from './loadout-profiles.ts';
 
@@ -85,14 +86,16 @@ function decodeBlock(raw: RecordValue, words: string[]): LoadoutState {
   return { ...raw, values } as LoadoutState;
 }
 export function encodeSingle(state: LoadoutState): string {
+  state = upgradeCatalogState(state);
   const strings = makeDictionary([state]);
-  return emit({ format: 'damage-calculator-loadout', formatVersion: 4, ...versions, strings,
+  return emit({ format: 'damage-calculator-loadout', formatVersion: 5, ...versions, strings,
     ...encodeBlock(state, new Map(strings.map((word, i) => [word, i]))) });
 }
 export function decodeSingle(file: RecordValue): LoadoutState {
-  if (file.format !== 'damage-calculator-loadout' || file.formatVersion !== 4) fail('不支援的配裝版本。');
+  if (file.format !== 'damage-calculator-loadout' || (file.formatVersion !== 4 && file.formatVersion !== 5)) fail('不支援的配裝版本。');
   const words = dictionary(file);
   const { format, formatVersion, fieldMapVersion, valueCodecVersion, strings, ...block } = file;
+  if (block.schemaVersion !== (formatVersion === 4 ? 3 : 4)) fail('配裝版本與快照格式不符。');
   const state = decodeBlock(block, words);
   if (cellSize(state) > expandedLimit) fail('還原後的配裝資料過大。');
   return state;
@@ -106,6 +109,7 @@ export function encodeLibrary(store: LoadoutProfileStore, singleProfile = false)
   const states: LoadoutState[] = [], bases: (number | undefined)[] = [];
   const known = new Map<string, number>();
   function intern(state: LoadoutState, base?: number): number {
+    state = upgradeCatalogState(state);
     const key = stable(state);
     const found = known.get(key);
     if (found !== undefined) return found;
@@ -139,11 +143,11 @@ export function encodeLibrary(store: LoadoutProfileStore, singleProfile = false)
     }
     snapshots.push(block);
   }
-  return emit({ format: singleProfile ? 'damage-calculator-profile' : 'damage-calculator-profiles', version: 2,
+  return emit({ format: singleProfile ? 'damage-calculator-profile' : 'damage-calculator-profiles', version: 3,
     schemaVersion: store.schemaVersion, ...versions, strings, snapshots, profiles, activeProfileId: store.activeProfileId });
 }
 export function decodeLibrary(file: RecordValue): LoadoutProfileStore {
-  if (!['damage-calculator-profiles', 'damage-calculator-profile'].includes(String(file.format)) || file.version !== 2)
+  if (!['damage-calculator-profiles', 'damage-calculator-profile'].includes(String(file.format)) || (file.version !== 2 && file.version !== 3))
     fail('配置庫檔案格式或版本無效。');
   const words = dictionary(file);
   if (file.schemaVersion !== 1 || !Array.isArray(file.snapshots) || !Array.isArray(file.profiles)
@@ -170,7 +174,10 @@ export function decodeLibrary(file: RecordValue): LoadoutProfileStore {
         delete values[key];
       }
       state = { ...parent, values: Object.assign(values, set) };
-    } else state = decodeBlock(block, words);
+    } else {
+      if (block.schemaVersion !== (file.version === 2 ? 3 : 4)) fail('配置版本與快照格式不符。');
+      state = decodeBlock(block, words);
+    }
     // Count strings before serializing or cloning a potentially expanded snapshot.
     reserve(cellSize(state));
     const size = utf8.encode(JSON.stringify(state)).length;

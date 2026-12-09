@@ -49,7 +49,7 @@ const requiredFields = {
   "data/equipment/left-ice.json": ["schemaVersion", "items"],
   "data/equipment/magic-stones.json": ["schemaVersion", "items"],
   "data/equipment/one-piece-costumes.json": ["schemaVersion", "items"],
-  "data/equipment/right-ice-set-effects.json": ["schemaVersion", "selectionFields", "maxSelectedSets", "effects"],
+  "data/equipment/right-ice-set-effects.json": ["schemaVersion", "selectionFields", "maxSelectedSets", "effects", "series"],
   "data/equipment/right-ice.json": ["schemaVersion", "items"],
   "data/giant-magic-stones.json": ["schemaVersion", "settingKeys", "options"],
   "data/innerwear-rules.json": ["schemaVersion", "baseLevel", "slots", "enhancementStats", "forgingAttack", "forgingBonuses"],
@@ -245,14 +245,40 @@ if (simulatorOptions) {
   }
 }
 
+const iceSets = documents.get("data/equipment/right-ice-set-effects.json");
+if (iceSets) {
+  const ids = new Set();
+  for (const {id, name} of iceSets.series ?? []) {
+    if (!id || !name || ids.has(id)) errors.push(`右冰系列缺少名稱或 ID 重複：${id}`);
+    ids.add(id);
+  }
+  for (const file of ["data/equipment/left-ice.json", "data/equipment/right-ice.json"]) {
+    const memberships = new Set();
+    for (const item of documents.get(file)?.items ?? []) {
+      if (!item.seriesId) {
+        if (!item.name) errors.push(`${file}：${item.id} 缺少正式名稱或系列`);
+        continue;
+      }
+      const membership = JSON.stringify([item.slotId, item.seriesId]);
+      if (!ids.has(item.seriesId) || item.active && memberships.has(membership)) errors.push(`${file}：${item.id} 系列或部位關聯無效`);
+      if (item.active) memberships.add(membership);
+    }
+  }
+  for (const effect of iceSets.effects) {
+    if (!ids.has(effect.seriesId) || effect.seriesId !== effect.condition?.seriesId
+      || effect.requiredPieces.count !== effect.condition.count || effect.requiredPieces.operator !== effect.condition.operator)
+      errors.push(`套效 ${effect.id} 的系列或件數條件不一致`);
+  }
+}
+
 const weaponGrades = documents.get("data/weapon-grade-options.json");
 if (weaponGrades) {
-  const gradesByName = new Map((weaponGrades.options ?? []).map(option => [option.name, option]));
+  const gradesById = new Map((weaponGrades.options ?? []).map(option => [option.id, option]));
   const groups = weaponGrades.colorGroups ?? [];
   if (groups.length !== 3) errors.push("data/weapon-grade-options.json: 武器魔力石必須有紅、藍、黃三組。");
   const allFields = groups.flatMap(group => group.settingKeys ?? []);
   if (allFields.length !== 27 || new Set(allFields).size !== 27) errors.push("data/weapon-grade-options.json: 三色魔力石必須各有 9 個不重複欄位。");
-  for (const grade of gradesByName.keys()) {
+  for (const grade of gradesById.keys()) {
     const totals = {};
     for (const group of groups) {
       if ((group.settingKeys ?? []).length !== 9) errors.push(`data/weapon-grade-options.json: ${group.name} 必須有 9 格。`);
@@ -260,7 +286,7 @@ if (weaponGrades) {
       if (!option) { errors.push(`data/weapon-grade-options.json: ${grade} 缺少 ${group.name} 預設。`); continue; }
       for (const [stat, value] of Object.entries(option.stats ?? {})) totals[stat] = (totals[stat] ?? 0) + value * 9;
     }
-    const aggregate = gradesByName.get(grade)?.stats ?? {};
+    const aggregate = gradesById.get(grade)?.stats ?? {};
     for (const stat of new Set([...Object.keys(totals), ...Object.keys(aggregate)])) {
       if (totals[stat] !== aggregate[stat]) errors.push(`data/weapon-grade-options.json: ${grade} 預設加總 ${stat} 與設定彙總不一致。`);
     }

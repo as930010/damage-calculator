@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { projectAttributes, projectDamage } from '../dist/frontend/projection.js';
+import { projectAttributes, projectCombatRates, projectDamage, resolveLoadoutSources } from '../dist/frontend/projection.js';
+import { criticalTierRate, extremizationTierRate } from '../dist/calculation/probability.js';
+import { parseState } from '../dist/frontend/state.js';
 import { calculateProductStat } from '../dist/calculation/multiplicative.js';
 import { sourceLabel } from '../dist/frontend/source-labels.js';
 import { normalizePortraitAwakeningSplit } from '../dist/frontend/state.js';
@@ -312,10 +314,10 @@ test('戒指B的強烈技術戒指、通用技術戒指效果與互斥欄位正�
 
   const ringBSelections = data.mapping.selections.filter(entry => entry.slotId === 'ringB');
   assert.deepEqual(ringBSelections.map(entry => entry.selectionField), ['Accessory.Ring2']);
-  const ringBInput = data.simulatorInputs.inputs.find(entry => entry.fieldIds.includes('Accessory.Ring2'));
-  const ringBOptionCatalog = data.simulatorInputs.catalogs.find(entry => entry.id === ringBInput?.catalogId);
-  assert.ok(ringBOptionCatalog?.options.some(option => option.value === '強烈的技術戒指'));
-  assert.ok(ringBOptionCatalog?.options.some(option => option.value === '強烈鬥士的技術戒指'));
+  const {createCatalogIndex} = await import('../dist/frontend/catalog-index.js');
+  const choices = createCatalogIndex(data).resolveFieldChoices('Accessory.Ring2', {});
+  assert.ok(choices.includes(strongRing.id));
+  assert.ok(choices.includes(strongWarriorRing.id));
 
   const baseValues = {
     'Weapon.ENHC': 'Lv.8',
@@ -963,4 +965,75 @@ test('賦靈錄全部八種傷害特性在 0–6 個門檻與物魔限制正確�
   }
   assert.throws(()=>resolveSpiritRecordSelections(doc,['TB','tb']),/重複/);assert.throws(()=>resolveSpiritRecordSelections(doc,['UNKNOWN']),/找不到/);
   assert.throws(()=>resolveSpiritRecordSelections(doc,Array(7).fill('TB')),/最多/);
+});
+
+
+test('emblem choices replace the previous effect and use distinct adaptability channels', async () => {
+  const data = await loadData();
+  const sample = await readJson('examples/public-example-2026-09-28.json');
+  const current = parseState(JSON.stringify(sample));
+  const field = 'Effect.Emblem';
+  const source = '標誌:' + field;
+  for (const [id, expected] of [
+    ['mark-present', { superAdaptabilityPct: 3 }],
+    ['mark-challenge-mode', { adaptabilityPct: 1 }],
+    ['mark-absent', {}],
+    ['', {}],
+  ]) {
+    current.values[field] = id;
+    const result = projectAttributes(data, current);
+    for (const key of ['adaptabilityPct', 'superAdaptabilityPct']) {
+      const effects = result.stats[key].sharedSources.filter(entry => entry.sourceId === source);
+      assert.deepEqual(effects.map(entry => entry.valuePct), key in expected ? [expected[key]] : []);
+    }
+    assert.ok(result.stats.adaptabilityPct.finalTotal <= 60);
+  }
+});
+
+test('limit stones add both raw combat rates in scope and use the existing diminishing curves', async () => {
+  const data = await loadData();
+  const current = parseState(JSON.stringify(await readJson('examples/public-example-2026-09-28.json')));
+  const field = ['Weapon.MagicStone.1', 'Left.Armor.Upper.MagicStone.1'];
+  const id = 'magic-stone-limit-crit-extremization';
+  const sageCrit = 'magic-stone-sage-crit-rate', sageExt = 'magic-stone-sage-extremization';
+  current.lowerwearAlternativeEnabled = false;
+  for (const { selectionField } of data.mapping.magicStoneSelections.inputGroups) delete current.values[selectionField];
+  for (const index of [2, 3, 4, 5, 6]) current.values['Weapon.MagicStone.' + index] = index < 4 ? sageCrit : sageExt;
+  const before = projectCombatRates(data, current);
+  for (const entry of field) current.values[entry] = id;
+  const stats = projectAttributes(data, current).stats;
+  const after = projectCombatRates(data, current);
+  for (const [key, rate, tier] of [['critRatePct', 'critRate', criticalTierRate], ['extremizationPct', 'extremization', extremizationTierRate]]) {
+    assert.deepEqual(field.map(entry => stats[key].sharedSources.find(row => row.sourceId === 'simulator:' + entry)?.valuePct), [5, 2.5]);
+    assert.equal(after[rate].baseRawStatPct - before[rate].baseRawStatPct, 7.5);
+    assert.equal(after[rate].tierRate, tier(before[rate].rawStatPct + 7.5));
+    assert.notEqual(after[rate].finalRate - before[rate].finalRate, 0.075);
+  }
+
+  // Compare against separate, existing sage channels with the same input magnitudes.
+  const equivalent = structuredClone(data);
+  const stones = equivalent.catalogs[equivalent.mapping.magicStoneSelections.catalogFile].items;
+  const separate = { ...current, values: { ...current.values, [field[0]]: '', [field[1]]: '',
+    'Left.Armor.Upper.MagicStone.2': sageCrit, 'Left.Armor.Upper.MagicStone.3': sageExt,
+    'Left.Armor.Gloves.MagicStone.1': sageCrit, 'Left.Armor.Gloves.MagicStone.2': sageExt } };
+  for (const stone of [sageCrit, sageExt]) {
+    const item = stones.find(entry => entry.id === stone);
+    item.targetApplications.armor.stats[stone === sageCrit ? 'critRatePct' : 'extremizationPct'] = 2.5;
+  }
+  // Three armor sages per stat supply the same 7.5 raw points.
+  separate.values['Left.Armor.Upper.MagicStone.4'] = sageCrit;
+  separate.values['Left.Armor.Gloves.MagicStone.3'] = sageExt;
+  assert.deepEqual(projectCombatRates(equivalent, separate), after);
+
+  for (const entry of field) delete current.values[entry];
+  assert.deepEqual(projectCombatRates(data, current), before);
+  const alternate = 'Left.Armor.SwitchBottom.MagicStone.1';
+  current.values[alternate] = id;
+  const selected = sources => sources.filter(entry => entry.sourceId === 'simulator:' + alternate);
+  assert.deepEqual(selected(resolveLoadoutSources(data, current).sources.lowerwearB), []);
+  current.lowerwearAlternativeEnabled = true;
+  const { sources } = resolveLoadoutSources(data, current);
+  assert.deepEqual(selected(sources.shared), []);
+  assert.deepEqual(selected(sources.lowerwearA), []);
+  assert.deepEqual(selected(sources.lowerwearB).map(entry => entry.stats), [{ critRatePct: 2.5, extremizationPct: 2.5 }]);
 });

@@ -1,16 +1,17 @@
+import { upgradeCatalogState, legacyCatalogId } from '../../../dist/frontend/legacy-catalog.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { canAssignSetCounts, describeIceSearchStatus, generateIceSearchStructures, generateThreeSetStructures, iceFields, isThreeSetIceCandidate, sameDamage, searchIce } from '../../../dist/features/ice-optimizer/frontend/search.js';
 import { resolveRightIceSetEffects } from '../../../dist/calculation/equipment-effects.js';
 import { projectDamage } from '../../../dist/frontend/projection.js';
-import { iceScenario, smallIceScenario, icePairCoverageCounterexample } from './scenarios.mjs';
+import { seriesOf, historicalChoices, iceScenario, smallIceScenario, icePairCoverageCounterexample } from './scenarios.mjs';
 import { createIceSearchDomains } from '../../../dist/features/ice-optimizer/frontend/search-policy.js';
 
 const dataFile = readdirSync('site-dist/data').find(name => /^game-data\.[a-f0-9]+\.json$/.test(name));
 if (!dataFile) throw new Error('正式遊戲資料尚未建立。');
 const data = JSON.parse(readFileSync(`site-dist/data/${dataFile}`, 'utf8'));
-const base = JSON.parse(readFileSync('data/examples/public-example-2026-09-28.json', 'utf8'));
+const base = upgradeCatalogState(JSON.parse(readFileSync('data/examples/public-example-2026-09-28.json', 'utf8')));
 const right = data.mapping.selections.filter(entry => entry.catalogFile === 'equipment/right-ice.json');
 const weapon = right.find(entry => entry.selectionField === 'Ice.Weapon.Set');
 const leftIce = data.mapping.selections.find(entry => entry.catalogFile === 'equipment/left-ice.json');
@@ -22,7 +23,7 @@ test('共享外部破防環境同時作用於冰裝基準與每個推薦候選',
   assert.notEqual(search.baselineDamage,projectDamage(data,state,0).result.finalDamage.finalDamage);
   assert.ok(search.results.length>0);
   for(const result of search.results)for(const candidate of result.alternatives??[result]){
-    const values={...state.values,...candidate.choices};data.rightIceSets.selectionFields.forEach((f,i)=>values[f]=candidate.setNames[i]??'');
+    const values={...state.values,...candidate.choices};data.rightIceSets.selectionFields.forEach((f,i)=>values[f]=candidate.seriesIds[i]??'');
     assert.ok(sameDamage(candidate.damage,projectDamage(data,{...state,values},rate,additive).result.finalDamage.finalDamage));
   }
 });
@@ -63,13 +64,13 @@ test('結構產生器完整涵蓋目前可行的三套效件數並排除部位�
   assert.equal(generated.stats.tierRejected, 0);
   assert.ok(generated.seeds.length >= generated.stats.feasible);
   for (const seed of generated.seeds) {
-    const counts = seed.setNames.map(name => right.filter(entry =>
-      seed.choices[entry.selectionField] === name).length);
+    const counts = seed.seriesIds.map(name => right.filter(entry =>
+      seriesOf(data,seed.choices[entry.selectionField]) === name).length);
     assert.deepEqual(counts, seed.counts);
     const effects = resolveRightIceSetEffects(data.rightIceSets,
-      right.map(entry => seed.choices[entry.selectionField] ?? ''), seed.setNames);
-    for (const [index, name] of seed.setNames.entries()) {
-      const eligibleTiers = data.rightIceSets.effects.filter(effect => effect.active && effect.setName === name
+      right.map(entry => seriesOf(data,seed.choices[entry.selectionField])), seed.seriesIds);
+    for (const [index, name] of seed.seriesIds.entries()) {
+      const eligibleTiers = data.rightIceSets.effects.filter(effect => effect.active && effect.seriesId === name
         && (effect.requiredPieces.operator === 'exactly'
           ? seed.counts[index] === effect.requiredPieces.count
           : seed.counts[index] >= effect.requiredPieces.count));
@@ -96,24 +97,24 @@ test('正式結構產生器僅涵蓋完整十二部位的三組有效 3set', () 
   }
   assert.ok(generated.stats.seedCandidates >= generated.stats.feasible);
   for (const seed of generated.seeds) {
-    assert.equal(seed.setNames.length, 3);
+    assert.equal(seed.seriesIds.length, 3);
     assert.ok(seed.counts.every(count => count >= 3));
-    assert.equal(new Set(seed.setNames).size, seed.setNames.length);
+    assert.equal(new Set(seed.seriesIds).size, seed.seriesIds.length);
     assert.equal(Object.hasOwn(seed.choices, leftIce.selectionField), false,
       '搜尋結構不得帶入冰裝左五欄位');
     assert.ok(Object.hasOwn(seed.choices, weapon.selectionField), '搜尋結構必須包含冰裝武器欄位');
     const resolved = resolveRightIceSetEffects(data.rightIceSets,
-      right.map(entry => seed.choices[entry.selectionField] ?? ''), seed.setNames);
+      right.map(entry => seriesOf(data,seed.choices[entry.selectionField])), seed.seriesIds);
     const resolvedNames = new Set(resolved.flatMap(source => {
       const effect = data.rightIceSets.effects.find(candidate => candidate.id === source.sourceId);
-      return effect ? [effect.setName] : [];
+      return effect ? [effect.seriesId] : [];
     }));
-    assert.ok(seed.setNames.every(name => resolvedNames.has(name)));
-    assert.ok(isThreeSetIceCandidate(data, seed.choices, seed.setNames, {}));
+    assert.ok(seed.seriesIds.every(name => resolvedNames.has(name)));
+    assert.ok(isThreeSetIceCandidate(data, seed.choices, seed.seriesIds, {}));
     for (const entry of right) {
       const choice = seed.choices[entry.selectionField];
       assert.ok(choice && data.catalogs[entry.catalogFile].items.some(item => item.active
-        && item.slotId === entry.slotId && item.name === choice), `非法冰裝候選：${entry.selectionField}`);
+        && item.slotId === entry.slotId && item.id === choice), `非法冰裝候選：${entry.selectionField}`);
     }
   }
 });
@@ -145,17 +146,17 @@ function bestDamageForChoices(state, choices, requiredSetNames = null) {
   const values = { ...state.values, ...choices };
   const counts = new Map();
   for (const entry of right) {
-    const name = values[entry.selectionField];
+    const name = seriesOf(data,values[entry.selectionField]);
     if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
   }
   const eligible = new Map();
   for (const effect of data.rightIceSets.effects) {
-    const count = counts.get(effect.setName) ?? 0;
+    const count = counts.get(effect.seriesId) ?? 0;
     if (!effect.active || (effect.requiredPieces.operator === 'exactly'
       ? count !== effect.requiredPieces.count : count < effect.requiredPieces.count)) continue;
-    const previous = eligible.get(effect.setName);
+    const previous = eligible.get(effect.seriesId);
     if (!previous || effect.requiredPieces.count > previous.requiredPieces.count) {
-      eligible.set(effect.setName, effect);
+      eligible.set(effect.seriesId, effect);
     }
   }
   const names = [...eligible.keys()];
@@ -183,7 +184,7 @@ test('搜尋只比較右冰與冰裝武器，左冰固定且推薦傷害與完�
     entry.selectionField, String(base.values[entry.selectionField] ?? ''),
   ]))).seeds[0];
   const currentValues = { ...base.values, ...initial.choices };
-  data.rightIceSets.selectionFields.forEach((field, index) => { currentValues[field] = initial.setNames[index] ?? ''; });
+  data.rightIceSets.selectionFields.forEach((field, index) => { currentValues[field] = initial.seriesIds[index] ?? ''; });
   const currentState = { ...base, values: currentValues };
   const updates = [];
   const search = await searchIce(data, currentState, update => { if (update.results) updates.push(update); });
@@ -191,7 +192,7 @@ test('搜尋只比較右冰與冰裝武器，左冰固定且推薦傷害與完�
   assert.equal(search.baselineDamage, baselineActual);
   assert.equal(search.baseline.damage, baselineActual);
   assert.equal(search.baselineInScope, true);
-  assert.deepEqual(search.baseline.setNames, [...initial.setNames].sort());
+  assert.deepEqual(search.baseline.seriesIds, data.rightIceSets.tieOrder.selection.filter(id => initial.seriesIds.includes(id)));
   assert.ok(search.belowBaselineEvaluated > 0, '搜尋流程仍應評估低於基準的中間候選');
   assert.equal(search.scope, 'three-set-3x3-bounded');
   assert.equal(search.globallyOptimalProven, false);
@@ -225,29 +226,29 @@ test('搜尋只比較右冰與冰裝武器，左冰固定且推薦傷害與完�
   assert.ok(weapon);
   const alternatives = search.results.flatMap(group => group.alternatives ?? [group]);
   const signatures = alternatives.map(item => JSON.stringify([
-    right.map(entry => item.choices[entry.selectionField]), [...item.setNames].sort(),
+    right.map(entry => item.choices[entry.selectionField]), [...item.seriesIds].sort(),
   ]));
   assert.equal(new Set(signatures).size, signatures.length);
   for (const group of search.results) for (const item of group.alternatives ?? [group]) {
     assert.ok(item.damage > search.baselineDamage || sameDamage(item.damage, search.baselineDamage),
       '低於目前基準的穿搭不得顯示為推薦');
     assert.ok(sameDamage(group.damage, item.damage), '等傷害配置必須採並列排名');
-    assert.equal(item.setNames.length, 3);
-    assert.ok(isThreeSetIceCandidate(data, item.choices, item.setNames, search.candidatePolicy));
-    assert.equal(new Set(item.setNames).size, item.setNames.length);
+    assert.equal(item.seriesIds.length, 3);
+    assert.ok(isThreeSetIceCandidate(data, item.choices, item.seriesIds, search.candidatePolicy));
+    assert.equal(new Set(item.seriesIds).size, item.seriesIds.length);
     assert.ok(Object.hasOwn(item.choices, weapon.selectionField));
     assert.equal(Object.hasOwn(item.choices, leftIce.selectionField), false);
     const values = { ...currentState.values, ...item.choices };
     assert.equal(values[leftIce.selectionField], currentState.values[leftIce.selectionField],
       '冰裝左五應固定使用開始搜尋時的配裝');
     const resolved = resolveRightIceSetEffects(data.rightIceSets,
-      right.map(entry => values[entry.selectionField] ?? ''), item.setNames);
+      right.map(entry => seriesOf(data,values[entry.selectionField])), item.seriesIds);
     const resolvedNames = new Set(resolved.flatMap(source => {
       const effect = data.rightIceSets.effects.find(candidate => candidate.id === source.sourceId);
-      return effect ? [effect.setName] : [];
+      return effect ? [effect.seriesId] : [];
     }));
-    assert.ok(item.setNames.every(name => resolvedNames.has(name)));
-    data.rightIceSets.selectionFields.forEach((field, index) => { values[field] = item.setNames[index] ?? ''; });
+    assert.ok(item.seriesIds.every(name => resolvedNames.has(name)));
+    data.rightIceSets.selectionFields.forEach((field, index) => { values[field] = item.seriesIds[index] ?? ''; });
     const actual = projectDamage(data, { ...currentState, values }).result.finalDamage.finalDamage;
     assert.ok(Math.abs(actual - item.damage) <= Math.abs(actual) * 1e-12);
   }
@@ -257,10 +258,10 @@ test('搜尋只比較右冰與冰裝武器，左冰固定且推薦傷害與完�
     const tolerance = Math.max(1e-6, Math.abs(incumbent.damage) * 1e-12);
     for (const entry of right) {
       const names = createIceSearchDomains(data, currentState.values, search.candidatePolicy)
-        .find(domain => domain.field === entry.selectionField).names;
+        .find(domain => domain.field === entry.selectionField).itemIds;
       for (const name of names) {
         const candidate = bestDamageForChoices(currentState,
-          { ...incumbent.choices, [entry.selectionField]: name }, incumbent.setNames);
+          { ...incumbent.choices, [entry.selectionField]: name }, incumbent.seriesIds);
         assert.ok(candidate <= incumbent.damage + tolerance,
           `局部最佳標示錯誤：${entry.selectionField} → ${name} 可提升至 ${candidate}`);
       }
@@ -271,7 +272,7 @@ test('搜尋只比較右冰與冰裝武器，左冰固定且推薦傷害與完�
 test('無改善時保留目前配裝訊息，且不宣稱搜尋範圍已達全域最佳', () => {
   const message = describeIceSearchStatus({
     baselineDamage: 100, baselineInScope: true, bestSearchDomainDamage: 100,
-    results: [{ choices: {}, setNames: [], damage: 100 }],
+    results: [{ choices: {}, seriesIds: [], damage: 100 }],
     termination: 'budget-exhausted', localOptimality: 'single-local',
   });
   assert.match(message, /未找到更高傷害配置/);
@@ -284,7 +285,7 @@ test('完整十二部位固定情境的推薦維持基準保護及正式引擎�
   assert.ok(search.results[0].damage >= search.baselineDamage - Math.max(1e-6, search.baselineDamage * 1e-12));
   const values = { ...state.values, ...search.results[0].choices };
   data.rightIceSets.selectionFields.forEach((field, index) => {
-    values[field] = search.results[0].setNames[index] ?? '';
+    values[field] = search.results[0].seriesIds[index] ?? '';
   });
   const actual = projectDamage(data, { ...state, values }).result.finalDamage.finalDamage;
   assert.ok(Math.abs(actual - search.results[0].damage) <= Math.abs(actual) * 1e-12);
@@ -292,10 +293,10 @@ test('完整十二部位固定情境的推薦維持基準保護及正式引擎�
   const tolerance = Math.max(1e-6, Math.abs(search.results[0].damage) * 1e-12);
   for (const entry of right) {
     const names = createIceSearchDomains(data, state.values, search.candidatePolicy)
-      .find(domain => domain.field === entry.selectionField).names;
+      .find(domain => domain.field === entry.selectionField).itemIds;
     for (const name of names) {
       const candidate = bestDamageForChoices(state,
-        { ...search.results[0].choices, [entry.selectionField]: name }, search.results[0].setNames);
+        { ...search.results[0].choices, [entry.selectionField]: name }, search.results[0].seriesIds);
       if (search.localOptimality === 'single-local') assert.ok(candidate <= search.results[0].damage + tolerance,
         `雙部位改善後仍有未檢查的單部位替換：${entry.selectionField} → ${name}`);
     }
@@ -335,10 +336,10 @@ test('舊多部位套裝反例以合法關卡值重新驗算，不沿用過期�
     !== higherCandidate[entry.selectionField]).length, 4);
   assert.equal(right.filter(entry => priorWinner[entry.selectionField]
     !== threeSlotCandidate[entry.selectionField]).length, 3);
-  const previousDamage = bestDamageForChoices(state, priorWinner);
+  const previousDamage = bestDamageForChoices(state, historicalChoices(priorWinner));
   const constrainedSuites = ['幻影面紗', '真理假面', '紫霄花郎'];
-  const counterexampleDamage = bestDamageForChoices(state, higherCandidate, constrainedSuites);
-  const threeSlotDamage = bestDamageForChoices(state, threeSlotCandidate);
+  const counterexampleDamage = bestDamageForChoices(state, historicalChoices(higherCandidate), constrainedSuites.map(name => legacyCatalogId(data.rightIceSets.selectionFields[0], name)));
+  const threeSlotDamage = bestDamageForChoices(state, historicalChoices(threeSlotCandidate));
   assert.ok([previousDamage, counterexampleDamage, threeSlotDamage].every(Number.isFinite));
 
   const search = await searchIce(data, state, () => {});
@@ -348,21 +349,21 @@ test('舊多部位套裝反例以合法關卡值重新驗算，不沿用過期�
   }
   const winnerValues = { ...state.values, ...search.results[0].choices };
   data.rightIceSets.selectionFields.forEach((field, index) => {
-    winnerValues[field] = search.results[0].setNames[index] ?? '';
+    winnerValues[field] = search.results[0].seriesIds[index] ?? '';
   });
   const actual = projectDamage(data, { ...state, values: winnerValues }).result.finalDamage.finalDamage;
   assert.ok(Math.abs(actual - search.results[0].damage) <= Math.abs(actual) * 1e-12);
 });
 
 test('搜尋 Top K 不遺失縮減雙部位探索後漏掉的固定合法穿搭', async () => {
-  const witness = icePairCoverageCounterexample;
+  const witness = {...icePairCoverageCounterexample, choices:historicalChoices(icePairCoverageCounterexample.choices), seriesIds:icePairCoverageCounterexample.setNames.map(name => legacyCatalogId(data.rightIceSets.selectionFields[0],name))};
   const state = iceScenario(data, base, witness.scenarioIndex);
   const values = { ...state.values, ...witness.choices };
-  data.rightIceSets.selectionFields.forEach((field, i) => { values[field] = witness.setNames[i] ?? ''; });
+  data.rightIceSets.selectionFields.forEach((field, i) => { values[field] = witness.seriesIds[i] ?? ''; });
   const sources = resolveRightIceSetEffects(data.rightIceSets,
-    right.map(entry => values[entry.selectionField] ?? ''), witness.setNames);
-  assert.ok(witness.setNames.every(name => sources.some(source => data.rightIceSets.effects.some(effect =>
-    effect.id === source.sourceId && effect.setName === name))));
+    right.map(entry => seriesOf(data,values[entry.selectionField])), witness.seriesIds);
+  assert.ok(witness.seriesIds.every(name => sources.some(source => data.rightIceSets.effects.some(effect =>
+    effect.id === source.sourceId && effect.seriesId === name))));
   const actual = projectDamage(data, { ...state, values }).result.finalDamage.finalDamage;
   assert.ok(Number.isFinite(actual));
   const search = await searchIce(data, state, () => {});
@@ -381,7 +382,7 @@ test('DN skill conversion survives the ice search baseline and candidate loadout
   assert.ok(search.baselineDamage > damage(normal));
   for (const result of search.results) {
     const values = { ...converted.values, ...result.choices };
-    data.rightIceSets.selectionFields.forEach((field, i) => { values[field] = result.setNames[i] ?? ''; });
+    data.rightIceSets.selectionFields.forEach((field, i) => { values[field] = result.seriesIds[i] ?? ''; });
     assert.ok(sameDamage(result.damage, damage({ ...converted, values })));
     assert.ok(result.damage > damage({ ...normal, values }));
   }
@@ -398,7 +399,7 @@ test('CeL ice search baseline and candidate damage use the updated 25-point Boss
   assert.ok(actual.results.length > 0);
   const [candidate] = actual.results;
   const values = { ...state.values, ...candidate.choices };
-  data.rightIceSets.selectionFields.forEach((field, i) => { values[field] = candidate.setNames[i] ?? ''; });
+  data.rightIceSets.selectionFields.forEach((field, i) => { values[field] = candidate.seriesIds[i] ?? ''; });
   assert.ok(sameDamage(candidate.damage, damage(data, { ...state, values })));
   assert.ok(candidate.damage > damage(oldData, { ...state, values }));
 });

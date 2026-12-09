@@ -1,3 +1,4 @@
+import { catalogLabel } from '../../../dist/frontend/catalog-identity.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -41,15 +42,15 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
     const baselineDamage = projectDamage(gameData, state).result.finalDamage.finalDamage;
     const right = gameData.mapping.selections.filter(entry => entry.catalogFile === 'equipment/right-ice.json');
     const choices = Object.fromEntries(right.map(entry => [entry.selectionField, String(state.values[entry.selectionField] ?? '')]));
-    const seeds = generateIceSearchStructures(gameData, choices, { allowedSeries: [...new Set(gameData.rightIceSets.effects.filter(effect => effect.active && effect.setName !== '騎士團').map(effect => effect.setName))] }).seeds.slice(0, 20);
+    const seeds = generateIceSearchStructures(gameData, choices, { allowedSeries: [...new Set(gameData.rightIceSets.effects.filter(effect => effect.active && effect.seriesId !== 'ice-series-01').map(effect => effect.seriesId))] }).seeds.slice(0, 20);
     const candidates = seeds.map(seed => {
       const values = { ...state.values, ...seed.choices };
-      gameData.rightIceSets.selectionFields.forEach((field, index) => { values[field] = seed.setNames[index] ?? ''; });
-      return { choices: seed.choices, setNames: seed.setNames, damage: projectDamage(gameData, { ...state, values }).result.finalDamage.finalDamage };
+      gameData.rightIceSets.selectionFields.forEach((field, index) => { values[field] = seed.seriesIds[index] ?? ''; });
+      return { choices: seed.choices, seriesIds: seed.seriesIds, damage: projectDamage(gameData, { ...state, values }).result.finalDamage.finalDamage };
     }).sort((a, b) => b.damage - a.damage);
     const winner = candidates[0];
     assert.ok(winner.damage > baselineDamage);
-    const baseline = { choices, setNames: [], damage: baselineDamage, isBaseline: true };
+    const baseline = { choices, seriesIds: [], damage: baselineDamage, isBaseline: true };
     const progress = items => ({ evaluated: 20, budgetUsed: 20, phase: 'test', baselineDamage,
       baselineInScope: true, bestDamage: items[0].damage, results: items.map(item => ({ ...item, alternatives: [item] })) });
     const result = { ...progress([winner]), baseline, scope: 'three-set-3x3-bounded', globallyOptimalProven: false,
@@ -82,7 +83,7 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
     await scenario('Reordering, insertion and changed damage follow outfit identity rather than rank', active => {
       emit(active, [a, b, c]); detailAt(2).open = true; summaryAt(2).focus();
       const reordered = { ...c, damage: c.damage + 1,
-        choices: Object.fromEntries(Object.entries(c.choices).reverse()), setNames: [...c.setNames].reverse() };
+        choices: Object.fromEntries(Object.entries(c.choices).reverse()), seriesIds: [...c.seriesIds].reverse() };
       emit(active, [reordered, candidates[3], a, b]);
       assert.equal(detailAt(0).open, true);
       assert.equal(document.activeElement, summaryAt(0));
@@ -120,10 +121,10 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
     });
     await scenario('Tied outfit regrouping preserves surviving identities and exact Apply focus', active => {
       const entry = right.find(entry => gameData.catalogs[entry.catalogFile].items.some(item =>
-        item.active && item.slotId === entry.slotId && item.name !== a.choices[entry.selectionField]));
+        item.active && item.slotId === entry.slotId && item.id !== a.choices[entry.selectionField]));
       const replacement = gameData.catalogs[entry.catalogFile].items.find(item =>
-        item.active && item.slotId === entry.slotId && item.name !== a.choices[entry.selectionField]);
-      const variant = { ...a, choices: { ...a.choices, [entry.selectionField]: replacement.name } };
+        item.active && item.slotId === entry.slotId && item.id !== a.choices[entry.selectionField]);
+      const variant = { ...a, choices: { ...a.choices, [entry.selectionField]: replacement.id } };
       const tied = items => active.send('progress', { progress: {
         ...progress([a]), results: [{ ...a, alternatives: items }] } });
       emit(active, [a]); detailAt(0).open = true;
@@ -197,12 +198,12 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
     start.click();
     const fourth = workers.at(-1);
     const variantEntry = right.find(entry => gameData.catalogs[entry.catalogFile]?.items.some(item =>
-      item.active && item.slotId === entry.slotId && item.name !== winner.choices[entry.selectionField]));
+      item.active && item.slotId === entry.slotId && item.id !== winner.choices[entry.selectionField]));
     assert.ok(variantEntry, 'fixture needs an alternate item for one right-ice slot');
     const replacement = gameData.catalogs[variantEntry.catalogFile].items.find(item =>
-      item.active && item.slotId === variantEntry.slotId && item.name !== winner.choices[variantEntry.selectionField]);
+      item.active && item.slotId === variantEntry.slotId && item.id !== winner.choices[variantEntry.selectionField]);
     const tiedAlternative = { ...winner, choices: { ...winner.choices,
-      [variantEntry.selectionField]: replacement.name } };
+      [variantEntry.selectionField]: replacement.id } };
     fourth.send('complete', { result: { ...result, results: [{ ...winner,
       alternatives: [winner, tiedAlternative] }] } });
     const tieDetails = [...document.querySelectorAll('#optimizer-results article.optimizer-result details')];
@@ -210,7 +211,7 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
     const slotLabel = gameData.layout.slots.find(slot => slot.selectionField === variantEntry.selectionField).label;
     const slotTerm = [...tieDetails[0].querySelectorAll('dt')].find(term => term.textContent === slotLabel);
     assert.equal(slotTerm?.nextElementSibling.textContent,
-      `${winner.choices[variantEntry.selectionField]} / ${replacement.name}`);
+      `${catalogLabel(gameData,variantEntry.selectionField,winner.choices[variantEntry.selectionField])} / ${catalogLabel(gameData,variantEntry.selectionField,replacement.id)}`);
     assert.equal(tieDetails[0].querySelectorAll('.optimizer-apply').length, 2,
       'each alternative remains individually applicable');
 
@@ -235,7 +236,7 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
       slotControl.value = entry.selectionField;
       slotControl.dispatchEvent(new dom.window.Event('change'));
       itemControl.value = gameData.catalogs[entry.catalogFile].items.find(item =>
-        item.active && item.slotId === entry.slotId && item.name === '騎士團').id;
+        item.active && item.slotId === entry.slotId && item.seriesId === 'ice-series-01').id;
       document.querySelector('#fixed-add').click();
     }
     assert.match(document.querySelector('#fixed-count').textContent, /11／11/);
@@ -245,14 +246,14 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
 
     document.querySelector('#constraint-clear').click();
     const boxes = [...document.querySelectorAll('#series-options input')];
-    for (const box of boxes) if (!['紫霄花郎', '真理假面'].includes(box.value)) { box.checked = false; box.dispatchEvent(new dom.window.Event('change')); }
+    for (const box of boxes) if (!['ice-series-10', 'ice-series-11'].includes(box.value)) { box.checked = false; box.dispatchEvent(new dom.window.Event('change')); }
     assert.equal(start.disabled, true);
-    const thirdBox = document.querySelector('#series-options input[value="幻影面紗"]');
+    const thirdBox = document.querySelector('#series-options input[value="ice-series-12"]');
     thirdBox.checked = true; thirdBox.dispatchEvent(new dom.window.Event('change'));
     assert.equal(start.disabled, false);
     start.click();
     const rangedWorker = workers.at(-1);
-    assert.deepEqual([...rangedWorker.request.constraints.allowedSeries].sort(), ['幻影面紗', '紫霄花郎', '真理假面'].sort());
+    assert.deepEqual([...rangedWorker.request.constraints.allowedSeries].sort(), ['ice-series-12', 'ice-series-10', 'ice-series-11'].sort());
     document.querySelector('#range-clear').click();
     assert.equal(rangedWorker.terminated, true);
     rangedWorker.send('complete', { result });

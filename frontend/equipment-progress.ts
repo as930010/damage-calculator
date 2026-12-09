@@ -38,9 +38,7 @@ export function equipmentProgress(slot: LayoutSlot, state: LoadoutState, index: 
   const present=(f:string)=>values[f]!==undefined&&String(values[f]).trim()!=='';
   const choice=(f:string, choices?:readonly unknown[]|null)=>{
     if(!present(f))return false;
-    const mapping=index.equipmentMappings.get(f);
-    return mapping && choices===undefined ? index.matchEquipment(mapping,String(values[f])).length>0
-      : Boolean((choices??index.resolveFieldChoices(f,values))?.some(v=>String(v)===String(values[f])));
+    return Boolean((choices ?? index.resolveFieldChoices(f, values))?.some(option => String(option) === String(values[f])));
   };
   const required=(f:string, choices?:readonly unknown[]|null)=>{const ok=choice(f,choices);checks.push(ok);if(ok)selected=true;return ok;};
   if(slot.selectionField) required(slot.selectionField);
@@ -78,7 +76,7 @@ export function equipmentProgress(slot: LayoutSlot, state: LoadoutState, index: 
       const peerId=armor.id==='lowerwear'?'lowerwearAlternative':'lowerwear';
       const peerChip=data.chipSlots.slots.find(s=>s.id===peerId)!;
       const attribute=values[chip.attributeField];
-      if ((attribute==='強者%' || attribute==='排熱%') && attribute===values[peerChip.attributeField]) checks.push(false);
+      if ((attribute==='chip-strongerPct' || attribute==='chip-heatPct') && attribute===values[peerChip.attributeField]) checks.push(false);
       const peerBoard=data.circuits.inputs.find(s=>s.slot===peerId)!;
       try {
         const peers=readCircuitBoardRows(values,peerBoard.attributeField,peerBoard.valueField);
@@ -97,12 +95,12 @@ export function equipmentProgress(slot: LayoutSlot, state: LoadoutState, index: 
   }
   if(slot.group==='accessories'&&slot.selectionField&&choice(slot.selectionField)){
     const mapping=index.equipmentMappings.get(slot.selectionField)!;
-    const item=index.equipmentItems(mapping).find(item=>item.name===values[slot.selectionField!]);
+    const item=index.equipmentItems(mapping).find(item=>item.id===values[slot.selectionField!]);
     const appraisal=item?.appraisal;
     const group=data.accessoryEffects.groups.find(g=>g.selectionField===slot.selectionField);
     if(group && appraisal?.canAppraise!==false){
       if(!appraisal||appraisal.canAppraise!==true||!Number.isInteger(appraisal.effectCount)||!appraisal.effectCount||appraisal.effectCount>group.inputFields.length)checks.push(false);
-      else {const options=(group.optionsByEquipmentName?.[item!.name]??group.options).map(o=>o.name);for(const f of group.inputFields.slice(0,appraisal.effectCount))required(f,options);}
+      else {const options=(group.optionsByEquipmentId?.[item!.id]??group.options).map(o=>o.id);for(const f of group.inputFields.slice(0,appraisal.effectCount))required(f,options);}
     }
   }
   return configurationProgress(checks,selected);

@@ -295,7 +295,8 @@
       "otherEffects": [
         "使用石頭蘋果或巨人石頭蘋果時，受到的傷害降低0.5%～3%",
         "使用疾風蘋果或疾風仙女座蘋果時，動作速度增加0.5%～3%"
-      ]
+      ],
+      "medalGroup": "super"
     },
     {
       "id": "super-booster",
@@ -314,7 +315,8 @@
       ],
       "otherEffects": [
         "兩極化-10%，增加超適應力"
-      ]
+      ],
+      "medalGroup": "super"
     },
     {
       "id": "combat-type-i",
@@ -330,7 +332,8 @@
       ],
       "otherEffects": [
         "流血%"
-      ]
+      ],
+      "medalGroup": "classic-combat"
     },
     {
       "id": "combat-type-ii",
@@ -346,7 +349,8 @@
       ],
       "otherEffects": [
         "所有技能傷害%"
-      ]
+      ],
+      "medalGroup": "classic-combat"
     },
     {
       "id": "combat-type-iii",
@@ -366,7 +370,8 @@
       "otherEffects": [
         "強烈技傷%",
         "超越技傷%"
-      ]
+      ],
+      "medalGroup": "classic-combat"
     },
     {
       "id": "combat-type-iv",
@@ -382,7 +387,8 @@
       ],
       "otherEffects": [
         "致命傷害%"
-      ]
+      ],
+      "medalGroup": "classic-combat"
     },
     {
       "id": "combat-type-v",
@@ -398,7 +404,8 @@
       ],
       "otherEffects": [
         "Boss傷害%"
-      ]
+      ],
+      "medalGroup": "classic-combat"
     },
     {
       "id": "classic-type-i",
@@ -414,43 +421,76 @@
       ],
       "otherEffects": [
         "兩極化%"
-      ]
+      ],
+      "medalGroup": "classic-combat"
     },
     {
       "id": "support-type-i",
       "name": "支援彈匣I",
       "fixedLevel": 1,
-      "levelValuesPct": [0, 0, 0, 0, 0, 0],
+      "levelValuesPct": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
       "otherEffects": [
         "僅供格雷特的勳章效果計數，本身不提供傷害屬性"
-      ]
+      ],
+      "medalGroup": "support"
     },
     {
       "id": "support-type-ii",
       "name": "支援彈匣II",
       "fixedLevel": 1,
-      "levelValuesPct": [0, 0, 0, 0, 0, 0],
+      "levelValuesPct": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
       "otherEffects": [
         "僅供格雷特的勳章效果計數，本身不提供傷害屬性"
-      ]
+      ],
+      "medalGroup": "support"
     },
     {
       "id": "super-type-i",
       "name": "超級彈匣I",
       "fixedLevel": 1,
-      "levelValuesPct": [0, 0, 0, 0, 0, 0],
+      "levelValuesPct": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
       "otherEffects": [
         "僅供格雷特的勳章效果計數，本身不提供傷害屬性"
-      ]
+      ],
+      "medalGroup": "super"
     },
     {
       "id": "super-type-ii",
       "name": "超級彈匣II",
       "fixedLevel": 1,
-      "levelValuesPct": [0, 0, 0, 0, 0, 0],
+      "levelValuesPct": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
       "otherEffects": [
         "僅供格雷特的勳章效果計數，本身不提供傷害屬性"
-      ]
+      ],
+      "medalGroup": "super"
     }
   ],
   "levelLabels": [

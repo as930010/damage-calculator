@@ -11,7 +11,10 @@ import { uiPage } from './ui-update-harness.mjs';
 
 const fixture = name => readFile(new URL('./fixtures/data-contract/' + name + '.json', import.meta.url), 'utf8');
 const history = JSON.parse(await fixture('field-map-v1'));
-const { library } = JSON.parse(await fixture('library-v1'));
+const { library: historicalLibrary } = JSON.parse(await fixture('library-v1'));
+const library = { ...historicalLibrary, profiles: historicalLibrary.profiles.map(profile => ({
+  ...profile, loadout: snapshot(profile.loadout), baseline: profile.baseline && snapshot(profile.baseline),
+})) };
 const instance = library.profiles[0].loadout;
 const catalog = createCatalogIndex(gameData);
 
@@ -84,7 +87,7 @@ test('D/G: additive test-only field uses a fresh ID and preserves scalar types a
   } });
   const extended = await runtime.load('frontend/loadout-archive.ts');
   assertRegistry((await runtime.load('frontend/field-ids.ts')).FIELD_ID_TO_CODE, history);
-  assert.deepEqual(structuredClone(extended.decodeSingle(JSON.parse(await fixture('single-v4')))), instance);
+  assert.deepEqual(structuredClone(extended.decodeSingle(JSON.parse(await fixture('single-v4')))), historicalLibrary.profiles[0].loadout);
   for (const value of ['5', 5, 0, '0', -0.125]) {
     const state = { ...instance, values: { [field]: value }, lowerwearAlternativeEnabled: true };
     const wire = JSON.parse(extended.encodeSingle(state));
@@ -122,7 +125,7 @@ for (const seed of [1597, 65537, 20261118]) test('seed ' + seed + ': typed round
       const items = catalog.equipmentItems(mapping);
       if (items.length && draw(3) === 0) {
         const item = items[draw(items.length)];
-        values[mapping.selectionField] = mapping.application ? item.targetApplications[mapping.application].sourceName : item.name;
+        values[mapping.selectionField] = item.id;
       }
     }
     for (const field of ['Stage.Adapt','Stage.BossDEF','Stage.CritRatePenalty']) {
@@ -206,7 +209,7 @@ for (const version of ['library-v1','library-v2']) test(version + ' frozen libra
 for (const name of ['single-v3','single-v4','profile-v2']) test(name + ' frozen file imports through current entry point', async () => {
   const raw = await fixture(name);
   const result = parseLoadoutJson(raw, instance, gameData, catalog);
-  const expected = name === 'single-v3' ? JSON.parse(await fixture('single-v3-expected')) : instance;
+  const expected = name === 'single-v3' ? snapshot(JSON.parse(await fixture('single-v3-expected'))) : instance;
   assert.deepEqual(result.state, expected);
   assert.deepEqual(result.clearedFields, []);
   if (name === 'profile-v2') {

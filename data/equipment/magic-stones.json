@@ -2,30 +2,6 @@
   "schemaVersion": 1,
   "items": [
     {
-      "id": "magic-stone-hunting-boss-damage",
-      "name": "狩獵 B傷",
-      "slotId": "magicStone",
-      "typeId": "magicStone",
-      "level": null,
-      "active": true,
-      "effects": [],
-      "stats": {},
-      "targetApplications": {
-        "armor": {
-          "sourceName": "狩獵2.5%B傷",
-          "stats": {
-            "bossDamagePct": 2.5
-          }
-        },
-        "weapon": {
-          "sourceName": "狩獵5%B傷",
-          "stats": {
-            "bossDamagePct": 5
-          }
-        }
-      }
-    },
-    {
       "id": "magic-stone-sage-crit-rate",
       "name": "賢者致命",
       "slotId": "magicStone",
@@ -191,6 +167,56 @@
           "stats": {
             "strongSkillDamagePct": 4,
             "transcendenceSkillDamagePct": 4
+          }
+        }
+      }
+    },
+    {
+      "id": "magic-stone-hunting-boss-damage",
+      "name": "狩獵 B傷",
+      "slotId": "magicStone",
+      "typeId": "magicStone",
+      "level": null,
+      "active": true,
+      "effects": [],
+      "stats": {},
+      "targetApplications": {
+        "armor": {
+          "sourceName": "狩獵2.5%B傷",
+          "stats": {
+            "bossDamagePct": 2.5
+          }
+        },
+        "weapon": {
+          "sourceName": "狩獵5%B傷",
+          "stats": {
+            "bossDamagePct": 5
+          }
+        }
+      }
+    },
+    {
+      "id": "magic-stone-limit-crit-extremization",
+      "name": "極限致命極大",
+      "slotId": "magicStone",
+      "typeId": "magicStone",
+      "level": null,
+      "active": true,
+      "effects": [],
+      "stats": {},
+      "targetApplications": {
+        "armor": {
+          "sourceName": "極限2.5%致命極大",
+          "stats": {
+            "critRatePct": 2.5,
+            "extremizationPct": 2.5
+          }
+        },
+        "weapon": {
+          "sourceName": "極限5%致命極大",
+          "stats": {
+            "critRatePct": 5,
+            "extremizationPct": 5
           }
         }
       }

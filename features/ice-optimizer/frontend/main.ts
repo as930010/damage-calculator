@@ -1,3 +1,5 @@
+import { legacyCatalogId } from '../../../frontend/legacy-catalog.ts';
+import { catalogLabel, catalogIdentity } from '../../../frontend/catalog-identity.ts';
 import { createBattleDefenseStore } from '../../../frontend/battle-defense-state.ts';
 import { loadGameData, formatNumber } from '../../../frontend/data.ts';
 import { renderFinalDamageNumber } from '../../../frontend/damage-summary-view.ts';
@@ -18,7 +20,7 @@ let searchDefenseRate: number | null = 0;
 let searchDefenseAdditive: number | null = 0;
 const savedStateKey = 'dab-loadout-v1';
 const savedSearchKey = 'dab-ice-optimizer-result-v1';
-const conditionsKey = 'dab-ice-optimizer-conditions-v1';
+const conditionsKey = 'dab-ice-optimizer-conditions-v2';
 const status = document.querySelector<HTMLElement>('#optimizer-status')!;
 const progress = document.querySelector<HTMLElement>('#optimizer-progress')!;
 const results = document.querySelector<HTMLElement>('#optimizer-results')!;
@@ -95,8 +97,8 @@ function refreshConditionOptions() {
   };
   let order: string[] = [];
   try { order = iceSeriesOrder(data); } catch { /* Validation reports invalid data. */ }
-  const available = order.filter(name => data.rightIceSets.effects.some(effect => effect.active && effect.setName === name)).reverse();
-  const defaults = available.filter(name => name !== '騎士團');
+  const available = order.filter(name => data.rightIceSets.effects.some(effect => effect.active && effect.seriesId === name)).reverse();
+  const defaults = available.filter(name => name !== 'ice-series-01');
   const checked = conditions.allowedSeries ?? defaults;
   seriesOptions.replaceChildren();
   for (const name of available) {
@@ -109,7 +111,7 @@ function refreshConditionOptions() {
       conditions = { ...conditions, allowedSeries: available.filter(item => next.has(item)) }; conditionsChanged();
       if (hadFocus) [...seriesOptions.querySelectorAll<HTMLInputElement>('input')].find(option => option.value === name)?.focus();
     });
-    label.append(input, document.createTextNode(name)); seriesOptions.append(label);
+    label.append(input, document.createTextNode(catalogIdentity(data).series.get(name)!.name)); seriesOptions.append(label);
   }
   const allSelected = available.length > 0 && available.every(name => checked.includes(name));
   rangeClear.disabled = !available.length;
@@ -129,7 +131,7 @@ function refreshConditionOptions() {
     const item = entry && data.catalogs[entry.catalogFile]?.items.find(item => item.id === id && item.slotId === entry.slotId && item.active);
     const row = document.createElement('li');
     const label = document.createElement('span');
-    label.textContent = `${labels.get(field) ?? field}：${item?.name ?? '無效裝備 ' + id}`;
+    label.textContent = `${labels.get(field) ?? field}：${item ? catalogLabel(data, field, id) : '無效裝備'}`;
     const remove = document.createElement('button');
     remove.type = 'button'; remove.textContent = '解除';
     remove.addEventListener('click', () => { const next = { ...conditions.requiredItemIds }; delete next[field]; conditions = { ...conditions, requiredItemIds: next }; conditionsChanged(); });
@@ -137,23 +139,23 @@ function refreshConditionOptions() {
   }
   const selected = conditions.requiredSetEffectIds ?? [];
   conditionSummary.textContent = `已選套裝 ${available.filter(name => checked.includes(name)).length}／${available.length} 組 · 固定 ${Object.keys(fixed).length} · 必選套效 ${selected.length}`;
-  const autoSets = selected.map(id => data.rightIceSets.effects.find(effect => effect.active && effect.id === id)?.setName).filter((name): name is string => Boolean(name) && !checked.includes(name!));
+  const autoSets = selected.map(id => data.rightIceSets.effects.find(effect => effect.active && effect.id === id)?.seriesId).filter((name): name is string => Boolean(name) && !checked.includes(name!));
   const notice = document.querySelector<HTMLElement>('#required-series-notice')!;
-  notice.textContent = autoSets.length ? `必選套效納入：${autoSets.join('、')}` : '';
-  const chosenNames = new Set(selected.map(id => data.rightIceSets.effects.find(effect => effect.id === id)?.setName).filter(Boolean));
+  notice.textContent = autoSets.length ? `必選套效納入：${autoSets.map(id => catalogIdentity(data).series.get(id)!.name).join('、')}` : '';
+  const chosenNames = new Set(selected.map(id => data.rightIceSets.effects.find(effect => effect.id === id)?.seriesId).filter(Boolean));
   const series = new Map<string, string>();
-  for (const effect of data.rightIceSets.effects) if (effect.active && !series.has(effect.setName)) series.set(effect.setName, effect.id);
+  for (const effect of data.rightIceSets.effects) if (effect.active && !series.has(effect.seriesId)) series.set(effect.seriesId, effect.id);
   const previousSet = setSelect.value;
   setSelect.replaceChildren();
-  for (const [name, id] of series) if (!chosenNames.has(name)) addOption(setSelect, name, id);
+  for (const [name, id] of series) if (!chosenNames.has(name)) addOption(setSelect, catalogIdentity(data).series.get(name)!.name, id);
   if ([...setSelect.options].some(option => option.value === previousSet)) setSelect.value = previousSet;
   setAdd.disabled = selected.length >= 3 || !setSelect.value;
   document.querySelector<HTMLElement>('#set-count')!.textContent = `${selected.length}／3`;
   setList.replaceChildren();
   for (const id of selected) {
-    const name = data.rightIceSets.effects.find(effect => effect.id === id && effect.active)?.setName;
+    const name = data.rightIceSets.effects.find(effect => effect.id === id && effect.active)?.seriesId;
     const row = document.createElement('li');
-    const label = document.createElement('span'); label.textContent = name ?? `無效套效 ${id}`;
+    const label = document.createElement('span'); label.textContent = catalogIdentity(data).series.get(name ?? '')?.name ?? `無效套效 ${id}`;
     const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '移除';
     remove.addEventListener('click', () => { conditions = { ...conditions, requiredSetEffectIds: selected.filter(item => item !== id) }; conditionsChanged(); });
     row.append(label, remove); setList.append(row);
@@ -168,7 +170,7 @@ function refreshFixedItems() {
   if (selection) for (const item of gameData.catalogs[selection.catalogFile].items) {
     if (item.active && item.slotId === selection.slotId) {
       const option = document.createElement('option');
-      option.textContent = item.name; option.value = item.id; fixedItem.add(option);
+      option.textContent = catalogLabel(gameData, selection.selectionField, item.id); option.value = item.id; fixedItem.add(option);
     }
   }
   fixedAdd.disabled = Object.keys(conditions.requiredItemIds ?? {}).length >= 11 || !fixedItem.value;
@@ -209,8 +211,8 @@ function conditionsChanged() {
 fixedSlot.addEventListener('change', refreshFixedItems);
 rangeClear.addEventListener('click', () => {
   if (!gameData) return;
-  const available = iceSeriesOrder(gameData).filter(name => gameData!.rightIceSets.effects.some(effect => effect.active && effect.setName === name));
-  const checked = conditions.allowedSeries ?? available.filter(name => name !== '騎士團');
+  const available = iceSeriesOrder(gameData).filter(name => gameData!.rightIceSets.effects.some(effect => effect.active && effect.seriesId === name));
+  const checked = conditions.allowedSeries ?? available.filter(name => name !== 'ice-series-01');
   conditions = { ...conditions, allowedSeries: available.every(name => checked.includes(name)) ? [] : available }; conditionsChanged();
 });
 fixedAdd.addEventListener('click', () => {
@@ -224,7 +226,7 @@ setAdd.addEventListener('click', () => {
   conditionsChanged();
 });
 conditionClear.addEventListener('click', () => {
-  conditions = { requiredItemIds: {}, requiredSetEffectIds: [], allowedSeries: gameData ? iceSeriesOrder(gameData).filter(name => name !== '騎士團' && gameData!.rightIceSets.effects.some(effect => effect.active && effect.setName === name)).reverse() : undefined }; conditionsChanged();
+  conditions = { requiredItemIds: {}, requiredSetEffectIds: [], allowedSeries: gameData ? iceSeriesOrder(gameData).filter(name => name !== 'ice-series-01' && gameData!.rightIceSets.effects.some(effect => effect.active && effect.seriesId === name)).reverse() : undefined }; conditionsChanged();
 });
 
 interface AlternativeDisplayGroup {
@@ -243,7 +245,7 @@ function groupSameSlotAlternatives(
     for (const alternative of remaining) {
       const sharedChoices: [string, string][] = fields.filter(candidate => candidate !== field)
         .map(candidate => [candidate, alternative.choices[candidate] ?? '']);
-      const key = JSON.stringify([alternative.setNames, sharedChoices]);
+      const key = JSON.stringify([alternative.seriesIds, sharedChoices]);
       const bucket = buckets.get(key) ?? [];
       bucket.push(alternative);
       buckets.set(key, bucket);
@@ -264,7 +266,7 @@ function groupSameSlotAlternatives(
 const resultControlKeys = new WeakMap<HTMLElement, string[]>();
 const outfitUiKey = (item: IceResultAlternative) => JSON.stringify([
   Object.entries(item.choices).sort(([a], [b]) => a.localeCompare(b, 'en')),
-  [...item.setNames].sort((a, b) => a.localeCompare(b, 'zh-Hant')),
+  [...item.seriesIds].sort((a, b) => a.localeCompare(b, 'zh-Hant')),
 ]);
 
 function preserveResultView() {
@@ -380,7 +382,7 @@ function renderResults(data: GameData,
           status.textContent = '主頁配裝已變更；請重新搜尋後再套用。';
           return;
         }
-        if (!searchBaseState || !isThreeSetIceCandidate(data, alternative.choices, alternative.setNames,
+        if (!searchBaseState || !isThreeSetIceCandidate(data, alternative.choices, alternative.seriesIds,
           conditions, searchBaseState.values)) {
           status.textContent = '此穿搭不符合目前搜尋條件，請重新搜尋。';
           return;
@@ -388,9 +390,9 @@ function renderResults(data: GameData,
         try {
           if (worker) stopWorker();
           stageIceOptimizerHandoff({
-            format: 'ice-optimizer-selection', version: 1,
+            format: 'ice-optimizer-selection', version: 2,
             baseRaw: searchBaseRaw, dataRevision: dataRevision(),
-            choices: alternative.choices, setNames: alternative.setNames, expectedDamage: alternative.damage, externalDefenseBreakRate: searchDefenseRate ?? 0, defenseIgnoreAdditive: searchDefenseAdditive ?? 0,
+            choices: alternative.choices, seriesIds: alternative.seriesIds, expectedDamage: alternative.damage, externalDefenseBreakRate: searchDefenseRate ?? 0, defenseIgnoreAdditive: searchDefenseAdditive ?? 0,
           });
           location.assign('../');
         } catch {
@@ -419,18 +421,18 @@ function renderResults(data: GameData,
         summary.textContent = `查看穿搭（${changedLabel}有 ${grouped.length} 種等傷害替代）`;
         for (const entry of ice) {
           const value = entry.selectionField === group.differingField
-            ? grouped.map(item => `${item.choices[entry.selectionField] || '未裝備'}${item.isBaseline ? '（目前配裝）' : ''}`).join(' / ')
-            : alternative.choices[entry.selectionField];
+            ? grouped.map(item => `${catalogLabel(data, entry.selectionField, item.choices[entry.selectionField]) || '未裝備'}${item.isBaseline ? '（目前配裝）' : ''}`).join(' / ')
+            : catalogLabel(data, entry.selectionField, alternative.choices[entry.selectionField]);
           add(labels.get(entry.selectionField) ?? entry.selectionField, value);
         }
-        add('啟用右冰套效', alternative.setNames.length ? alternative.setNames.join('、') : '無');
+        add('啟用右冰套效', alternative.seriesIds.length ? alternative.seriesIds.map(id => catalogIdentity(data).series.get(id)!.name).join('、') : '無');
         detail.append(summary, list);
 
         const differenceRows = baselineProjection
           ? grouped.filter(item => !item.isBaseline).map(item => {
             const values = { ...base.values, ...item.choices };
             data.rightIceSets.selectionFields.forEach((field, setIndex) => {
-              values[field] = item.setNames[setIndex] ?? '';
+              values[field] = item.seriesIds[setIndex] ?? '';
             });
             return {
               item,
@@ -453,7 +455,7 @@ function renderResults(data: GameData,
             differences.className = 'optimizer-variant-differences';
             for (const row of differenceRows) {
               const item = document.createElement('li');
-              item.textContent = `${row.item.choices[group.differingField] || '未裝備'}：${row.changes.join('、')}`;
+              item.textContent = `${catalogLabel(data, group.differingField, row.item.choices[group.differingField]) || '未裝備'}：${row.changes.join('、')}`;
               differences.append(item);
             }
             detail.append(differences);
@@ -465,7 +467,7 @@ function renderResults(data: GameData,
           actions.className = 'optimizer-alternative-actions';
           for (const item of applicable) {
             const label = applicable.length > 1
-              ? `套用「${item.choices[group.differingField] || '未裝備'}」` : '套用此穿搭';
+              ? `套用「${catalogLabel(data, group.differingField, item.choices[group.differingField]) || '未裝備'}」` : '套用此穿搭';
             actions.append(createApplyButton(item, label));
           }
           detail.append(actions);
@@ -479,12 +481,12 @@ function renderResults(data: GameData,
         ? `方案 ${alternativeIndex + 1}${alternative.isBaseline ? '（目前配裝）' : ''} · 查看完整穿搭`
         : alternative.isBaseline ? '查看目前配裝' : '查看完整穿搭';
       for (const entry of ice) add(labels.get(entry.selectionField) ?? entry.selectionField,
-        alternative.choices[entry.selectionField]);
-      add('啟用右冰套效', alternative.setNames.length ? alternative.setNames.join('、') : '無');
+        catalogLabel(data, entry.selectionField, alternative.choices[entry.selectionField]));
+      add('啟用右冰套效', alternative.seriesIds.length ? alternative.seriesIds.map(id => catalogIdentity(data).series.get(id)!.name).join('、') : '無');
       detail.append(summary, list);
       const values = { ...base.values, ...alternative.choices };
       data.rightIceSets.selectionFields.forEach((field, setIndex) => {
-        values[field] = alternative.setNames[setIndex] ?? '';
+        values[field] = alternative.seriesIds[setIndex] ?? '';
       });
       const changes = baselineProjection && !alternative.isBaseline
         ? attributeDifferences(data, base.Job, baselineProjection,
@@ -642,7 +644,8 @@ battleDefense.subscribeCalculation(() => {
 loadGameData().then(data => {
   gameData = data;
   try {
-    const savedConditions = JSON.parse(sessionStorage.getItem(conditionsKey) ?? 'null') as IceSearchConstraints | null;
+    const current = sessionStorage.getItem(conditionsKey);
+    const savedConditions = JSON.parse(current ?? sessionStorage.getItem('dab-ice-optimizer-conditions-v1') ?? 'null') as IceSearchConstraints | null;
     if (savedConditions && savedConditions.requiredItemIds && typeof savedConditions.requiredItemIds === 'object'
       && !Array.isArray(savedConditions.requiredItemIds)
       && Object.values(savedConditions.requiredItemIds).every(value => typeof value === 'string')
@@ -650,11 +653,11 @@ loadGameData().then(data => {
       && savedConditions.requiredSetEffectIds.every(value => typeof value === 'string')) {
       conditions = { requiredItemIds: savedConditions.requiredItemIds, requiredSetEffectIds: savedConditions.requiredSetEffectIds,
         allowedSeries: Array.isArray(savedConditions.allowedSeries)
-          ? savedConditions.allowedSeries.filter(name => typeof name === 'string' && data.rightIceSets.effects.some(effect => effect.active && effect.setName === name))
+          ? savedConditions.allowedSeries.map(value => current === null ? String(legacyCatalogId(data.rightIceSets.selectionFields[0], value)) : value).filter(name => typeof name === 'string' && data.rightIceSets.effects.some(effect => effect.active && effect.seriesId === name))
           : undefined };
     }
   } catch { /* 無效的搜尋條件使用預設值。 */ }
-  if (conditions.allowedSeries === undefined) conditions = { ...conditions, allowedSeries: iceSeriesOrder(data).filter(name => name !== '騎士團' && data.rightIceSets.effects.some(effect => effect.active && effect.setName === name)).reverse() };
+  if (conditions.allowedSeries === undefined) conditions = { ...conditions, allowedSeries: iceSeriesOrder(data).filter(name => name !== 'ice-series-01' && data.rightIceSets.effects.some(effect => effect.active && effect.seriesId === name)).reverse() };
   refreshConditionOptions(); validateConditions();
   setRunning(false);
   const raw = readSavedRaw();
@@ -684,9 +687,9 @@ loadGameData().then(data => {
           && data.mapping.selections.filter(entry => entry.catalogFile === 'equipment/right-ice.json')
             .every(entry => typeof alternative.choices[entry.selectionField] === 'string'
               && data.catalogs[entry.catalogFile]?.items.some(item => item.active
-                && item.slotId === entry.slotId && item.name === alternative.choices[entry.selectionField]) === true)
-          && Array.isArray(alternative.setNames)
-          && isThreeSetIceCandidate(data, alternative.choices, alternative.setNames,
+                && item.slotId === entry.slotId && item.id === alternative.choices[entry.selectionField]) === true)
+          && Array.isArray(alternative.seriesIds)
+          && isThreeSetIceCandidate(data, alternative.choices, alternative.seriesIds,
             saved.result!.candidatePolicy, saved.baseState!.values)))) {
       searchBaseRaw = saved.baseRaw;
       searchBaseState = saved.baseState;

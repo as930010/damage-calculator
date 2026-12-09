@@ -79,7 +79,8 @@ export class ProfileDraft {
     if (!storage) { this.error = '此瀏覽器無法儲存草稿；目前內容仍保留在畫面。'; return false; }
     try {
       if (this.error || this.conflicted) throw Error(this.error || '其他分頁已更新工作草稿。請先匯出本頁配裝，再重新整理以讀取最新草稿。');
-      snapshot(loadout); if (baseline !== null) snapshot(baseline);
+      loadout = snapshot(loadout);
+      if (baseline !== null) baseline = snapshot(baseline);
       before = this.read();
       after = [JSON.stringify(loadout), baseline === null ? null : JSON.stringify(baseline), JSON.stringify({schemaVersion: 1, profileId})];
       if (after.every((v, i) => v === before[i])) { this.profileId = profileId; return true; }

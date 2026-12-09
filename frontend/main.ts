@@ -1,3 +1,4 @@
+import { catalogIdentity, catalogLabel, assertCatalogSelections } from './catalog-identity.ts';
 import { ProfileDraft } from './profile-draft.ts';
 import { mountProfileManager } from './loadout-profiles-ui.ts';
 import { equipmentProgress, equipmentProgressFields, equipmentProgressChoiceFields } from './equipment-progress.ts';
@@ -43,21 +44,6 @@ import { takeIceOptimizerHandoff, type IceOptimizerHandoff } from './ice-optimiz
 const visibleNumberFormatter = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 3 });
 const twoDecimalFormatter = new Intl.NumberFormat('zh-TW', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const ICE_EQUIPMENT_SHORT_NAMES: Record<string, string> = {
-  '幻影面紗': '面紗',
-  '真理假面': '真理',
-  '紫霄花郎': '花郎',
-  '星辰牧者': '星辰',
-  '日冕．灼耀花仙': '日冕',
-  '幽潮吞源': '幽潮',
-  '猛虎奇談': '猛虎',
-  '厄瑞玻斯的哀歌': '哀歌',
-  '薇塔芳塔娜': '薇塔',
-  '深淵的存在': '深淵',
-  '飛龍乘雲': '飛龍',
-  '艾里奧斯守護騎士團': '騎士團',
-  '神秘的埃羅德': '神埃',
-};
 
 async function start() {
   const data = await loadGameData();
@@ -83,6 +69,7 @@ async function start() {
     : readState(catalogIndex.activeClasses[0]?.id ?? 'DaB');
   if (!initialState) throw Error('範例配裝格式無效。');
   const state = initialState;
+  const identity = catalogIdentity(data);
   const skillPreferencesKey = 'damage-calculator.class-skill-version-preferences.v1';
   const skillPreferences = (() => {
     if (!sampleMode) {
@@ -93,6 +80,8 @@ async function start() {
     return {};
   })() as Record<string, boolean>;
   let baseline = sampleMode ? null : readBaseline();
+  assertCatalogSelections(data, state.values);
+  if (baseline) assertCatalogSelections(data, baseline.values);
   const saveState = (value: LoadoutState, isBaseline = false) => profileDraft.write(isBaseline ? state : value, isBaseline ? value : baseline);
   const startupEngravingFields = clearInvalidWeaponEngravingFields(state.values);
   const baselineEngravingFields = baseline ? clearInvalidWeaponEngravingFields(baseline.values) : [];
@@ -142,14 +131,14 @@ async function start() {
         && selections.every(entry => {
           const choice = request.choices?.[entry.selectionField];
           return choice === '' || data.catalogs[entry.catalogFile]?.items.some(item =>
-              item.active && item.slotId === entry.slotId && item.name === choice) === true;
+              item.active && item.slotId === entry.slotId && item.id === choice) === true;
         });
-      const validSets = Array.isArray(request.setNames)
-        && request.setNames.length <= data.rightIceSets.maxSelectedSets
-        && request.setNames.every(name => typeof name === 'string'
-          && data.rightIceSets.effects.some(effect => effect.setName === name))
-        && new Set(request.setNames).size === request.setNames.length;
-      if (request.format !== 'ice-optimizer-selection' || request.version !== 1
+      const validSets = Array.isArray(request.seriesIds)
+        && request.seriesIds.length <= data.rightIceSets.maxSelectedSets
+        && request.seriesIds.every(name => typeof name === 'string'
+          && data.rightIceSets.effects.some(effect => effect.seriesId === name))
+        && new Set(request.seriesIds).size === request.seriesIds.length;
+      if (request.format !== 'ice-optimizer-selection' || request.version !== 2
         || !savedLoadoutAtStartup || request.baseRaw !== savedLoadoutAtStartup
         || !version || request.dataRevision !== version || !validChoices || !validSets
         || (request.externalDefenseBreakRate ?? 0) !== battleDefense.rate
@@ -158,7 +147,7 @@ async function start() {
         optimizerApplyMessage = '冰裝搜尋結果已過期或資料不完整；原配裝保持不變，請重新搜尋。';
       } else {
         const values = { ...state.values, ...request.choices };
-        for (const [index, field] of data.rightIceSets.selectionFields.entries()) values[field] = request.setNames![index] ?? '';
+        for (const [index, field] of data.rightIceSets.selectionFields.entries()) values[field] = request.seriesIds![index] ?? '';
         const candidate = { ...state, values };
         try {
           const actual = projectDamage(data, candidate).result.finalDamage.finalDamage;
@@ -364,7 +353,7 @@ async function start() {
   const summary = createEquipmentStatSummary(data.attributes.attributes);
   const pickerChoices = createPickerChoices(catalogIndex, data.mapping.magicStoneSelections.catalogFile, summary);
   const { options, magicStoneChoices, validationChoices } = pickerChoices;
-  const titleChoices = options([...new Set(catalogIndex.resolveFieldChoices('Effect.Title', state.values) as readonly string[])]);
+  const titleChoices = data.otherEffects.titles.map(({id, name}) => ({value: id, label: name}));
   const classPickerChoices = Object.freeze(catalogIndex.activeClasses.map(entry => Object.freeze({ value: entry.id, label: entry.name })));
   const equipmentPickerChoices = new Map<string, readonly PickerOption[]>();
   const growthChoices = new Map<string, readonly PickerOption[]>();
@@ -415,16 +404,17 @@ async function start() {
     const alternative = data.chipSlots.slots.find(slot => slot.id === "lowerwearAlternative");
     if (!lowerwear || !alternative) return null;
     const selected = val(lowerwear.attributeField);
-    return selected === val(alternative.attributeField) && (selected === "強者%" || selected === "排熱%") ? selected : null;
+    return selected === val(alternative.attributeField) && (selected === "chip-strongerPct" || selected === "chip-heatPct") ? catalogLabel(data, lowerwear.attributeField, selected) : null;
   };
   const chipAttributeOptions = (slot: (typeof data.chipSlots.slots)[number]) => {
+    const chipChoices = (ids: readonly string[]) => ids.map(value => ({value, label: catalogLabel(data, slot.attributeField, value)}));
     const chipNames = catalogIndex.resolveFieldChoices(slot.attributeField, state.values) as readonly string[];
-    if (!isLowerwearAveraging() || (slot.id !== "lowerwear" && slot.id !== "lowerwearAlternative")) return options(chipNames);
+    if (!isLowerwearAveraging() || (slot.id !== "lowerwear" && slot.id !== "lowerwearAlternative")) return chipChoices(chipNames);
     const peerId = slot.id === "lowerwear" ? "lowerwearAlternative" : "lowerwear";
     const peer = data.chipSlots.slots.find(entry => entry.id === peerId);
     const peerAttribute = peer ? val(peer.attributeField) : "";
-    const blocked = peerAttribute === "強者%" || peerAttribute === "排熱%";
-    return options(blocked ? chipNames.filter(name => name !== peerAttribute) : chipNames);
+    const blocked = peerAttribute === "chip-strongerPct" || peerAttribute === "chip-heatPct";
+    return chipChoices(blocked ? chipNames.filter(name => name !== peerAttribute) : chipNames);
   };
   const renderedHtml = new WeakMap<Element, string>();
   const writeHtml = (target: Element, html: string, preserveDetails = false) => {
@@ -550,7 +540,7 @@ async function start() {
     const counts = new Map<string, number>();
     for (const selection of data.mapping.selections) {
       if (!selection.catalogFile.endsWith('right-ice.json')) continue;
-      const setName = val(selection.selectionField);
+      const setName = identity.fields.get(selection.selectionField)?.get(val(selection.selectionField))?.item?.seriesId;
       if (setName) counts.set(setName, (counts.get(setName) ?? 0) + 1);
     }
     return counts;
@@ -560,8 +550,9 @@ async function start() {
     if (!root) return;
     rightIceUiKey = rightIceSignature();
     const fields = data.rightIceSets.selectionFields;
-    const availableNames = [...new Set(validationChoices(fields[0]).map(option => option.value))];
-    const allowedNames = [...availableNames.filter(name => name !== '騎士團'), ...availableNames.filter(name => name === '騎士團')];
+    const availableNames = [...new Set(data.rightIceSets.effects.map(effect => effect.seriesId))]
+      .filter(id => identity.series.get(id)?.manualSelectable !== false);
+    const allowedNames = [...availableNames.filter(name => name !== 'ice-series-01'), ...availableNames.filter(name => name === 'ice-series-01')];
     const defaultOrder = new Map(allowedNames.map((name, index) => [name, index]));
     const equippedCounts = getEquippedRightIceSetCounts();
     const selectedNames = fields.map(val);
@@ -573,7 +564,7 @@ async function start() {
         .sort((left, right) => (equippedCounts.get(right) ?? 0) - (equippedCounts.get(left) ?? 0) || defaultOrder.get(left)! - defaultOrder.get(right)!)
         .map(name => {
           const pieceCount = equippedCounts.get(name) ?? 0;
-          return { value: name, label: name, ...(pieceCount > 0 ? { detail: `目前選擇 ${pieceCount} 件` } : {}) };
+          return { value: name, label: identity.series.get(name)!.name, ...(pieceCount > 0 ? { detail: `目前選擇 ${pieceCount} 件` } : {}) };
         });
       const picker = createPicker(`套效選擇 ${index + 1}`, choices, selectedNames[index], value => {
         state.values[fieldId] = value;
@@ -804,7 +795,9 @@ async function start() {
       const grid = document.createElement('div'); grid.className = 'global-input-grid'; container.append(grid); root.append(container); return grid;
     };
     const pick = (container: HTMLElement, label: string, fieldId: string, entries: readonly { name: string }[]) =>
-      field(container, label, fieldId, options([...new Set(entries.map(entry => entry.name))]));
+      field(container, label, fieldId, identity.fields.has(fieldId)
+        ? [...identity.fields.get(fieldId)!.values()].map(({id, label}) => ({value: id, label}))
+        : options([...new Set(entries.map(entry => entry.name))]));
     const general = group('增益與環境');
     general.classList.add('global-environment-grid');
     pick(general, '消耗品', 'Effect.Consumable', data.otherEffects.consumables);
@@ -992,7 +985,7 @@ async function start() {
     configurationControlKeys.set('stones', configurationControlSignature());
     disposePickers(root); root.replaceChildren();
     const grid = document.createElement('div'); grid.className = 'weapon-magic-stone-grid'; root.append(grid);
-    const gradePicker = createPicker('武器魔力石', options(data.weaponGrades.options.map(option => option.name)), val(data.weaponGrades.settingKey), value => {
+    const gradePicker = createPicker('武器魔力石', data.weaponGrades.options.map(option => ({value: option.id, label: option.name})), val(data.weaponGrades.settingKey), value => {
       state.values[data.weaponGrades.settingKey] = value;
       applyWeaponMagicStonePreset(value, true);
       update();
@@ -1005,7 +998,7 @@ async function start() {
       grid,
       `巨型魔力石 ${index + 1}`,
       fieldId,
-      data.giantStones.options.map(option => ({ value: option.name, label: option.name })),
+      data.giantStones.options.map(option => ({ value: option.id, label: option.name })),
     ));
     const colors = document.createElement('div'); colors.className = 'weapon-magic-stone-colors'; root.append(colors);
     for (const colorGroup of data.weaponGrades.colorGroups) {
@@ -1016,7 +1009,7 @@ async function start() {
         slots,
         `${index + 1}`,
         fieldId,
-        colorGroup.options.map(option => ({ value: option.name, label: option.name })),
+        colorGroup.options.map(option => ({ value: option.id, label: option.name })),
       ));
       colors.append(card);
     }
@@ -1185,10 +1178,12 @@ async function start() {
       }
       const configured = slot.selectionField ? val(slot.selectionField) : slot.weapon ? val('Weapon.ENHC') : slot.innerwearId ? val(data.innerwear.slots.find(s => s.id === slot.innerwearId)!.enhancementField) : '';
       const isIceEquipment = slot.group === 'leftIce' || slot.group === 'rightIce' || slot.group === 'iceWeapon';
-      const item = slot.weapon ? selectedWeapon(state.values) : slot.selectionField ? configured : '';
-      const selectedItemName = isIceEquipment ? ICE_EQUIPMENT_SHORT_NAMES[item] ?? item : '';
+      const entry = slot.selectionField ? identity.fields.get(slot.selectionField)?.get(configured) : undefined;
+      const series = identity.series.get(entry?.item?.seriesId ?? '');
+      const item = slot.weapon ? catalogLabel(data, weaponTypeField, selectedWeapon(state.values)) : entry?.label ?? '';
+      const selectedItemName = isIceEquipment ? series?.abbreviation === 'full' ? item : series?.abbreviation === 'suffix' ? item.slice(-2) : item.slice(0, 2) : '';
       const isRightIceSetSlot = (slot.group === 'rightIce' || slot.group === 'iceWeapon') && !!slot.selectionField && !!configured;
-      const rightIceEffectIndex = isRightIceSetSlot ? rightIceSetEffectIndexes.get(configured) : undefined;
+      const rightIceEffectIndex = isRightIceSetSlot ? rightIceSetEffectIndexes.get(series?.id ?? '') : undefined;
       const rightIceSetHint = rightIceEffectIndex ? `；屬於套效 ${rightIceEffectIndex}` : '';
       const inactive = !!slot.enabledBy && !alternateLowerwearAvailable();
       const progress = inactive ? 'empty' : equipmentProgress(slot, state, catalogIndex);
@@ -1201,7 +1196,7 @@ async function start() {
       updateSlotState(button, progress, pressed, description);
       if (pressed && slot.selectionField) {
         const fullName = inspectorPanel.querySelector('.inspector-item-name');
-        if (fullName && fullName.textContent !== configured) fullName.textContent = configured;
+        if (fullName && fullName.textContent !== item) fullName.textContent = item;
       }
       writeHtml(button, renderSlotContent(null, slot.label, selectedItemName, progress, rightIceEffectIndex));
     }
@@ -1223,14 +1218,14 @@ async function start() {
     const typeSwitch = innerwearSlot ? `<div class="innerwear-type-switch" role="group" aria-label="內裝防具類型"><button type="button" data-innerwear-type="百億" aria-pressed="${innerwearType === "百億"}">百億</button><button type="button" data-innerwear-type="內布隆" aria-pressed="${innerwearType === "內布隆"}">內布隆</button></div>` : "";
     const weapon = selectedWeapon(state.values);
     const weaponSwitch = selected.weapon
-      ? `<div class="innerwear-type-switch weapon-type-switch" role="group" aria-label="武器類型">${[abyssWeapon, defaultWeapon].map(name =>
-        `<button type="button" data-weapon-type="${h(name)}" aria-pressed="${name === weapon}">${h(name)}</button>`).join("")}</div>`
+      ? `<div class="innerwear-type-switch weapon-type-switch" role="group" aria-label="武器類型">${data.growth.weapons.map(({id, name}) =>
+        `<button type="button" data-weapon-type="${h(id)}" aria-pressed="${id === weapon}">${h(name)}</button>`).join("")}</div>`
       : '';
     panel.innerHTML = renderEquipmentHeading(group.name, selected.label, selected.icon, typeSwitch + weaponSwitch, group.color);
     if (selected.selectionField) {
       const item = document.createElement('span');
       item.className = 'inspector-item-name';
-      item.textContent = val(selected.selectionField);
+      item.textContent = catalogLabel(data, selected.selectionField, val(selected.selectionField));
       panel.querySelector('.inspector-title-copy')!.append(item);
     }
     if (innerwearSlot) panel.querySelectorAll<HTMLButtonElement>("[data-innerwear-type]").forEach(button => button.addEventListener("click", () => {
@@ -1253,18 +1248,15 @@ async function start() {
       if (!items) {
         const slotItems = catalogIndex.equipmentItems(mapping);
         const isRightIceCatalog = mapping.catalogFile.endsWith('right-ice.json');
-        const isMysticSetName = (name: string) => name === '神埃' || name === '神秘的埃羅德';
-        const isKnightSetName = (name: string) => name === '騎士團' || name === '艾里奧斯守護騎士團';
-        items = isRightIceCatalog
-          ? Object.freeze([...slotItems.filter(item => !isMysticSetName(item.name) && !isKnightSetName(item.name)), ...slotItems.filter(item => isMysticSetName(item.name)), ...slotItems.filter(item => isKnightSetName(item.name))])
-          : slotItems;
+        const order = (item: typeof slotItems[number]) => item.seriesId === 'ice-series-01' ? 2 : item.seriesId ? 0 : 1;
+        items = isRightIceCatalog ? Object.freeze([...slotItems].sort((a, b) => order(a) - order(b))) : slotItems;
         orderedEquipmentItems.set(selectionField, items);
       }
       const isAccessory = mapping.catalogFile === 'equipment/accessories.json';
       let choices = equipmentPickerChoices.get(selectionField);
       if (!choices) {
         choices = Object.freeze(items.map(item => Object.freeze({
-          value: item.name, label: item.name,
+          value: item.id, label: catalogLabel(data, selectionField, item.id),
           detail: [summary(item.stats ?? {}), item.pickerDescription].filter(Boolean).join(' · '),
         })));
         equipmentPickerChoices.set(selectionField, choices);
@@ -1272,7 +1264,7 @@ async function start() {
       field(panel, selected.sharedSelection ? '左冰套裝（五部位共用）' : '選擇裝備', selectionField, choices, isAccessory);
       if (isAccessory) {
         const appraisalGroup = data.accessoryEffects.groups.find(entry => entry.selectionField === selectionField);
-        const selectedItem = items.find(item => item.name === val(selectionField));
+        const selectedItem = items.find(item => item.id === val(selectionField));
         if (selectedItem?.description) {
           const description = document.createElement('p');
           description.className = 'panel-note accessory-item-description';
@@ -1288,8 +1280,8 @@ async function start() {
             panel.insertAdjacentHTML('beforeend', '<p class="panel-note">此飾品的「是否可鑑定」與「鑑定效果條數」尚未設定；未確認前不會套用鑑定效果。更新 <code>data/equipment/accessories.json</code> 後即可啟用。</p>');
           } else if (appraisal.canAppraise && Number.isInteger(appraisal.effectCount) && appraisal.effectCount > 0 && appraisal.effectCount <= appraisalGroup.inputFields.length) {
             const appraisalArea = section(panel, '飾品鑑定', true);
-            const itemOptions = appraisalGroup.optionsByEquipmentName?.[selectedItem.name] ?? appraisalGroup.options;
-            const choices: PickerOption[] = itemOptions.map((option: AccessoryEffectOption) => ({ value: option.name, label: option.name }));
+            const itemOptions = appraisalGroup.optionsByEquipmentId?.[selectedItem.id] ?? appraisalGroup.options;
+            const choices: PickerOption[] = itemOptions.map((option: AccessoryEffectOption) => ({ value: option.id, label: option.name }));
             appraisalGroup.inputFields.slice(0, appraisal.effectCount).forEach((fieldId, index) => field(appraisalArea, `鑑定效果 ${index + 1}`, fieldId, choices));
           } else if (appraisal.canAppraise) {
             panel.insertAdjacentHTML('beforeend', '<p class="input-warning">此飾品的鑑定效果條數資料不正確，請檢查裝備 JSON。</p>');
@@ -1329,11 +1321,11 @@ async function start() {
           const armor = data.innerwear.slots.find(candidate => candidate.id === entry.slotId);
           return !!armor && val(armor.typeField) === '內布隆';
         });
-        const otherMagazineNames = new Set(equippedNephronFields.filter(entry => entry.slotId !== nephronField.slotId)
+        const otherMagazineIds = new Set(equippedNephronFields.filter(entry => entry.slotId !== nephronField.slotId)
           .map(entry => val(entry.magazineField)).filter(Boolean));
         const selectedMagazine = val(nephronField.magazineField);
         const magazineChoices = data.nephronArmor.magazines
-          .filter(magazine => !otherMagazineNames.has(magazine.name) || magazine.name === selectedMagazine)
+          .filter(magazine => !otherMagazineIds.has(magazine.id) || magazine.id === selectedMagazine)
           .map(magazine => {
             const attributeName = (key: string) => key === 'multiplicativeDamagePct'
               ? '乘算%' : data.attributes.attributes.find(attribute => attribute.key === key)?.name ?? key;
@@ -1342,10 +1334,10 @@ async function start() {
               ...levelKeys.filter((key): key is NonNullable<typeof key> => !!key).map(attributeName),
               ...Object.entries(magazine.baseStats ?? {}).map(([key, value]) => `${attributeName(key).replace(/%$/, '')}${fmt(value)}%`),
             ].join(' · ') || (magazine.otherEffects ?? []).join('；');
-            return { value: magazine.name, label: magazine.name, detail };
+            return { value: magazine.id, label: magazine.name, detail };
           });
         field(magazineGrid, '彈匣種類', nephronField.magazineField, magazineChoices, true);
-        const currentMagazine = data.nephronArmor.magazines.find(entry => entry.name === selectedMagazine);
+        const currentMagazine = data.nephronArmor.magazines.find(entry => entry.id === selectedMagazine);
         const fixedMagazineLevel = currentMagazine?.fixedLevel;
         const magazineLevelChoices = (fixedMagazineLevel === undefined ? data.nephronArmor.levelLabels : [`Lv.${fixedMagazineLevel}`]).map(level => {
           const levelIndex = Number(level.match(/[0-9]+/)?.[0]) - 1;
@@ -1364,7 +1356,7 @@ async function start() {
           const note = document.createElement('p'); note.className = 'panel-note';
           note.textContent = currentMagazine.otherEffects.join('；'); magazineArea.append(note);
         }
-        if (selectedMagazine && otherMagazineNames.has(selectedMagazine)) {
+        if (selectedMagazine && otherMagazineIds.has(selectedMagazine)) {
           magazineArea.insertAdjacentHTML('beforeend', '<p class="input-warning">相同名稱的彈匣不可重複裝備。</p>');
         }
       }
@@ -1392,7 +1384,7 @@ async function start() {
     if (selected.innerwearId) {
       if (innerwearType !== "內布隆") {
         const appraisal = data.appraisals.slots.find(slot => slot.id === selected.innerwearId)!;
-        const area = section(panel, '鑑定'); appraisal.inputFields.forEach((fieldId, i) => field(area, `鑑定 ${i + 1}`, fieldId, data.appraisals.options.map(option => ({ value: option.name, label: option.name }))));
+        const area = section(panel, '鑑定'); appraisal.inputFields.forEach((fieldId, i) => field(area, `鑑定 ${i + 1}`, fieldId, data.appraisals.options.map(option => ({ value: option.id, label: option.name }))));
       }
       const circuit = data.circuits.inputs.find(slot => slot.slot === selected.innerwearId)!;
       const board = section(panel, '電路板');
@@ -1415,7 +1407,7 @@ async function start() {
       const chipArea = section(panel, '芯片與芯片調校');
       const chipGrid = attributeValueGrid(chipArea);
       field(chipGrid, '芯片屬性', chip.attributeField, chipAttributeOptions(chip), true);
-      const chosen = data.chips.chips.find(entry => entry.name === val(chip.attributeField));
+      const chosen = data.chips.chips.find(entry => entry.id === val(chip.attributeField));
       const tuningChoices: PickerOption[] = chosen?.tuningLevels.map(level => ({
         value: level.level,
         label: level.level,
@@ -1431,7 +1423,7 @@ async function start() {
       }
     }
     if (selected.weapon) {
-      const appraisal = section(panel, '武器鑑定'); Object.values(data.weaponAppraisals.groups).forEach((group, i) => field(appraisal, `鑑定 ${i + 1}`, group.settingKey, group.options.map(option => ({ value: option.name, label: option.name }))));
+      const appraisal = section(panel, '武器鑑定'); Object.values(data.weaponAppraisals.groups).forEach((group, i) => field(appraisal, `鑑定 ${i + 1}`, group.settingKey, group.options.map(option => ({ value: option.id, label: option.name }))));
       if (weapon === defaultWeapon) {
         const transform = section(panel, '武器變換');
         const transformationGrid = attributeValueGrid(transform, 'weapon-transformation-grid');

@@ -19,7 +19,8 @@ const [first, second] = beastRingSkills;
 const boost = 'armor-skill-boost';
 const rolls = Array.from({ length: 20 }, (_, index) => index + 1);
 const index = createCatalogIndex(gameData);
-const loadout = (values = {}) => parseState(JSON.stringify({ ...sample, values: { ...sample.values, ...values } }));
+const parsedSample = parseState(JSON.stringify(sample));
+const loadout = (values = {}) => structuredClone({ ...parsedSample, values: { ...parsedSample.values, ...values } });
 const fields = (slot, effect, value) => ({ [slot.effect]: effect, ...(value === undefined ? {} : { [slot.value]: value }) });
 const ring = (slot, value) => fields(slot, boost, value);
 const damage = state => projectDamage(gameData, state).result;
@@ -276,7 +277,7 @@ test('skill switches persist without altering stored rolls, and malformed switch
 test('ice search and transformation rating reuse the same boosted armor skill as homepage damage', async () => {
   const state = loadout({ ...fields(armor, 'all-damage', 5), ...ring(first, 20), ...ring(second, 20) });
   const reference = damage(state).finalDamage.finalDamage;
-  const search = await searchIce(gameData, state, () => {}, { allowedSeries: ['幻影面紗', '真理假面', '紫霄花郎'] });
+  const search = await searchIce(gameData, state, () => {}, { allowedSeries: ['ice-series-12', 'ice-series-11', 'ice-series-10'] });
   assert.equal(search.baselineDamage, reference);
   const rating = readRatingLoadout(gameData, state);
   const withoutTransforms = { ...state, values: { ...state.values } };

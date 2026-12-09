@@ -7,6 +7,7 @@ import { evaluateLoadout, projectDamage, resolveLoadoutSources } from '../dist/f
 import { finalDamageInputs } from '../dist/calculation/loadout-engine.js';
 import { profilesKey } from '../dist/frontend/loadout-profiles.js';
 import { parseLoadoutJson, serializeLoadout } from '../dist/frontend/loadout-transfer.js';
+import { legacyCatalogName } from '../dist/frontend/legacy-catalog.js';
 import { parseState } from '../dist/frontend/state.js';
 import { gameData, sample } from './loadout-evaluation-harness.mjs';
 import { uiPage } from './ui-update-harness.mjs';
@@ -14,7 +15,7 @@ import { scenarios } from './loadout-evaluation-scenarios.mjs';
 
 const abyssGrowth = gameData.growth.abyss;
 const state = (values = {}) => parseState(JSON.stringify({ ...sample, values: { ...sample.values, ...values } }));
-const abyssState = (values = {}) => state({ [weaponTypeField]: abyssWeapon, ...values });
+const abyssState = (values = {}) => state({ [weaponTypeField]: legacyCatalogName(weaponTypeField, abyssWeapon), ...values });
 
 test('abyss weapon uses offset 35 and rounds before applying the shared enhancement multiplier', () => {
   const reference = { physicalClassCoefficient: 590, magicalClassCoefficient: 590,
@@ -32,7 +33,7 @@ test('abyss weapon uses offset 35 and rounds before applying the shared enhancem
 test('abyss +13 at growth Lv.5 reaches 44,849 when weapon attack is truncated', async t => {
   const minimal = scenarios.find(entry => entry.id === 'minimal-complete').state;
   const loadout = { ...minimal, Job: 'IM', values: { ...minimal.values,
-    [weaponTypeField]: abyssWeapon, 'Weapon.ENHC': 'Lv.13', [abyssGrowth.settingKey]: 'Lv.5',
+    [weaponTypeField]: legacyCatalogName(weaponTypeField, abyssWeapon), 'Weapon.ENHC': 'Lv.13', [abyssGrowth.settingKey]: 'Lv.5',
   } };
   assert.equal(gameData.attack.classes[loadout.Job].physical, 590);
 
@@ -69,7 +70,8 @@ test('abyss growth and enhancement thresholds retain all bonuses reached so far'
 });
 
 test('raid sets count the actual weapon and preserve diminishing critical-rate points', () => {
-  const gears = ['夢緣香爐', '暗鬼的徽章', '夢繞氣息', 'Type-Q女王的勳章', '命運的預言書', '靈魂的枷鎖'];
+  const gears = ['夢緣香爐', '暗鬼的徽章', '夢繞氣息', 'Type-Q女王的勳章', '命運的預言書', '靈魂的枷鎖'].map(name =>
+    gameData.catalogs['equipment/accessories.json'].items.find(item => item.name === name).id);
   const total = (names, weapon) => Object.fromEntries(resolveRaidSetEffects(gameData.raidSets, names, weapon)
     .map(({ sourceId, stats }) => [sourceId, stats]));
   assert.deepEqual(total([gears[0]], abyssWeapon), { 'raid-set-18:2set': { bossDamagePct: 5 } });
@@ -118,20 +120,20 @@ test('weapon picker switches growth fields and restores previous transformation 
   t.after(() => page.dom.window.close());
   const doc = page.dom.window.document;
   const choices = [...doc.querySelectorAll('[data-weapon-type]')];
-  assert.deepEqual(choices.map(button => button.textContent), [abyssWeapon, defaultWeapon]);
+  assert.deepEqual(choices.map(button => button.textContent), ['深淵暗鬼', '死龍遺言']);
   assert.equal(choices[1].getAttribute('aria-pressed'), 'true');
   assert(doc.querySelector('.weapon-transformation-grid'));
   choices[0].click();
   assert.equal(page.readState().values[weaponTypeField], abyssWeapon);
   const active = doc.querySelector('[data-weapon-type][aria-pressed="true"]');
-  assert.equal(active.textContent, abyssWeapon);
+  assert.equal(active.textContent, '深淵暗鬼');
   assert.equal(doc.querySelector('.weapon-transformation-grid'), null);
   assert.equal(doc.querySelector('[data-field-id="Weapon.AbyssGrowth"] input').value, 'Lv.5');
   doc.querySelector('#undo').click();
   assert(doc.querySelector('.weapon-transformation-grid'));
-  assert.equal(doc.querySelector('[data-weapon-type][aria-pressed="true"]').textContent, defaultWeapon);
+  assert.equal(doc.querySelector('[data-weapon-type][aria-pressed="true"]').textContent, '死龍遺言');
   doc.querySelector('#redo').click();
-  assert.equal(doc.querySelector('[data-weapon-type][aria-pressed="true"]').textContent, abyssWeapon);
+  assert.equal(doc.querySelector('[data-weapon-type][aria-pressed="true"]').textContent, '深淵暗鬼');
   assert.equal(doc.querySelector('.weapon-transformation-grid'), null);
 });
 
@@ -164,7 +166,7 @@ test('bottom accessories show the appraisal notice, with action speed shown only
     assert(option, name);
     if (name === '夢繞氣息') assert.equal(option.querySelector('small').textContent, '動作速度 7%');
     option.click();
-    assert.equal(page.readState().values['Accessory.Bottom'], name);
+    assert.equal(page.readState().values['Accessory.Bottom'], gameData.catalogs['equipment/accessories.json'].items.find(item => item.name === name).id);
     assert.match(panel.textContent, /此飾品不可鑑定/);
     assert.doesNotMatch(panel.querySelector('.accessory-item-description')?.textContent ?? '', /動作速度/);
   }
@@ -183,7 +185,7 @@ test('isolated coefficient 590 loadouts verify every selectable enhancement and 
   for (const [enhancement, factor] of Object.entries(enhancements)) {
     for (const [growth, growthBonus] of growthLevels.entries()) {
       const loadout = { ...minimal, Job: 'IM', values: { ...minimal.values,
-        [weaponTypeField]: abyssWeapon, 'Weapon.ENHC': 'Lv.' + enhancement, [abyssGrowth.settingKey]: 'Lv.' + growth,
+        [weaponTypeField]: legacyCatalogName(weaponTypeField, abyssWeapon), 'Weapon.ENHC': 'Lv.' + enhancement, [abyssGrowth.settingKey]: 'Lv.' + growth,
       } };
       const level = Number(enhancement);
       const result = projectDamage(gameData, loadout).result;
@@ -202,7 +204,7 @@ test('isolated coefficient 590 loadouts verify every selectable enhancement and 
 test('real accessory slots count each equipped raid piece when the selected weapon changes', () => {
   const minimal = scenarios.find(entry => entry.id === 'minimal-complete').state;
   const setSources = (weapon, slots) => {
-    const loadout = { ...minimal, values: { ...minimal.values, [weaponTypeField]: weapon, ...slots } };
+    const loadout = { ...minimal, values: { ...minimal.values, [weaponTypeField]: legacyCatalogName(weaponTypeField, weapon), ...slots } };
     return resolveLoadoutSources(gameData, loadout).sources.shared.filter(source => source.sourceId.startsWith('raid-set-'));
   };
   const abyssPieces = { 'Accessory.Support': '夢緣香爐', 'Accessory.WeaponAccessory': '暗鬼的徽章' };
@@ -268,7 +270,7 @@ test('switching, baseline restore, and production transfers preserve separate we
   await openProfile('abyss', abyssWeapon);
   verifyAbyss('Lv.5');
   const exported = await page.exportJson();
-  document.querySelector('[data-weapon-type="死龍遺言"]').click();
+  document.querySelector('[data-weapon-type="weapon-dragon"]').click();
   const transform = gameData.transformations.slots[0];
   assert.equal(page.readState().values[transform.valueField], original.values[transform.valueField]);
   assert(resolveLoadoutSources(gameData, page.readState()).sources.shared.some(entry => entry.sourceId.startsWith('weapon-transform:')));

@@ -9,6 +9,7 @@ export interface NephronTransformationOption {
 }
 
 export interface NephronMagazineOption {
+  medalGroup?: "super" | "support" | "classic-combat";
   id: string;
   name: string;
   fixedLevel?: number;
@@ -52,16 +53,16 @@ export interface NephronArmorInput {
 }
 
 const GRETT_MEDAL_MAGAZINE_BONUSES = [
-  { sourceId: 'grett-medal:super-magazines', prefixes: ['超級彈匣'], statKey: 'multiplicativeDamagePct', tiers: [0, 0.5, 1] },
-  { sourceId: 'grett-medal:support-magazines', prefixes: ['支援彈匣'], statKey: 'multiplicativeDamagePct', tiers: [0, 1, 1.5] },
-  { sourceId: 'grett-medal:classic-combat-magazines', prefixes: ['經典彈匣', '戰鬥彈匣'], statKey: 'multiplicativeCritDamagePct', tiers: [0, 0.5, 1] },
+  { sourceId: 'grett-medal:super-magazines', group: 'super', statKey: 'multiplicativeDamagePct', tiers: [0, 0.5, 1] },
+  { sourceId: 'grett-medal:support-magazines', group: 'support', statKey: 'multiplicativeDamagePct', tiers: [0, 1, 1.5] },
+  { sourceId: 'grett-medal:classic-combat-magazines', group: 'classic-combat', statKey: 'multiplicativeCritDamagePct', tiers: [0, 0.5, 1] },
 ] as const;
 
 /** Call only for an equipped medal, using the validated magazines of equipped Nephron armor. */
-export function resolveGrettMedalMagazineBonuses(magazineNames: readonly string[]): StatContribution[] {
+export function resolveGrettMedalMagazineBonuses(groups: readonly NephronMagazineOption['medalGroup'][]): StatContribution[] {
   const counts = GRETT_MEDAL_MAGAZINE_BONUSES.map(() => 0);
-  for (const name of magazineNames) {
-    const group = GRETT_MEDAL_MAGAZINE_BONUSES.findIndex(rule => rule.prefixes.some(prefix => name.startsWith(prefix)));
+  for (const family of groups) {
+    const group = GRETT_MEDAL_MAGAZINE_BONUSES.findIndex(rule => rule.group === family);
     if (group !== -1) counts[group] += 1;
   }
   return GRETT_MEDAL_MAGAZINE_BONUSES.flatMap((rule, index) => {
@@ -120,19 +121,19 @@ export function resolveNephronArmorSources(
       result.push({ sourceId: "nephron-transform:" + selection.slotId + ":" + (index + 1), stats: { [option.statKey]: value } });
     });
 
-    const magazineName = String(selection.magazine ?? "").trim();
+    const magazineId = String(selection.magazine ?? "").trim();
     const rawMagazineLevel = selection.magazineLevel;
-    if (!magazineName && (rawMagazineLevel == null || rawMagazineLevel === "")) continue;
-    if (!magazineName) throw new RangeError(selection.slotId + " 請先選擇彈匣。");
-    const magazine = document.magazines.find((candidate) => candidate.name === magazineName);
-    if (!magazine) throw new RangeError("未知的內布隆彈匣：" + magazineName);
+    if (!magazineId && (rawMagazineLevel == null || rawMagazineLevel === "")) continue;
+    if (!magazineId) throw new RangeError(selection.slotId + " 請先選擇彈匣。");
+    const magazine = document.magazines.find((candidate) => candidate.id === magazineId);
+    if (!magazine) throw new RangeError("未知的內布隆彈匣：" + magazineId);
     const effectiveLevel = magazine.fixedLevel ?? rawMagazineLevel;
     if (effectiveLevel == null || effectiveLevel === "") throw new RangeError(selection.slotId + " 請選擇彈匣等級。");
     const magazineLevelIndexValue = magazineLevelIndex(effectiveLevel);
-    if (usedMagazines.has(magazine.name)) throw new RangeError("相同名稱的彈匣不可重複裝備。");
-    usedMagazines.add(magazine.name);
+    if (usedMagazines.has(magazine.id)) throw new RangeError("相同名稱的彈匣不可重複裝備。");
+    usedMagazines.add(magazine.id);
     const levelValue = magazine.levelValuesPct[magazineLevelIndexValue];
-    if (levelValue === undefined || !Number.isFinite(levelValue)) throw new RangeError(magazineName + "沒有此彈匣等級的數值。");
+    if (levelValue === undefined || !Number.isFinite(levelValue)) throw new RangeError(magazine.name + "沒有此彈匣等級的數值。");
     const stats: Record<string, number> = { ...(magazine.baseStats ?? {}) };
     const statKey = magazine.levelStatKey ?? magazine.statKey;
     if (statKey) stats[statKey] = (stats[statKey] ?? 0) + levelValue;

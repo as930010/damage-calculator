@@ -447,9 +447,16 @@
       "options": [
         {
           "id": "mark-present",
-          "name": "有",
+          "name": "阿利爾的特別禮物標誌",
           "stats": {
             "superAdaptabilityPct": 3
+          }
+        },
+        {
+          "id": "mark-challenge-mode",
+          "name": "挑戰模式標誌",
+          "stats": {
+            "adaptabilityPct": 1
           }
         },
         {

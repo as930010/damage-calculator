@@ -1,3 +1,4 @@
+import { catalogLabel, catalogIdentity } from './catalog-identity.ts';
 import { escapeHtml as h, formatNumber as fmt, type GameData } from './data.ts';
 import { DEFAULT_BOSS_HEALTH_CONDITION, type BossHealthCondition } from './state.ts';
 import { readCircuitBoardRows } from './circuit-board-rows.ts';
@@ -5,7 +6,7 @@ import { attributeLabel } from './attribute-label.ts';
 import { beastArmorSkillEffect, beastArmorSkillFields, beastArmorSkillSourceId } from '../calculation/beast-armor-skill.ts';
 import { weaponEngravingSlots, weaponEngravingEffect } from '../calculation/weapon-engravings.ts';
 import { classSkillVersionSourceLabel } from '../calculation/class-skill-versions.ts';
-import { selectedWeaponGrowth } from '../calculation/weapon-types.ts';
+import { abyssWeapon, weaponTypeField, selectedWeaponGrowth } from '../calculation/weapon-types.ts';
 
 export interface SourceLabelSelection {
   readonly values: Readonly<Record<string, string | number>>;
@@ -72,7 +73,7 @@ function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabel
     const stoneSlot = data.layout.slots.find(entry => entry.stoneFields?.includes(fieldId));
     const selectedSlots = data.layout.slots.filter(entry => entry.selectionField === fieldId);
     const slot = stoneSlot ?? selectedSlots[0];
-    const selected = String(state.values[fieldId] ?? '').trim();
+    const selected = catalogLabel(data, fieldId, String(state.values[fieldId] ?? '').trim());
     if (stoneSlot) {
       if (stoneSlot.group === 'weapon' || stoneSlot.group === 'iceWeapon') return `武器魔法石(含冰武)：${selected}`;
       const includesIce = ['上衣', '下衣', '手套', '鞋子'].includes(stoneSlot.label);
@@ -112,7 +113,7 @@ function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabel
     const slotId = sourceId.slice('chip:'.length);
     const slot = data.chipSlots.slots.find(entry => entry.id === slotId);
     const slotNames: Record<string, string> = { upper: '上衣', lowerwear: '下衣', lowerwearAlternative: '強/排褲', gloves: '手套', shoes: '鞋子' };
-    return slot ? `${slotNames[slot.id] ?? slot.id}芯片：${String(state.values[slot.attributeField] ?? '')}（調校 ${String(state.values[slot.tuningField] ?? '')}）` : `芯片調校來源待確認（${sourceId}）`;
+    return slot ? `${slotNames[slot.id] ?? slot.id}芯片：${catalogLabel(data, slot.attributeField, String(state.values[slot.attributeField] ?? ''))}（調校 ${String(state.values[slot.tuningField] ?? '')}）` : `芯片調校來源待確認（${sourceId}）`;
   }
   if (sourceId.startsWith('circuit-board:')) {
     const [slotId, rowNumber] = sourceId.slice('circuit-board:'.length).split(':');
@@ -138,15 +139,15 @@ function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabel
     if (part === 'necklace-manual') return `聖獸項鍊精靈石：${String(state.values['MasterBeast.Necklace.CustomAttribute'] ?? '')}`;
     if (part === 'ring-manual') {
       const fieldId = detail === '1' ? 'MasterBeast.Ring1.CustomAttribute' : 'MasterBeast.Ring2.CustomAttribute';
-      return `聖獸指環精靈石：${String(state.values[fieldId] ?? '')}`;
+      return `聖獸指環精靈石：${catalogLabel(data, fieldId, String(state.values[fieldId] ?? ''))}`;
     }
     if (partNames[part]) {
       const fieldId = part === 'head' ? detail === '1' ? 'MasterBeast.Head.Option1' : 'MasterBeast.Head.Option2' : detail === '1' ? 'MasterBeast.Ring1.Option1' : 'MasterBeast.Ring2.Option1';
-      return `聖獸${partNames[part]}固定效果：${String(state.values[fieldId] ?? '')}`;
+      return `聖獸${partNames[part]}固定效果：${catalogLabel(data, fieldId, String(state.values[fieldId] ?? ''))}`;
     }
   }
   const rightIce = data.rightIceSets.effects.find(entry => entry.id === sourceId);
-  if (rightIce) return `右冰套效：${rightIce.setName}`;
+  if (rightIce) return `右冰套效：${catalogIdentity(data).series.get(rightIce.seriesId)?.name ?? ''}`;
   const resonance = data.resonance.effects.find(entry => entry.id === sourceId);
   if (resonance) return `共鳴：${resonance.name}`;
   const raid = data.raidSets.sets.find(entry => sourceId.startsWith(`${entry.id}:`));
@@ -159,11 +160,11 @@ function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabel
   };
   if (atma) return atmaNames[atma.id] ?? `亞特瑪來源待確認（${atma.id}）`;
   if (sourceId.startsWith('weapon-growth')) return `武器成長：${String(state.values[selectedWeaponGrowth(data.growth, state.values).settingKey] ?? '')}`;
-  if (sourceId.startsWith('abyss-weapon-enhancement:')) return '深淵暗鬼強化 +' + sourceId.split(':')[1];
+  if (sourceId.startsWith('abyss-weapon-enhancement:')) return catalogLabel(data, weaponTypeField, abyssWeapon) + '強化 +' + sourceId.split(':')[1];
   if (sourceId.startsWith('weapon-appraisal:')) {
     const fieldId = sourceId.slice('weapon-appraisal:'.length);
     const group = Object.values(data.weaponAppraisals.groups).find(entry => entry.settingKey === fieldId);
-    return `武器鑑定${group ? `：${String(state.values[fieldId] ?? '')}` : ''}`;
+    return `武器鑑定${group ? `：${catalogLabel(data, fieldId, String(state.values[fieldId] ?? ''))}` : ''}`;
   }
   if (sourceId.startsWith('giant-stone:')) {
     return '巨型魔力石';
@@ -187,11 +188,11 @@ function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabel
     const group = data.accessoryEffects.groups.find(entry => entry.id === groupId);
     return group ? `${group.label}鑑定` : `飾品效果來源待確認（${sourceId}）`;
   }
-  if (sourceId.startsWith('title:')) return `稱號：${String(state.values['Effect.Title'] ?? '')}`;
-  if (sourceId.startsWith('consumable:')) return `消耗品：${String(state.values['Effect.Consumable'] ?? '')}`;
-  if (sourceId.startsWith('environment:')) return `場地：${String(state.values['Effect.Environment'] ?? '')}`;
-  if (sourceId.startsWith('peak-option:')) return `巔峰選項：${String(state.values['Peak.Option'] ?? '')}`;
-  if (sourceId.startsWith('pet:')) return `寵物：${String(state.values['Pet.Passive'] ?? '')}`;
+  if (sourceId.startsWith('title:')) return `稱號：${catalogLabel(data, 'Effect.Title', String(state.values['Effect.Title'] ?? ''))}`;
+  if (sourceId.startsWith('consumable:')) return `消耗品：${catalogLabel(data, 'Effect.Consumable', String(state.values['Effect.Consumable'] ?? ''))}`;
+  if (sourceId.startsWith('environment:')) return `場地：${catalogLabel(data, 'Effect.Environment', String(state.values['Effect.Environment'] ?? ''))}`;
+  if (sourceId.startsWith('peak-option:')) return `巔峰選項：${catalogLabel(data, 'Peak.Option', String(state.values['Peak.Option'] ?? ''))}`;
+  if (sourceId.startsWith('pet:')) return `寵物：${catalogLabel(data, 'Pet.Passive', String(state.values['Pet.Passive'] ?? ''))}`;
   if (sourceId === '標誌:Effect.Emblem') return '標誌';
   const binaryEffect = data.otherEffects.binaryEffects.find(entry => entry.name === sourceId);
   if (binaryEffect) return `${binaryEffect.name}：${String(state.values[binaryEffect.settingKey] ?? '')}`;

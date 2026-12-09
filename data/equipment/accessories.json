@@ -121,6 +121,7 @@
     },
     {
       "id": "accessories-78963f024026",
+      "atmaPiece": true,
       "name": "亞特瑪臉中",
       "slotId": "faceMiddle",
       "typeId": "accessories",
@@ -135,6 +136,7 @@
     },
     {
       "id": "accessories-a6048e80cfef",
+      "atmaPiece": true,
       "name": "亞特瑪臉下",
       "slotId": "faceBottom",
       "typeId": "accessories",
@@ -431,6 +433,7 @@
     },
     {
       "id": "accessories-95e201845618",
+      "atmaPiece": true,
       "name": "亞特瑪上衣 - 橘",
       "slotId": "top",
       "typeId": "accessories",
@@ -449,6 +452,7 @@
     },
     {
       "id": "accessories-16419061ad91",
+      "atmaPiece": true,
       "name": "亞特瑪上衣 - 米",
       "slotId": "top",
       "typeId": "accessories",
@@ -467,6 +471,7 @@
     },
     {
       "id": "accessories-6df481e697c8",
+      "atmaPiece": true,
       "name": "亞特瑪上衣 - 紫",
       "slotId": "top",
       "typeId": "accessories",
@@ -485,6 +490,7 @@
     },
     {
       "id": "accessories-dfe5aa6a6da8",
+      "atmaPiece": true,
       "name": "亞特瑪上衣 - 綠",
       "slotId": "top",
       "typeId": "accessories",
@@ -503,6 +509,7 @@
     },
     {
       "id": "accessories-cd17fc7008c5",
+      "atmaPiece": true,
       "name": "亞特瑪上衣 - 藍",
       "slotId": "top",
       "typeId": "accessories",
@@ -569,6 +576,7 @@
     },
     {
       "id": "accessories-b1c45bb85f99",
+      "atmaPiece": true,
       "name": "亞特瑪手臂",
       "slotId": "arm",
       "typeId": "accessories",
@@ -600,6 +608,7 @@
     },
     {
       "id": "accessories-53df98059aae",
+      "atmaPiece": true,
       "name": "亞特瑪項鍊",
       "slotId": "necklace",
       "typeId": "accessories",

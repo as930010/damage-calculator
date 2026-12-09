@@ -1,3 +1,4 @@
+import { upgradeCatalogState } from "../dist/frontend/legacy-catalog.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -26,11 +27,11 @@ const catalogs = Object.fromEntries(await Promise.all(catalogFiles.map(async (fi
 const data = { classes, mapping, simulatorInputs, masterBeast, catalogs, layout, attack, innerwear, nephronArmor, appraisals, chips, chipSlots, circuits, transformations, growth, weaponAppraisals, weaponGrades, giantStones, colorSetEffects, spiritRecord, otherEffects, pets, rightIceSets, accessoryEffects };
 const catalogIndex = createCatalogIndex(data);
 const semanticState = (value) => {
-  const values = Object.fromEntries(Object.entries(value.values).filter(([fieldId]) => isFieldId(fieldId)));
+  const values = Object.fromEntries(Object.entries(upgradeCatalogState(value).values).filter(([fieldId]) => isFieldId(fieldId)));
   normalizeOptionalEffectValues(values, catalogIndex);
   return {
     ...value,
-    schemaVersion: 3,
+    schemaVersion: 4,
     nutProtectionPotionEnabled: value.nutProtectionPotionEnabled === true,
     nephronRaidEnabled: value.nephronRaidEnabled === true,
     ...(typeof value.suppressionTitleEnabled === 'boolean' ? { suppressionTitleEnabled: value.suppressionTitleEnabled } : {}),
@@ -128,7 +129,7 @@ test("older loadout exports default skill damage share to 100% transcendence", (
 });
 
 test('new optional potion and raid settings normalize legacy omissions and retain explicit enabled values', () => {
-  const exported = serializeLoadout({ ...state, values: semanticState(state).values }, data);
+  const exported = serializeLoadout(semanticState(state), data);
   const legacy = JSON.parse(exported.json);
   assert.equal(legacy.nutProtectionPotionEnabled, false);
   assert.equal(legacy.nephronRaidEnabled, false);
@@ -239,7 +240,7 @@ test("a changed item label keeps the selected item by stable numeric ID", () => 
   item.name = "更新後的測試名稱";
   const result = parseLoadoutJson(exported, state, changedData);
   const selectionFieldId = firstMappingFieldId;
-  assert.equal(result.state.values[selectionFieldId], getEquipmentOptionName(item, firstMapping.application));
+  assert.equal(result.state.values[selectionFieldId], item.id);
   assert.ok(!result.clearedFields.includes(selectionFieldId));
 });
 
@@ -250,7 +251,7 @@ test("corrupted option codes and invalid fields are cleared without losing valid
   const result = parseLoadoutJson(JSON.stringify(exported), state, data);
   assert.equal(result.state.values[inputFieldId], '無關傷害');
   assert.equal(result.state.values.BAD, undefined);
-  assert.equal(result.state.values[firstMappingFieldId], equipmentName);
+  assert.equal(result.state.values[firstMappingFieldId], firstItem.id);
   assert.ok(result.clearedFields.includes(inputFieldId));
   assert.ok(result.clearedFields.includes("BAD"));
 });
@@ -263,8 +264,8 @@ test("deleted custom dropdown options clear only the affected field", () => {
   changedData.otherEffects.titles = changedData.otherEffects.titles.filter((option) => option.name !== customName);
   const result = parseLoadoutJson(JSON.stringify(exported), customState, changedData);
   assert.equal(result.state.values["Effect.Title"], undefined);
-  assert.equal(result.state.values["Effect.Consumable"], customState.values["Effect.Consumable"]);
-  assert.equal(result.state.values[firstMappingFieldId], equipmentName);
+  assert.equal(result.state.values["Effect.Consumable"], data.otherEffects.consumables[0].id);
+  assert.equal(result.state.values[firstMappingFieldId], firstItem.id);
   assert.ok(result.clearedFields.includes("Effect.Title"));
 });
 
@@ -296,7 +297,7 @@ test("malformed JSON and unsupported format versions are rejected", () => {
 });
 
 test('unrelated effect zero values round-trip without false warnings while invalid values remain reported', () => {
-  const source = { ...state, Job: 'FP', values: {}, classSkillVersions: { 'FP.FatalShotConverted': false, 'DN.FieldPowerConverted': true } };
+  const source = { ...state, schemaVersion: 4, Job: 'FP', values: {}, classSkillVersions: { 'FP.FatalShotConverted': false, 'DN.FieldPowerConverted': true } };
   normalizeOptionalEffectValues(source.values, catalogIndex);
   const custom = 'MasterBeast.Head.CustomValue';
   const transform = data.nephronArmor.fields[0].transformFields[0];

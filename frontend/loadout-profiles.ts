@@ -1,6 +1,7 @@
 import { archiveLimit, encodeLibrary, decodeLibrary, parseArchiveJson } from './loadout-archive.ts';
 import { isFieldId } from './field-ids.ts';
-import { parseState, type LoadoutState } from './state.ts';
+import { upgradeCatalogState } from './legacy-catalog.ts';
+import { parseStateDocument, type LoadoutState } from './state.ts';
 import { invalidBeastSkillFields } from '../calculation/beast-armor-skill.ts';
 import { invalidWeaponEngravingFields } from '../calculation/weapon-engravings.ts';
 
@@ -41,10 +42,10 @@ function canonical(value: unknown): string {
 }
 export function snapshot(value: unknown): LoadoutState {
   const raw = canonical(value);
-  const parsed = parseState(raw);
+  const parsed = parseStateDocument(raw);
   const candidate = JSON.parse(raw) as LoadoutState;
   if (!parsed || !candidate.values || Array.isArray(candidate.values) || typeof candidate.values !== 'object') {
-    throw new ProfileError('invalid-data', '配裝必須是完整有效的 Schema 3 狀態。');
+    throw new ProfileError('invalid-data', '配裝必須是完整有效的 配裝狀態。');
   }
   for (const [key, item] of Object.entries(candidate.values)) {
     if (!isFieldId(key) || !(typeof item === 'string' || typeof item === 'number' && Number.isFinite(item))
@@ -62,8 +63,8 @@ export function snapshot(value: unknown): LoadoutState {
   }
   // Preserve blank editing fields and numeric strings after the shared parser validates them.
   parsed.values = candidate.values;
-  if (canonical(parsed) !== raw) throw new ProfileError('invalid-data', '配裝必須是完整有效的 Schema 3 狀態。');
-  return parsed;
+  if (canonical(parsed) !== raw) throw new ProfileError('invalid-data', '配裝必須是完整有效的 配裝狀態。');
+  return upgradeCatalogState(parsed);
 }
 function profileName(value: string): string {
   if (typeof value !== 'string') throw new ProfileError('invalid-name', '配置名稱必須為文字。');
@@ -83,7 +84,9 @@ function validateProfileStore(data: LoadoutProfileStore): LoadoutProfileStore {
   try {
     if (!data || data.schemaVersion !== 1 || !Array.isArray(data.profiles)) throw Error();
     const ids = new Set<string>(), names = new Set<string>();
-    for (const profile of data.profiles) {
+    const profiles = [];
+    for (const original of data.profiles) {
+      const profile = { ...original };
       if (!profile || typeof profile.id !== 'string' || !profile.id.trim()) throw new ProfileError('invalid-data','配置 ID 無效。');
       const name = profileName(profile.name);
       if (ids.has(profile.id)) throw new ProfileError('invalid-data','「' + name + '」的配置 ID 重複。');
@@ -95,14 +98,15 @@ function validateProfileStore(data: LoadoutProfileStore): LoadoutProfileStore {
       if (Date.parse(profile.updatedAt) < Date.parse(profile.createdAt)) throw Error();
       for (const [field,value] of [['loadout',profile.loadout],['baseline',profile.baseline]] as const) {
         if (field === 'baseline' && value == null) continue;
-        try { snapshot(value); }
+        try { profile[field] = snapshot(value); }
         catch (error) { throw new ProfileError('invalid-data','「' + name + '」的 ' + field + ' 無效。' + (error instanceof ProfileError ? error.message : '請檢查資料格式。')); }
       }
       if (Object.keys(profile).some(key => !['id','name','loadout','baseline','createdAt','updatedAt'].includes(key))) throw Error();
+      profiles.push(profile);
     }
     if (data.activeProfileId !== null && !ids.has(data.activeProfileId)) throw Error();
     if (Object.keys(data).some(key => !['schemaVersion','profiles','activeProfileId'].includes(key))) throw Error();
-    return data;
+    return { ...data, profiles };
   } catch (error) {
     if (error instanceof ProfileError) throw error;
     throw new ProfileError('invalid-data', '配置庫 Schema、時間或關聯資料無效；原資料已保留。');

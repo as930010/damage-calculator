@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { legacyCatalogId, upgradeCatalogState } from '../dist/frontend/legacy-catalog.js';
 import { gameData } from './loadout-evaluation-harness.mjs';
 import { uiPage, stateA, stateB, stageFields, enter, assertStageSync, measureDom, workloadActions } from './ui-update-harness.mjs';
 import { createRuntime } from './loadout-evaluation-harness.mjs';
@@ -225,7 +226,7 @@ test('Boss health mode applies only the selected pants and HP phase while disabl
       selected === 'lowerwear' ? 1.005 : 1.01);
     const noSwitch = evaluateLoadout(gameData, { ...current, lowerwearAlternativeEnabled: false }, false, true);
     assert.deepEqual(normalized(noSwitch), normalized(evaluation), 'the selected single pants do not depend on the switching checkbox');
-    const corrupt = structuredClone(current);
+    const corrupt = structuredClone(upgradeCatalogState(current));
     const slot = gameData.innerwear.slots.find(entry => entry.id === excluded);
     corrupt.values[slot.enhancementField] = 'Lv.999'; corrupt.values[slot.forgingField] = -99;
     const chip = gameData.chipSlots.slots.find(entry => entry.id === excluded);
@@ -581,7 +582,7 @@ test('Nephron magazines normalize legacy and imported duplicates in fixed slot o
   let reloaded;
   const assertSelections = (state, expected) => {
     for (const field of gameData.nephronArmor.fields) {
-      assert.equal(state.values[field.magazineField], expected[field.slotId]?.[0], field.magazineField);
+      assert.equal(state.values[field.magazineField], expected[field.slotId] ? legacyCatalogId(field.magazineField, expected[field.slotId][0]) : undefined, field.magazineField);
       assert.equal(state.values[field.magazineLevelField], expected[field.slotId]?.[1], field.magazineLevelField);
     }
   };
@@ -878,9 +879,9 @@ test('亞特瑪強烈／超越魔法石 can be selected and restored without rev
     const slot = gameData.layout.slots.find(entry => entry.stoneFields?.includes(fieldId));
     page.dom.window.document.querySelector(`.gear-slot[data-slot-id="${slot.id}"]`).click();
     selectPicker(page, '魔法石 1', '亞特瑪2%強烈/超越');
-    assert.equal(page.readState().values[fieldId], '亞特瑪2%強烈/超越');
+    assert.equal(page.readState().values[fieldId], legacyCatalogId(fieldId, '亞特瑪2%強烈/超越'));
     const restored = await uiPage(page.readState());
-    try { assert.equal(restored.readState().values[fieldId], '亞特瑪2%強烈/超越'); }
+    try { assert.equal(restored.readState().values[fieldId], legacyCatalogId(fieldId, '亞特瑪2%強烈/超越')); }
     finally { restored.close(); }
   } finally { page.close(); }
 });
@@ -1162,7 +1163,7 @@ for (const restoration of ['baseline', 'import']) test(`${restoration} restores 
     for (const [label, value] of [
       ['消耗品', '天上甜點'], ['場地', '集合地'], ['巔峰選項', '嗜肉骨斷'],
       ['寵物', gameData.pets.options.find(option => option.name !== initial.values['Pet.Passive']).name],
-      ['標誌', '有'], ['百億/內布隆套效', '藍'], ['亞特瑪屬性', '草木'], ['亞特瑪顏色', '藍色'],
+      ['標誌', '阿利爾的特別禮物標誌'], ['百億/內布隆套效', '藍'], ['亞特瑪屬性', '草木'], ['亞特瑪顏色', '藍色'],
       ['2階', '致命一擊+2%'], ['3階', '攻擊力+80'], ['4階', '所有技能傷害+0.6%'],
     ]) selectPicker(page, label, value);
     for (const checkbox of document.querySelectorAll('#global-source-fields input[type="checkbox"]')) {
@@ -1263,17 +1264,16 @@ test('every canvas slot derives progress from its applicable required fields', a
   const runtime=await createRuntime(),{createCatalogIndex}=await runtime.load('frontend/catalog-index.ts');
   const {equipmentProgress}=await runtime.load('frontend/equipment-progress.ts');const index=createCatalogIndex(gameData);
   const fresh=()=>({...structuredClone(stateA),values:{}});
-  const {getEquipmentOptionName}=await runtime.load('calculation/equipment-catalog.ts');
   for (const [id, name] of [['Accessory.WeaponAccessory', 'Type-Q女王的勳章'], ['Accessory.Support', '命運的預言書']]) {
     const slot = gameData.layout.slots.find(s => s.id === id);
     const state = fresh();
     assert.equal(equipmentProgress(slot, state, index), 'empty');
-    state.values[id] = name;
+    state.values[id] = legacyCatalogId(id, name);
     assert.equal(equipmentProgress(slot, state, index), 'complete');
     delete state.values[id];
     assert.equal(equipmentProgress(slot, state, index), 'empty');
   }
-  const pick=(state,field)=>{const mapping=index.equipmentMappings.get(field);const choices=mapping?index.equipmentItems(mapping).map(item=>getEquipmentOptionName(item,mapping.application)):index.resolveFieldChoices(field,state.values);assert.ok(choices?.length,field);state.values[field]=choices[0];};
+  const pick=(state,field)=>{const mapping=index.equipmentMappings.get(field);const choices=mapping?index.equipmentItems(mapping).map(item=>item.id):index.resolveFieldChoices(field,state.values);assert.ok(choices?.length,field);state.values[field]=choices[0];};
   const fill=(slot,nephron=false)=>{
     const state=fresh();
     if(slot.selectionField)pick(state,slot.selectionField);
@@ -1300,7 +1300,7 @@ test('every canvas slot derives progress from its applicable required fields', a
     pick(state,chip.tuningField);assert.equal(equipmentProgress(slot,state,index),'complete');
     state.values[chip.tuningField]='invalid';assert.equal(equipmentProgress(slot,state,index),'partial');
     delete state.values[chip.attributeField];delete state.values[chip.tuningField];
-    const magazine=gameData.nephronArmor.magazines.find(m=>m.fixedLevel===undefined);state.values[armor.magazineField]=magazine.name;
+    const magazine=gameData.nephronArmor.magazines.find(m=>m.fixedLevel===undefined);state.values[armor.magazineField]=magazine.id;
     assert.equal(equipmentProgress(slot,state,index),'partial','selected magazine needs level');pick(state,armor.magazineLevelField);assert.equal(equipmentProgress(slot,state,index),'complete');
     delete state.values[armor.magazineField];delete state.values[armor.magazineLevelField];
     const circuit=gameData.circuits.inputs.find(s=>s.slot===slot.innerwearId),rows=circuit.attributeField.replace(/Attribute$/,'Rows');
@@ -1314,7 +1314,7 @@ test('every canvas slot derives progress from its applicable required fields', a
   const pants=gameData.layout.slots.find(s=>s.innerwearId==='lowerwear'),pantsState=fill(pants,true);
   pantsState.lowerwearAlternativeEnabled=true;
   const chips=gameData.chipSlots.slots.filter(s=>['lowerwear','lowerwearAlternative'].includes(s.id));
-  for(const chip of chips){pantsState.values[chip.attributeField]='強者%';pick(pantsState,chip.tuningField);}
+  for(const chip of chips){pantsState.values[chip.attributeField]='chip-strongerPct';pick(pantsState,chip.tuningField);}
   assert.equal(equipmentProgress(pants,pantsState,index),'partial');pantsState.lowerwearAlternativeEnabled=false;assert.equal(equipmentProgress(pants,pantsState,index),'complete');
   const weapon=gameData.layout.slots.find(s=>s.weapon),weaponState=fill(weapon);
   for(const field of ['Weapon.ENHC',gameData.growth.settingKey,...Object.values(gameData.weaponAppraisals.groups).map(g=>g.settingKey),...gameData.transformations.slots.flatMap(s=>[s.choiceField,s.valueField])]){
@@ -1325,13 +1325,13 @@ test('every canvas slot derives progress from its applicable required fields', a
   for(const slot of gameData.layout.slots.filter(s=>s.group==='accessories')){
     const mapping=index.equipmentMappings.get(slot.selectionField);
     for(const item of index.equipmentItems(mapping)){
-      const state=fresh();state.values[slot.selectionField]=item.name;
+      const state=fresh();state.values[slot.selectionField]=item.id;
       const group=gameData.accessoryEffects.groups.find(g=>g.selectionField===slot.selectionField),meta=item.appraisal;
       if(!group || meta?.canAppraise===false){assert.equal(equipmentProgress(slot,state,index),'complete');continue;}
       assert.equal(equipmentProgress(slot,state,index),'partial');
       if(meta?.canAppraise===true&&meta.effectCount>0&&group&&meta.effectCount<=group.inputFields.length){
-        const options=group.optionsByEquipmentName?.[item.name]??group.options;
-        for(const field of group.inputFields.slice(0,meta.effectCount))state.values[field]=options[0].name;
+        const options=group.optionsByEquipmentId?.[item.id]??group.options;
+        for(const field of group.inputFields.slice(0,meta.effectCount))state.values[field]=options[0].id;
         assert.equal(equipmentProgress(slot,state,index),'complete');delete state.values[group.inputFields[0]];assert.equal(equipmentProgress(slot,state,index),'partial');
       }
     }
@@ -1576,7 +1576,7 @@ test('equipment and growth pickers show stat details without changing option nam
     const earring = choices('選擇裝備').find(option => option.querySelector('span')?.textContent === '天線耳環');
     assert.equal(earring.querySelector('small').textContent, '適應力 2% · 致命傷害 3% · 乘算效果 4%');
     earring.click();
-    assert.equal(page.readState().values['Accessory.Earring'], '天線耳環');
+    assert.equal(page.readState().values['Accessory.Earring'], legacyCatalogId('Accessory.Earring', '天線耳環'));
     document.querySelector('button[data-slot-id="weapon"]').click();
     const growth = choices('武器成長').filter(option => option.querySelector('small'));
     assert.ok(growth.length > 0);

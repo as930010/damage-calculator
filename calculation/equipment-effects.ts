@@ -5,7 +5,7 @@ import { isResonanceInputField, parseResonancePoints } from "./resonance-input.t
 
 export interface RightIceSetEffect {
   id: string;
-  setName: string;
+  seriesId: string;
   requiredPieces: { operator: "exactly" | "atLeast"; count: number };
   active: boolean;
   stats: Readonly<Record<string, number>>;
@@ -13,6 +13,9 @@ export interface RightIceSetEffect {
 
 export interface RightIceSetEffectDocument {
   schemaVersion: 2;
+  /** Permanent ID ordering for the published search tie-breaks. */
+  tieOrder?: { outfit: readonly string[]; selection: readonly string[] };
+  series: readonly { id: string; name: string; abbreviation?: string; manualSelectable?: boolean }[];
   selectionFields: readonly string[];
   maxSelectedSets: number;
   effects: readonly RightIceSetEffect[];
@@ -68,7 +71,7 @@ export interface RaidSetTier {
 export interface RaidSetRule {
   id: string;
   name: string;
-  matchTerms: readonly string[];
+  memberGroups: readonly (readonly string[])[];
   implicitPieces: number;
   pieceCountCap: number;
   tiers: readonly RaidSetTier[];
@@ -265,6 +268,7 @@ export interface NamedStatOption {
 }
 
 export interface AccessoryEffectOption {
+  id: string;
   name: string;
   stats: Readonly<Record<string, number>>;
 }
@@ -276,7 +280,7 @@ export interface AccessoryEffectGroup {
   slotId: string;
   inputFields: readonly string[];
   options: readonly AccessoryEffectOption[];
-  optionsByEquipmentName?: Readonly<Record<string, readonly AccessoryEffectOption[]>>;
+  optionsByEquipmentId?: Readonly<Record<string, readonly AccessoryEffectOption[]>>;
 }
 
 export interface AccessoryEffectDocument {
@@ -312,10 +316,10 @@ function requireNonEmpty(value: string, label: string): void {
  */
 export function resolveRightIceSetEffects(
   document: RightIceSetEffectDocument,
-  equippedSetNames: readonly (string | null | undefined)[],
-  selectedSetNames: readonly (string | null | undefined)[] = [],
+  equippedSeriesIds: readonly (string | null | undefined)[],
+  selectedSeriesIds: readonly (string | null | undefined)[] = [],
 ): StatContribution[] {
-  const selected = selectedSetNames.filter((name): name is string => Boolean(name?.trim()));
+  const selected = selectedSeriesIds.filter((name): name is string => Boolean(name?.trim()));
   if (!Number.isSafeInteger(document.maxSelectedSets) || document.maxSelectedSets < 0) {
     throw new RangeError("右冰套效的可選套數設定無效。");
   }
@@ -325,23 +329,23 @@ export function resolveRightIceSetEffects(
   }
   if (selected.length > document.maxSelectedSets) throw new RangeError(`右冰套效最多選擇${document.maxSelectedSets}套。`);
   if (new Set(selected).size !== selected.length) throw new RangeError("右冰套效不可重複選擇。");
-  const knownSetNames = new Set(document.effects.map((effect) => effect.setName));
+  const knownSeriesIds = new Set(document.effects.map((effect) => effect.seriesId));
   for (const name of selected) {
-    if (!knownSetNames.has(name)) throw new RangeError(`未知的右冰套效：${name}`);
+    if (!knownSeriesIds.has(name)) throw new RangeError(`未知的右冰套效：${name}`);
   }
-  const selectedSetNamesSet = new Set(selected);
+  const selectedIds = new Set(selected);
   const counts = new Map<string, number>();
-  for (const setName of equippedSetNames) {
-    if (setName == null || setName.trim() === "") continue;
-    counts.set(setName, (counts.get(setName) ?? 0) + 1);
+  for (const seriesId of equippedSeriesIds) {
+    if (seriesId == null || seriesId.trim() === "") continue;
+    counts.set(seriesId, (counts.get(seriesId) ?? 0) + 1);
   }
 
   const selectedBySet = new Map<string, RightIceSetEffect>();
   for (const effect of document.effects) {
     if (!effect.active) continue;
     requireNonEmpty(effect.id, "rightIceEffect.id");
-    requireNonEmpty(effect.setName, "rightIceEffect.setName");
-    if (!selectedSetNamesSet.has(effect.setName)) continue;
+    requireNonEmpty(effect.seriesId, "rightIceEffect.seriesId");
+    if (!selectedIds.has(effect.seriesId)) continue;
     if (!Number.isInteger(effect.requiredPieces.count) || effect.requiredPieces.count < 1) {
       throw new RangeError(`${effect.id}.requiredPieces.count must be a positive integer.`);
     }
@@ -349,15 +353,15 @@ export function resolveRightIceSetEffects(
       if (!Number.isFinite(value)) throw new TypeError(`${effect.id} has a non-finite stat.`);
     }
 
-    const count = counts.get(effect.setName) ?? 0;
+    const count = counts.get(effect.seriesId) ?? 0;
     const eligible = effect.requiredPieces.operator === "exactly"
       ? count === effect.requiredPieces.count
       : count >= effect.requiredPieces.count;
     if (!eligible) continue;
 
-    const previous = selectedBySet.get(effect.setName);
+    const previous = selectedBySet.get(effect.seriesId);
     if (!previous || effect.requiredPieces.count > previous.requiredPieces.count) {
-      selectedBySet.set(effect.setName, effect);
+      selectedBySet.set(effect.seriesId, effect);
     }
   }
 
@@ -433,17 +437,17 @@ export function resolveResonanceEffects(
 /** Apply all raid set tiers whose minimum piece-count conditions are met. */
 export function resolveRaidSetEffects(
   document: RaidSetEffectDocument,
-  equippedItemNames: readonly (string | null | undefined)[],
-  weaponName: string = defaultWeapon,
+  equippedItemIds: readonly (string | null | undefined)[],
+  weaponId: string = defaultWeapon,
 ): StatContribution[] {
-  const names = [...new Set([...equippedItemNames, weaponName].filter((name): name is string => Boolean(name?.trim())))];
+  const itemIds = new Set([...equippedItemIds, weaponId]);
   const result: StatContribution[] = [];
   for (const set of document.sets) {
     requireNonEmpty(set.id, "raidSet.id");
     if (!Number.isInteger(set.implicitPieces) || set.implicitPieces < 0) {
       throw new RangeError(`${set.id}.implicitPieces must be a non-negative integer.`);
     }
-    const matchedItems = set.matchTerms.filter(term => names.some(name => name.includes(term))).length;
+    const matchedItems = set.memberGroups.filter(group => group.some(id => itemIds.has(id))).length;
     const pieceCount = Math.min(set.pieceCountCap, set.implicitPieces + matchedItems);
     for (const tier of set.tiers) {
       if (!Number.isInteger(tier.requiredPieces) || tier.requiredPieces < 1) {
@@ -639,7 +643,7 @@ export function resolveArmorAppraisals(
     if (selected.length > 3) throw new RangeError(slot.id + " supports at most three appraisal options.");
     const contributions = selected.flatMap((name, index) => {
       if (name == null || name.trim() === "") return [];
-      const option = document.options.find((candidate) => candidate.name === name);
+      const option = document.options.find((candidate) => candidate.id === name);
       if (!option) throw new RangeError("Unknown armor appraisal option: " + name);
       return [{ sourceId: "armor-appraisal:" + slot.id + ":" + (index + 1), stats: option.stats }];
     });
@@ -652,10 +656,11 @@ export function resolveNamedStatOption(
   options: readonly NamedStatOption[],
   selectedName: string | null | undefined,
   sourceId: string,
+  key: "id" | "name" = "name",
 ): StatContribution | null {
   if (selectedName == null || selectedName.trim() === "") return null;
   requireNonEmpty(sourceId, "sourceId");
-  const option = options.find((candidate) => candidate.name === selectedName);
+  const option = options.find((candidate) => candidate[key] === selectedName);
   if (!option) throw new RangeError(`Unknown option: ${selectedName}`);
   if (option.status === "needs-user-confirmation") {
     throw new RangeError(`${selectedName} has no confirmed calculation rule yet.`);
@@ -671,17 +676,17 @@ export function resolveNamedStatOption(
 export function resolveAccessoryEffectOptions(
   document: AccessoryEffectDocument,
   selections: Readonly<Record<string, string | null | undefined>>,
-  equipmentNames: Readonly<Record<string, string | null | undefined>> = {},
+  equipmentIds: Readonly<Record<string, string | null | undefined>> = {},
 ): StatContribution[] {
   const result: StatContribution[] = [];
   for (const group of document.groups) {
     for (const fieldId of group.inputFields) {
-      const selectedName = selections[fieldId];
-      if (selectedName == null || selectedName.trim() === "") continue;
-      const equipmentName = equipmentNames[group.selectionField];
-      const options = equipmentName ? group.optionsByEquipmentName?.[equipmentName] ?? group.options : group.options;
-      const option = options.find((candidate) => candidate.name === selectedName);
-      if (!option) throw new RangeError(`${group.label}「${selectedName}」沒有對應的計算資料。`);
+      const selectedId = selections[fieldId];
+      if (selectedId == null || selectedId.trim() === "") continue;
+      const equipmentId = equipmentIds[group.selectionField];
+      const options = equipmentId ? group.optionsByEquipmentId?.[equipmentId] ?? group.options : group.options;
+      const option = options.find((candidate) => candidate.id === selectedId);
+      if (!option) throw new RangeError(`${group.label}「${selectedId}」沒有對應的計算資料。`);
       result.push({ sourceId: `accessory-effect:${group.id}:${fieldId}`, stats: option.stats });
     }
   }

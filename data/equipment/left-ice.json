@@ -3,7 +3,7 @@
   "items": [
     {
       "id": "left-ice-734c964b39a6",
-      "name": "幻影面紗",
+      "seriesId": "ice-series-12",
       "slotId": "left-ice",
       "typeId": "left-ice",
       "level": null,
@@ -21,7 +21,7 @@
     },
     {
       "id": "left-ice-70e8bd7bfbb8",
-      "name": "真理假面",
+      "seriesId": "ice-series-11",
       "slotId": "left-ice",
       "typeId": "left-ice",
       "level": null,
@@ -39,7 +39,7 @@
     },
     {
       "id": "left-ice-470c33d294a5",
-      "name": "紫霄花郎",
+      "seriesId": "ice-series-10",
       "slotId": "left-ice",
       "typeId": "left-ice",
       "level": null,
@@ -58,7 +58,7 @@
     },
     {
       "id": "left-ice-428091305670",
-      "name": "星辰牧者",
+      "seriesId": "ice-series-09",
       "slotId": "left-ice",
       "typeId": "left-ice",
       "level": null,
@@ -76,7 +76,7 @@
     },
     {
       "id": "left-ice-30f5e8befebf",
-      "name": "日冕．灼耀花仙",
+      "seriesId": "ice-series-08",
       "slotId": "left-ice",
       "typeId": "left-ice",
       "level": null,
@@ -94,7 +94,7 @@
     },
     {
       "id": "left-ice-ccf7fa891692",
-      "name": "幽潮吞源",
+      "seriesId": "ice-series-07",
       "slotId": "left-ice",
       "typeId": "left-ice",
       "level": null,
@@ -111,7 +111,7 @@
     },
     {
       "id": "left-ice-20c88b3b11d9",
-      "name": "猛虎奇談",
+      "seriesId": "ice-series-06",
       "slotId": "left-ice",
       "typeId": "left-ice",
       "level": null,
@@ -130,7 +130,7 @@
     },
     {
       "id": "left-ice-c67eb4b17855",
-      "name": "厄瑞玻斯的哀歌",
+      "seriesId": "ice-series-05",
       "slotId": "left-ice",
       "typeId": "left-ice",
       "level": null,
@@ -148,7 +148,7 @@
     },
     {
       "id": "left-ice-a66b917b6af3",
-      "name": "薇塔芳塔娜",
+      "seriesId": "ice-series-04",
       "slotId": "left-ice",
       "typeId": "left-ice",
       "level": null,

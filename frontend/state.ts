@@ -1,3 +1,4 @@
+import { upgradeCatalogState } from './legacy-catalog.ts';
 import { beastSkills, invalidBeastSkillFields } from '../calculation/beast-armor-skill.ts';
 import { equipmentProgressChoiceFields } from './equipment-progress.ts';
 import { isFieldId, FIELD_ID_TO_CODE } from "./field-ids.ts";
@@ -9,6 +10,12 @@ import { isResonanceInputField, parseResonancePoints } from "../calculation/reso
 export const DEFAULT_TRANSCENDENCE_SKILL_DAMAGE_SHARE_PCT = 100;
 
 /** Keep the first valid full magazine name in catalog slot order, including the alternate lowerwear. */
+function neutralOption(field: string) {
+  if (field === 'Pet.Passive') return 'pet-no-effect';
+  if (field.startsWith('Accessory.') && field.includes('.Appraisal.')) return 'appraisal-neutral';
+  return '無關傷害';
+}
+
 export function normalizeNephronMagazineSelections(values: Record<string, string | number>, index: CatalogIndex): { clearedFields: string[]; changed: boolean } {
   const seen = new Set<string>();
   const clearedFields: string[] = [];
@@ -18,7 +25,7 @@ export function normalizeNephronMagazineSelections(values: Record<string, string
     const armor = index.innerwearById(field.slotId);
     if (!armor || values[armor.typeField] !== '內布隆') continue;
     const name = String(values[field.magazineField] ?? '');
-    const magazine = rules.magazines.find(entry => entry.name === name);
+    const magazine = rules.magazines.find(entry => entry.id === name);
     const level = magazine?.fixedLevel === undefined ? String(values[field.magazineLevelField] ?? '') : `Lv.${magazine.fixedLevel}`;
     if (!name && !level) continue;
     // A selected name reserves its slot while the user is still choosing a level.
@@ -59,7 +66,7 @@ function optionalEffectFields(index: CatalogIndex) {
   const optionalFields: string[] = [];
   for (const fieldId of Object.keys(FIELD_ID_TO_CODE)) {
     const fieldChoices = index.resolveFieldChoices(fieldId, {});
-    if (!fieldChoices?.some(choice => String(choice) === '無關傷害')) continue;
+    if (!fieldChoices?.includes(neutralOption(fieldId))) continue;
     // Weapon transformations preserve blank and validate their rolls separately.
     if (index.transformationDocument.slots.some(slot => slot.choiceField === fieldId)) continue;
     optionalFields.push(fieldId);
@@ -91,7 +98,7 @@ export function normalizeOptionalEffectValues(values: Record<string, string | nu
         for (const key of [fieldId, fields.valueFields.get(fieldId)]) if (key && Object.hasOwn(values, key)) { delete values[key]; changed = true; }
         continue;
       }
-      set(fieldId, '無關傷害');
+      set(fieldId, neutralOption(fieldId));
     }
     const valueField = fields.valueFields.get(fieldId);
     if (valueField && values[fieldId] === '無關傷害') set(valueField, 0);
@@ -169,7 +176,7 @@ export function normalizeBossHealthCondition(value: unknown): BossHealthConditio
 }
 
 export interface LoadoutState {
-  schemaVersion: 3;
+  schemaVersion: 3 | 4;
   Job: string;
   values: Record<string, string | number>;
   lowerwearAlternativeEnabled: boolean;
@@ -207,12 +214,12 @@ export function parseTranscendenceSkillDamageShareInput(raw: string): number | n
   return Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
 }
 
-export function parseState(raw: string | null): LoadoutState | null {
+export function parseStateDocument(raw: string | null): LoadoutState | null {
   if (!raw) return null;
   const value: unknown = JSON.parse(raw);
   if (!value || typeof value !== "object") return null;
   const candidate = value as Record<string, unknown>;
-  if (candidate.schemaVersion !== 3 || typeof candidate.Job !== "string") return null;
+  if ((candidate.schemaVersion !== 3 && candidate.schemaVersion !== 4) || typeof candidate.Job !== "string") return null;
   const entries = candidate.values;
   const values: Record<string, string | number> = {};
     if (entries && typeof entries === "object") for (const [key, item] of Object.entries(entries)) {
@@ -228,7 +235,7 @@ export function parseState(raw: string | null): LoadoutState | null {
   const classSkillVersions = normalizeClassSkillVersions(candidate.classSkillVersions);
   const bossHealthCondition = normalizeBossHealthCondition(candidate.bossHealthCondition);
   return {
-    schemaVersion: 3, Job: candidate.Job, values,
+    schemaVersion: candidate.schemaVersion, Job: candidate.Job, values,
     lowerwearAlternativeEnabled: candidate.lowerwearAlternativeEnabled === true,
     masterBeastSpiritStoneColor: stoneColor === "綠" || stoneColor === "" ? stoneColor : "黃",
     // Missing toggle values preserve the previous always-on behavior.
@@ -241,12 +248,23 @@ export function parseState(raw: string | null): LoadoutState | null {
     ...(bossHealthCondition ? { bossHealthCondition } : {}),
   };
 }
+export function parseState(raw: string | null): LoadoutState | null {
+  const state = parseStateDocument(raw);
+  return state ? upgradeCatalogState(state) : null;
+}
 export function readState(defaultClass: string): LoadoutState {
-  try { const stored = parseState(localStorage.getItem(stateKey)); if (stored) return stored; } catch { /* Storage is optional. */ }
-  return { schemaVersion: 3, Job: defaultClass, values: {}, lowerwearAlternativeEnabled: false, masterBeastSpiritStoneColor: "黃", petSkillAttackEnabled: true, nutProtectionPotionEnabled: false, nephronRaidEnabled: false, suppressionTitleEnabled: false, transcendenceSkillDamageSharePct: DEFAULT_TRANSCENDENCE_SKILL_DAMAGE_SHARE_PCT };
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(stateKey); } catch { /* Storage is optional. */ }
+  if (raw) { const stored = parseState(raw); if (stored) return stored; throw new TypeError('工作配裝格式無效，原資料已保留。'); }
+  return { schemaVersion: 4, Job: defaultClass, values: {}, lowerwearAlternativeEnabled: false, masterBeastSpiritStoneColor: "黃", petSkillAttackEnabled: true, nutProtectionPotionEnabled: false, nephronRaidEnabled: false, suppressionTitleEnabled: false, transcendenceSkillDamageSharePct: DEFAULT_TRANSCENDENCE_SKILL_DAMAGE_SHARE_PCT };
 }
 export function readBaseline(): LoadoutState | null {
-  try { return parseState(localStorage.getItem(baselineKey)); } catch { return null; }
+  let raw: string | null;
+  try { raw = localStorage.getItem(baselineKey); } catch { return null; }
+  if (raw === null) return null;
+  const baseline = parseState(raw);
+  if (!baseline) throw new TypeError('比較基準格式無效，原資料已保留。');
+  return baseline;
 }
 export function saveState(state: LoadoutState, baseline = false): boolean {
   try { localStorage.setItem(baseline ? baselineKey : stateKey, JSON.stringify(state)); return true; } catch { return false; }

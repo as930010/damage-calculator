@@ -169,7 +169,7 @@ test('載入舊本機狀態時只保留範圍內的共鳴非負整數', () => {
 
 test('右冰套效在 2 件與 3 件以上分別套用對應最高階，幻影面紗 3 件保留 2set 流血', async () => {
   const document = await readJson('data/equipment/right-ice-set-effects.json');
-  const setName = '幻影面紗';
+  const setName = 'ice-series-12';
   const effectsAt = count => resolveRightIceSetEffects(
     document,
     Array.from({ length: count }, () => setName),
