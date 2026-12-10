@@ -1194,10 +1194,6 @@ async function start() {
       toggleClass(button, 'right-ice-effect-3', rightIceEffectIndex === 3);
       const description = [group.name + ' ' + slot.label, item, slot.weapon ? configured : '', inactive ? '未啟用' : statusLabels[progress]].filter(Boolean).join(' · ') + rightIceSetHint;
       updateSlotState(button, progress, pressed, description);
-      if (pressed && slot.selectionField) {
-        const fullName = inspectorPanel.querySelector('.inspector-item-name');
-        if (fullName && fullName.textContent !== item) fullName.textContent = item;
-      }
       writeHtml(button, renderSlotContent(null, slot.label, selectedItemName, progress, rightIceEffectIndex));
     }
   }
@@ -1222,12 +1218,6 @@ async function start() {
         `<button type="button" data-weapon-type="${h(id)}" aria-pressed="${id === weapon}">${h(name)}</button>`).join("")}</div>`
       : '';
     panel.innerHTML = renderEquipmentHeading(group.name, selected.label, selected.icon, typeSwitch + weaponSwitch, group.color);
-    if (selected.selectionField) {
-      const item = document.createElement('span');
-      item.className = 'inspector-item-name';
-      item.textContent = catalogLabel(data, selected.selectionField, val(selected.selectionField));
-      panel.querySelector('.inspector-title-copy')!.append(item);
-    }
     if (innerwearSlot) panel.querySelectorAll<HTMLButtonElement>("[data-innerwear-type]").forEach(button => button.addEventListener("click", () => {
       state.values[innerwearSlot.typeField] = button.dataset.innerwearType!;
       update(); renderInspector();

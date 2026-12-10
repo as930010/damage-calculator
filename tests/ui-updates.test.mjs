@@ -1595,7 +1595,9 @@ test('all equipment slots share selection, progress and disclosure contracts', a
     slot.click();
     assert.deepEqual(slots.filter(x => x.getAttribute('aria-pressed') === 'true'), [slot]);
     assert.ok(slot.matches('.selected'));
-    assert.ok(panel.querySelector('.inspector-title h2').textContent.trim());
+    const titleCopy = panel.querySelector('.inspector-title-copy');
+    assert.deepEqual([...titleCopy.children].map(child => child.localName), ['small', 'h2']);
+    assert.ok([...titleCopy.children].every(child => child.textContent.trim()));
     assert.equal(Boolean(slot.querySelector('svg')), slot.hasAttribute('data-beast-slot-id'));
     assert.equal(Boolean(slot.querySelector('i')), slot.dataset.configuration === 'complete');
     assert.doesNotMatch(slot.textContent, /[◐✓]/);

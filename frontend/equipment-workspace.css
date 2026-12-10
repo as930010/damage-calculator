@@ -57,8 +57,6 @@
 }
 .equipment-canvas .gear-slot[aria-pressed="true"] { outline: 2px solid var(--eq-focus); outline-offset: -2px; }
 .equipment-canvas .gear-slot:focus-visible { outline: 2px solid var(--eq-focus); outline-offset: 2px; }
-.inspector-item-name { display: block; font-size: 13px; line-height: 1.5; color: var(--eq-text); overflow-wrap: anywhere; }
-.inspector-item-name:empty { display: none; }
 
 /* Explicit section bodies are the sole owner of the open section's lower inset. */
 #inspector { container: equipment-editor / inline-size; min-width: 0; }
@@ -183,6 +181,7 @@
   :is(.equipment-workspace, .weapon-magic-stone-panel) { --eq-value: 16px; --eq-control: 44px; --eq-clear: 44px; }
   #inspector :is(.innerwear-type-switch button, .circuit-board-add, .circuit-board-remove, .skill-participation-row > .toggle, summary) { min-height: 44px; }
   [data-equipment-fields] .picker-clear { min-height: var(--eq-control); }
+  #inspector .inspector-title > .innerwear-type-switch { padding-block: 0; }
   .mobile-inspector-open #inspector .inspector-title { z-index: 4; }
   [data-equipment-fields] .field { scroll-margin-block-start: 100px; }
 }
