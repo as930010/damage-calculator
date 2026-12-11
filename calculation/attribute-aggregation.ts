@@ -149,8 +149,8 @@ function aggregateConditionalSources(
 }
 
 /**
- * Sum ordinary character stats, average the two mutually exclusive lowerwear
- * configurations, and only then apply any character-total caps from JSON rules.
+ * Apply character-total caps from JSON to each complete lowerwear total before averaging.
+ * Uncapped attributes keep the ordinary shared total plus lowerwear source average.
  * Stronger/heat conditional bonuses stay separate for the conditional damage factor.
  */
 export function aggregateCharacterAttributes(
@@ -184,6 +184,18 @@ export function aggregateCharacterAttributes(
   };
 }
 
+export function capLowerwearTotals(
+  { sharedTotal, lowerwearA, lowerwearB }: Pick<AggregatedAttributeDetail, "sharedTotal" | "lowerwearA" | "lowerwearB">,
+  cap: number,
+  delta = 0,
+) {
+  const rawA = sharedTotal + lowerwearA + delta;
+  const rawB = sharedTotal + lowerwearB + delta;
+  const effectiveA = Math.min(cap, rawA);
+  const effectiveB = Math.min(cap, rawB);
+  return { rawA, rawB, effectiveA, effectiveB, average: (effectiveA + effectiveB) / 2 };
+}
+
 function aggregateStat(input: CharacterAttributeInput, key: string, rule: AttributeRule): AggregatedAttributeDetail {
   const sharedSources = detailsFor(input.sharedSources, key);
   const lowerwearASources = detailsFor(input.lowerwearA, key);
@@ -194,11 +206,14 @@ function aggregateStat(input: CharacterAttributeInput, key: string, rule: Attrib
   const lowerwearAverage = input.lowerwearAlternativeEnabled === false
     ? lowerwearA : (lowerwearA + lowerwearB) / 2;
   const totalBeforeCap = sharedTotal + lowerwearAverage;
-  const finalTotal = rule.cap ? Math.min(rule.cap.value, totalBeforeCap) : totalBeforeCap;
+  const cap = rule.cap?.value;
+  const subtotals = { sharedTotal, lowerwearA, lowerwearB };
+  const finalTotal = cap === undefined ? totalBeforeCap
+    : input.lowerwearAlternativeEnabled === false ? Math.min(cap, totalBeforeCap)
+    : capLowerwearTotals(subtotals, cap).average;
   return {
-    key, sharedSources, sharedTotal, lowerwearASources, lowerwearA,
-    lowerwearBSources, lowerwearB, lowerwearAverage, totalBeforeCap,
-    ...(rule.cap ? { cap: rule.cap.value } : {}), finalTotal,
+    key, sharedSources, lowerwearASources, lowerwearBSources, ...subtotals,
+    lowerwearAverage, totalBeforeCap, ...(cap === undefined ? {} : { cap }), finalTotal,
   };
 }
 

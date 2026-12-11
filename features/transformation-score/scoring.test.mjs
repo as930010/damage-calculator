@@ -330,6 +330,19 @@ for (const slot of data.innerwear.slots) test('Armor full-engine equivalence and
   assert.equal(zero.gain, 0); assert.equal(zero.pr, 0);
   assert.equal(JSON.stringify(state), original);
 });
+test('武器變換評分與首頁共用有單側兩極化溢出的雙褲模型', () => {
+  const state = { ...structuredClone(saved), lowerwearAlternativeEnabled: true };
+  const chip = data.chipSlots.slots.find(entry => entry.id === 'lowerwear');
+  state.values[chip.attributeField] = '兩極化%';
+  state.values[chip.tuningField] = '+7';
+  const current = projectDamage(data, state).result;
+  close(current.attributes.stats.polarizationPct.finalTotal, 59.6);
+  const context = readRatingLoadout(data, state);
+  const rule = context.rules.find(entry => entry.choice === '兩極化%');
+  const selections = four(line(rule.choice, rule.rolls.at(-1)));
+  close(scoreConfiguration(context, selections).after, home(state, selections).finalDamage.finalDamage);
+});
+
 test('Armor lowerwear respects both condition paths and inactive slots', () => {
   for (const lowerwear of ['lowerwearA','lowerwearB']) for (const comparison of ['above','below']) {
     const state = armorState();

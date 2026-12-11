@@ -28,6 +28,25 @@ test('共享外部破防環境同時作用於冰裝基準與每個推薦候選',
   }
 });
 
+test('雙褲單側超限的冰裝搜尋基準與回填結果沿用首頁有效平均', async () => {
+  const state = { ...structuredClone(base), lowerwearAlternativeEnabled: true };
+  const chip = data.chipSlots.slots.find(entry => entry.id === 'lowerwear');
+  state.values[chip.attributeField] = 'chip-polarizationPct';
+  state.values[chip.tuningField] = '+7';
+  const current = projectDamage(data, state).result;
+  assert.ok(Math.abs(current.attributes.stats.polarizationPct.finalTotal - 59.6) < 1e-10);
+  const choices = Object.fromEntries(right.map(({ selectionField }) => [selectionField, state.values[selectionField] ?? '']));
+  const allowedSeries = generateThreeSetStructures(data, choices).seeds[0].seriesIds;
+  const search = await searchIce(data, state, () => {}, { allowedSeries }, 'A');
+  assert.equal(search.baselineDamage, current.finalDamage.finalDamage);
+  assert.ok(search.results.length > 0);
+  for (const candidate of search.results) {
+    const values = { ...state.values, ...candidate.choices };
+    data.rightIceSets.selectionFields.forEach((field, index) => { values[field] = candidate.seriesIds[index] ?? ''; });
+    assert.equal(candidate.damage, projectDamage(data, { ...state, values }).result.finalDamage.finalDamage);
+  }
+});
+
 test('部位遮罩前置篩選與小型完整指派枚舉一致', () => {
   const brute = (masks, counts) => {
     const visit = (slot, remaining) => {

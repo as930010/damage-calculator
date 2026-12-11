@@ -160,7 +160,17 @@ export function resultHtml(document) {
 // Keep the historical digests tied to the original display wording.
 export function historicalResultHtml(document) {
   return Object.fromEntries(Object.entries(resultHtml(document))
-    .map(([section, content]) => [section, content?.replaceAll('聖獸迷鏡變換', '聖獸迷鏡效果') ?? null]));
+    .map(([section, content]) => {
+      let historical = content?.replaceAll('聖獸迷鏡變換', '聖獸迷鏡效果') ?? null;
+      if (section === 'results' && historical !== null) {
+        // These additive details are asserted separately. Keep the original numerical and layout digests.
+        historical = historical.replace(/<details\b[^>]*>.*?<\/details>/gs, card => card.includes('class="stat-cap-breakdown"')
+          ? card.replace(/<div class="stat-cap-breakdown">.*?<\/div>/s, '')
+            .replace('共同與下衣來源', '共同來源').replace('下衣來源小計平均', '下衣+強/排褲平均')
+          : card);
+      }
+      return [section, historical];
+    }));
 }
 
 export function digest(value) {

@@ -183,6 +183,102 @@ async function bossHealthFixture(runtime) {
   return { state, circuitBoardRowsField };
 }
 
+test('capped cards identify which pants exceed the cap and keep the effective average and manual selection', async () => {
+  const state = upgradeCatalogState({ ...structuredClone(stateA), lowerwearAlternativeEnabled: true });
+  const chip = gameData.chipSlots.slots.find(entry => entry.id === 'lowerwear');
+  state.values[chip.attributeField] = 'chip-polarizationPct';
+  state.values[chip.tuningField] = '+7';
+  const page = await uiPage(state, state);
+  try {
+    const { document, Event } = page.dom.window;
+    const card = () => document.querySelector('[data-disclosure-key="stat:polarizationPct"]');
+    const toggle = (id, value) => {
+      const field = document.getElementById(id);
+      if (field.type === 'checkbox') field.checked = value;
+      else field.value = value;
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    assert.equal(card().querySelector('summary strong').textContent, '59.6%');
+    assert.equal(card().querySelector('.cap-overflow').textContent, '下衣超出上限 4.2%');
+    const breakdown = card().querySelector('.stat-cap-breakdown');
+    assert.match(breakdown.textContent, /下衣64\.2% → 60%（超出4\.2%）/);
+    assert.match(breakdown.textContent, /強／排褲59\.2% → 59\.2%/);
+    assert.match(breakdown.textContent, /有效平均 59\.6%/);
+    assert.match(card().textContent, /與基準配置相同/);
+    toggle('alternate', false);
+    assert.equal(card().querySelector('.stat-cap-breakdown'), null);
+    assert.match(card().querySelector('summary').textContent, /60%超出上限 4\.2%/);
+    toggle('boss-health-enabled', true);
+    toggle('boss-health-lowerwear', 'lowerwearB');
+    toggle('boss-health-comparison', 'below');
+    assert.equal(card().querySelector('summary strong').textContent, '59.2%');
+    assert.equal(card().querySelector('.cap-overflow'), null);
+    assert.match(card().textContent, /基準 59\.6% → 目前 59\.2%/);
+    toggle('boss-health-enabled', false);
+    toggle('alternate', true);
+    assert.equal(card().querySelector('summary strong').textContent, '59.6%');
+    assert.equal(document.getElementById('boss-health-lowerwear').value, 'lowerwearB');
+  } finally { page.close(); }
+
+  const mixed = structuredClone(state);
+  const gloves = gameData.chipSlots.slots.find(entry => entry.id === 'gloves');
+  delete mixed.values[gloves.attributeField];
+  delete mixed.values[gloves.tuningField];
+  mixed.values[chip.tuningField] = '+10';
+  const underAverage = await uiPage(mixed, state);
+  try {
+    const card = underAverage.dom.window.document.querySelector('[data-disclosure-key="stat:polarizationPct"]');
+    assert.equal(card.querySelector('summary strong').textContent, '57.1%');
+    assert.equal(card.querySelector('.cap-overflow').textContent, '下衣超出上限 4.2%');
+    assert.match(card.querySelector('.stat-cap-breakdown').textContent, /超出4\.2%/);
+  } finally { underAverage.close(); }
+
+  const alternateChip = gameData.chipSlots.slots.find(entry => entry.id === 'lowerwearAlternative');
+  for (const [tuningA, tuningB, message] of [
+    ['', '+7', '強/排褲超出上限 4.2%'], ['+7', '+7', '兩件皆超過上限 4.2%'],
+    ['+7', '+8', '兩件皆超過上限 4.2%／5.2%'], ['', '', null],
+  ]) {
+    const variant = structuredClone(state);
+    for (const [slot, tuning] of [[chip, tuningA], [alternateChip, tuningB]]) {
+      if (tuning) {
+        variant.values[slot.attributeField] = 'chip-polarizationPct';
+        variant.values[slot.tuningField] = tuning;
+      } else {
+        delete variant.values[slot.attributeField];
+        delete variant.values[slot.tuningField];
+      }
+    }
+    const page = await uiPage(variant, state);
+    try {
+      const card = page.dom.window.document.querySelector('[data-disclosure-key="stat:polarizationPct"]');
+      assert.equal(card.querySelector('.cap-overflow')?.textContent ?? null, message);
+      assert.equal((card.querySelector('.stat-cap-breakdown').textContent.match(/超出[45]\.2%/g) ?? []).length,
+        Number(Boolean(tuningA)) + Number(Boolean(tuningB)));
+    } finally { page.close(); }
+  }
+});
+
+test('capped card summaries place the overflow amount before the separate baseline difference', async () => {
+  const data = structuredClone(gameData);
+  const baseline = upgradeCatalogState({ ...structuredClone(stateA), lowerwearAlternativeEnabled: true });
+  const leftIce = data.catalogs['equipment/left-ice.json'].items.find(item => item.id === baseline.values['Left.Ice.Set']);
+  leftIce.stats.polarizationPct -= 1.1;
+  data.parameters.characterBase.adaptabilityPct = 1;
+  const state = structuredClone(baseline);
+  const chip = data.chipSlots.slots.find(entry => entry.id === 'lowerwear');
+  state.values[chip.attributeField] = 'chip-polarizationPct';
+  state.values[chip.tuningField] = '+7';
+  const page = await uiPage(state, baseline, { data });
+  try {
+    const { document } = page.dom.window;
+    const summary = key => document.querySelector(`[data-disclosure-key="stat:${key}"] summary`);
+    assert.equal(summary('adaptabilityPct').querySelector('.cap-overflow').textContent, '兩件皆超過上限 1%');
+    const figures = [...summary('polarizationPct').querySelectorAll('small')];
+    assert.deepEqual(figures.map(node => node.textContent), ['下衣超出上限 3.1%', '+0.95%']);
+    assert.ok(figures[1].classList.contains('positive'));
+  } finally { page.close(); }
+});
+
 test('Boss health mode applies only the selected pants and HP phase while disabled mode stays identical', async () => {
   const runtime = await createRuntime();
   const { state, circuitBoardRowsField } = await bossHealthFixture(runtime);

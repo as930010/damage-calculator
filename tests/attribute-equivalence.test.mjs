@@ -28,6 +28,72 @@ test('temporary bonuses agree with the complete loadout engine for every compara
   assert.deepEqual(evaluated.damage.result.attributes, evaluated.attributes);
 });
 
+test('one-sided lowerwear caps affect signed changes and the inverse solver through the existing damage formula', async () => {
+  const runtime = await createRuntime();
+  const { evaluateLoadout } = await runtime.load('frontend/projection.ts');
+  const { calculateLoadout, finalDamageInputs } = await runtime.load('calculation/loadout-engine.ts');
+  const { calculateFinalDamage } = await runtime.load('calculation/final-damage.ts');
+  const { comparableAttributes, createAttributeEquivalenceCalculator, calculateCombinedAttributeChange } =
+    await runtime.load('calculation/attribute-equivalence.ts');
+  const evaluation = evaluateLoadout(gameData, structuredClone(sample), false, true);
+  const input = {
+    ...evaluation.comparisonInput,
+    characterBaseStats: { ...evaluation.comparisonInput.characterBaseStats, polarizationPct: 0, adaptabilityPct: 0, superAdaptabilityPct: 0 },
+    lowerwearBonusSources: undefined,
+    sources: {
+      shared: [{ sourceId: 'common', stats: { polarizationPct: 50, adaptabilityPct: 50, superAdaptabilityPct: 2, bossDamagePct: 100 } }],
+      lowerwearA: [{ sourceId: 'a', stats: { polarizationPct: 15, adaptabilityPct: 8, superAdaptabilityPct: 3, physicalAttack: 600, critRatePct: 30, extremizationPct: 70 } }],
+      lowerwearB: [{ sourceId: 'b', stats: { polarizationPct: 8, adaptabilityPct: 15, superAdaptabilityPct: 1, physicalAttack: 200, critRatePct: 14, extremizationPct: 44 } }],
+      lowerwearAlternativeEnabled: true,
+    },
+  };
+  const baseline = calculateLoadout(input);
+  const { stats } = baseline.attributes;
+  assert.equal(stats.polarizationPct.finalTotal, 59);
+  assert.equal(stats.adaptabilityPct.finalTotal, 59);
+  assert.equal(stats.superAdaptabilityPct.finalTotal, 4);
+  assert.equal(baseline.finalDamage.adaptationFactor, 1 - input.stageAdaptabilityPenaltyPct / 100 + .59 + .04);
+  assert.equal(baseline.finalDamage.damageFactors.polarization, 1 + .59);
+  assert.equal(baseline.lowerwearConfigurations, undefined);
+
+  const single = lowerwearA => calculateLoadout({ ...input, sources: { ...input.sources, lowerwearA, lowerwearAlternativeEnabled: false } });
+  const aStats = input.sources.lowerwearA[0].stats, bStats = input.sources.lowerwearB[0].stats;
+  const averaged = single([{ sourceId: 'average', stats: Object.fromEntries(Object.keys(aStats)
+    .map(key => [key, ['polarizationPct', 'adaptabilityPct'].includes(key) ? 9 : (aStats[key] + bStats[key]) / 2])) }]);
+  assert.deepEqual(baseline.attack, averaged.attack);
+  assert.deepEqual(baseline.combatRates, averaged.combatRates);
+  assert.equal(baseline.finalDamage.finalDamage, averaged.finalDamage.finalDamage);
+  assert.notEqual(baseline.finalDamage.finalDamage, (single(input.sources.lowerwearA).finalDamage.finalDamage
+    + single(input.sources.lowerwearB).finalDamage.finalDamage) / 2);
+
+  const attributes = comparableAttributes(gameData.attributes.attributes);
+  const calculator = createAttributeEquivalenceCalculator(input, baseline, attributes);
+  for (const [delta, expected] of [[1, 59.5], [2, 60], [-1, 58.5], [-6, 55.5]]) {
+    const finalInput = finalDamageInputs(input, baseline);
+    const oracle = calculateFinalDamage({ ...finalInput, polarizationPct: expected }).finalDamage;
+    const actual = calculateCombinedAttributeChange(input, baseline, { polarizationPct: delta });
+    assert.ok(Math.abs(actual.simulatedDamage / oracle - 1) < 1e-12);
+    if (delta > 0) assert.equal(calculator.damageWith('polarizationPct', delta), oracle);
+  }
+  const equivalent = calculator.compare('bossDamagePct', .5).rows.find(row => row.key === 'polarizationPct');
+  assert.equal(equivalent.status, 'ok', 'the uncapped side can still gain when the raw average exceeds the cap');
+  assert.ok(equivalent.delta > 0 && equivalent.delta < 2);
+
+  const strongerInput = { ...input, sources: { ...input.sources, lowerwearA: [
+    ...input.sources.lowerwearA, { sourceId: 'stronger', stats: { strongerPct: 20 } },
+  ] } };
+  const stronger = calculateLoadout(strongerInput);
+  assert.equal(stronger.finalDamage.conditionalFactor, 1 / (.5 / 1.2 + .5 / 1));
+  assert.equal(calculateLoadout({ ...strongerInput, bossHealthCondition: 'above' }).finalDamage.conditionalFactor, 1.2);
+  assert.equal(calculateLoadout({ ...strongerInput, bossHealthCondition: 'below' }).finalDamage.conditionalFactor, 1);
+  const medal = calculateLoadout({ ...strongerInput, lowerwearBonusSources: {
+    lowerwearA: [{ sourceId: 'medal-a', stats: { multiplicativeDamagePct: 20 } }], lowerwearB: [],
+  } });
+  const [a, b] = medal.lowerwearConfigurations.map(({ result }) => result.finalDamage.finalDamage);
+  assert.notEqual(a, b);
+  assert.equal(medal.finalDamage.finalDamage, (a + b) / 2);
+});
+
 test('inverse values match a selected benefit; capped and inactive sources report honestly', async () => {
   const runtime = await createRuntime();
   const { evaluateLoadout } = await runtime.load('frontend/projection.ts');

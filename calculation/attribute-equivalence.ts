@@ -1,4 +1,5 @@
 import { calculateAttack, resolveAttackParameters } from './attack.ts';
+import { capLowerwearTotals } from './attribute-aggregation.ts';
 import { calculateFinalDamage } from './final-damage.ts';
 import { calculateLoadout, finalDamageInputs, type LoadoutCalculationInput, type LoadoutCalculationResult } from './loadout-engine.ts';
 import { calculateProductStat } from './multiplicative.ts';
@@ -74,14 +75,21 @@ export function createAttributeEquivalenceCalculator(input: LoadoutCalculationIn
   const attackParameters = resolveAttackParameters(input.attackParameters, input.classId, input.weaponEnhancementLevel, input.weaponAttackLevelOffset);
   const generalFactors = baseline.generalMultiplicativeDamage.factors.map(({ sourceId, valuePct }) => ({ sourceId, valuePct }));
   const critFactors = baseline.multiplicativeCritDamage.factors.map(({ sourceId, valuePct }) => ({ sourceId, valuePct }));
+  const averagesLowerwear = input.sources.lowerwearAlternativeEnabled !== false;
   const stat = (key: string) => baseline.attributes.stats[key]?.finalTotal ?? 0;
   const effectiveTotal = (key: EquivalenceKey, delta: number) => {
     const detail = baseline.attributes.stats[key];
-    return detail ? Math.min(detail.cap ?? Infinity, detail.totalBeforeCap + delta) : 0;
+    if (!detail) return 0;
+    if (averagesLowerwear && detail.cap !== undefined) return capLowerwearTotals(detail, detail.cap, delta).average;
+    return Math.min(detail.cap ?? Infinity, detail.totalBeforeCap + delta);
   };
   const maximumDelta = (key: EquivalenceKey) => {
     const detail = baseline.attributes.stats[key];
-    if (detail?.cap !== undefined) return Math.max(0, Math.min(MAX_DELTA_PCT, detail.cap - detail.totalBeforeCap));
+    if (detail?.cap !== undefined) {
+      const lowestRaw = averagesLowerwear
+        ? detail.sharedTotal + Math.min(detail.lowerwearA, detail.lowerwearB) : detail.totalBeforeCap;
+      return Math.max(0, Math.min(MAX_DELTA_PCT, detail.cap - lowestRaw));
+    }
     if (key === 'defenseIgnorePct' && baseFinalInput.enemyDefensePct > 0) {
       const pole = 10_000 / baseFinalInput.enemyDefensePct - baseFinalInput.defenseIgnorePct;
       if (pole > 0) return Math.max(0, Math.min(MAX_DELTA_PCT, pole - Math.max(1e-8, pole * 1e-9)));

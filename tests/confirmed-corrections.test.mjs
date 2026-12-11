@@ -76,6 +76,38 @@ test('兩極化／適應力上限在全角色彙總後套用，極大化無 60 �
   assert.equal(result.stats.extremizationPct.finalTotal,90);
 });
 
+test('強／排褲各自套用角色上限再平均，無上限和單褲沿用原規則', async () => {
+  const { attributes } = await json('attributes.json');
+  const keys = ['polarizationPct', 'adaptabilityPct', 'superAdaptabilityPct'];
+  const rules = attributes.filter(({ key }) => keys.includes(key));
+  const stats = value => Object.fromEntries(keys.map(key => [key, value]));
+  for (const [rawA, rawB, expected] of [[65, 58, 59], [58, 65, 59], [50, 58, 54], [65, 70, 60], [60, 58, 59], [70, 40, 50]]) {
+    const input = {
+      rules, sharedSources: [{ sourceId: 'shared', stats: stats(40) }],
+      lowerwearA: [{ sourceId: 'a', stats: stats(rawA - 40) }],
+      lowerwearB: [{ sourceId: 'b', stats: stats(rawB - 40) }],
+    };
+    const dual = aggregateCharacterAttributes(input).stats;
+    const swapped = aggregateCharacterAttributes({ ...input, lowerwearA: input.lowerwearB, lowerwearB: input.lowerwearA }).stats;
+    const single = aggregateCharacterAttributes({ ...input, lowerwearAlternativeEnabled: false }).stats;
+    for (const key of keys.slice(0, 2)) {
+      const detail = dual[key];
+      assert.equal(detail.finalTotal, expected, key);
+      assert.equal(swapped[key].finalTotal, expected);
+      assert.equal(detail.sharedTotal, 40);
+      assert.deepEqual([detail.lowerwearA, detail.lowerwearB], [rawA - 40, rawB - 40]);
+      assert.deepEqual(detail.lowerwearASources, [{ sourceId: 'a', valuePct: rawA - 40 }]);
+      assert.deepEqual(detail.lowerwearBSources, [{ sourceId: 'b', valuePct: rawB - 40 }]);
+      assert.equal(detail.lowerwearAverage, (rawA + rawB) / 2 - 40);
+      assert.equal(detail.totalBeforeCap, (rawA + rawB) / 2);
+      assert.equal(single[key].finalTotal, Math.min(60, rawA));
+      assert.equal(single[key].lowerwearBSources.length, 0);
+    }
+    assert.equal(dual.superAdaptabilityPct.finalTotal, (rawA + rawB) / 2);
+    assert.equal(single.superAdaptabilityPct.finalTotal, rawA);
+  }
+});
+
 test('武器基礎攻擊預備計算沿用完整彙總的攻擊力等級與下衣平均規則', () => {
   const rules = [
     { key: 'attackLevel', aggregation: 'sum', cap: { value: 30, scope: 'characterTotal' } },

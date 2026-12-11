@@ -4,6 +4,7 @@ import { escapeHtml as h, formatNumber as fmt } from './data.ts';
 import type { LoadoutState } from './state.ts';
 import { DEFAULT_BOSS_HEALTH_CONDITION } from './state.ts';
 import type { evaluateLoadout, projectDamage } from './projection.ts';
+import { capLowerwearTotals } from '../calculation/attribute-aggregation.ts';
 import { getClassEffects } from '../calculation/class-effects.ts';
 import { applyClassSkillVersions } from '../calculation/class-skill-versions.ts';
 import { capOverflowPercentage } from './cap-warnings.ts';
@@ -122,13 +123,33 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
       const comparison = delta === null ? '' : !deltaText ? '<p>與基準配置相同。</p>' : '<p>基準 ' + fmt(previous) + (isPercent ? '%' : '') + ' → 目前 ' + fmt(displayTotal) + (isPercent ? '%' : '') + '；差異 ' + deltaText + (relativeDeltaText ? '；相對變化 ' + relativeDeltaText : '') + '</p>';
       const deltaBadge = deltaText ? '<small class="' + (delta !== null && delta > 0 ? 'positive' : 'negative') + '">' + deltaText + '</small>' : '';
       const shownName = key === 'attackPower' ? '攻擊力' : meta?.name ?? key;
-      const attributeOverflow = stat.cap === undefined ? null : capOverflowPercentage(stat.totalBeforeCap, stat.cap);
-      const attributeCapWarning = attributeOverflow === null
-        ? ''
-        : `<small class="cap-overflow" role="status">超出上限 ${fmt(attributeOverflow)}%</small>`;
+      const capDetails = stat.cap !== undefined && isLowerwearAveraging() ? capLowerwearTotals(stat, stat.cap) : null;
+      const unit = isPercent ? '%' : '';
+      const capLine = (label: string, raw: number, effective: number) => {
+        const overflow = raw - effective;
+        const excess = overflow > 0 ? `（超出${fmt(overflow)}${unit}）` : '';
+        return `<p class="stat-source-row"><span>${label}</span><strong>${fmt(raw)}${unit} → ${fmt(effective)}${unit}${excess}</strong></p>`;
+      };
+      const capBreakdown = capDetails
+        ? `<div class="stat-cap-breakdown"><p class="stat-detail-heading">各配置上限結算</p>${capLine('下衣', capDetails.rawA, capDetails.effectiveA)}${capLine('強／排褲', capDetails.rawB, capDetails.effectiveB)}<p class="stat-average">有效平均 ${fmt(stat.finalTotal)}${unit}</p></div>`
+        : '';
+      let attributeCapWarning = '';
+      if (capDetails) {
+        const overflowA = capDetails.rawA - capDetails.effectiveA;
+        const overflowB = capDetails.rawB - capDetails.effectiveB;
+        if (overflowA > 0 || overflowB > 0) {
+          const message = overflowA > 0 && overflowB > 0 ? '兩件皆超過上限'
+            : overflowA > 0 ? '下衣超出上限' : '強/排褲超出上限';
+          const amounts = [overflowA, overflowB].filter(value => value > 0).map(value => `${fmt(value)}${unit}`);
+          attributeCapWarning = `<small class="cap-overflow" role="status">${message} ${[...new Set(amounts)].join('／')}</small>`;
+        }
+      } else if (stat.cap !== undefined) {
+        const overflow = capOverflowPercentage(stat.totalBeforeCap, stat.cap);
+        if (overflow !== null) attributeCapWarning = `<small class="cap-overflow" role="status">超出上限 ${fmt(overflow)}${unit}</small>`;
+      }
       const lowerwearAverageLabel = bossHealthCondition().enabled
         ? bossHealthCondition().lowerwear === 'lowerwearB' ? '強/排褲配置' : '下衣配置'
-        : state.lowerwearAlternativeEnabled ? '下衣+強/排褲平均' : '下衣配置';
+        : capDetails ? '下衣來源小計平均' : state.lowerwearAlternativeEnabled ? '下衣+強/排褲平均' : '下衣配置';
       const lowerwearAverage = stat.lowerwearAverage + currentSupplement;
       const allCommonSources = [...stat.sharedSources, ...stat.lowerwearASources];
       const firstInnerwearIndex = allCommonSources.findIndex(source => innerwearOrder.has(source.sourceId));
@@ -143,7 +164,7 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
         ? `<p class="stat-source-row"><span>${h(passiveLabel)}</span><strong>+${fmt(currentDamage.result.classCritDamagePassivePct)}%</strong></p>`
         : '';
       const sharedDetails = commonSources.length || passiveSourceRow
-        ? `<p class="stat-detail-heading">共同來源</p>${sourceRows(commonSources, isPercent)}${passiveSourceRow}`
+        ? `<p class="stat-detail-heading">${capDetails ? '共同與下衣來源' : '共同來源'}</p>${sourceRows(commonSources, isPercent)}${passiveSourceRow}`
         : '';
       const critDamageBaseFactor = currentDamage?.result.multiplicativeCritDamage.factors.find(effect => effect.sourceId === 'character-base:crit-damage-product')?.factor ?? 1.5;
       const critDamageBaselinePct = currentDamage?.result.multiplicativeCritDamage.baselinePct ?? 150;
@@ -154,7 +175,7 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
       const lowerwearSubtotal = key === 'cooldownResetPct'
         ? (commonSources.length ? '' : '<p class="stat-source-empty">目前沒有額外屬性來源</p>')
         : `<p class="stat-average">${lowerwearAverageLabel} ${fmt(lowerwearAverage)}${isPercent ? '%' : ''}</p>`;
-      return `<details class="stat" data-disclosure-key="stat:${h(key)}"><summary><span>${h(shownName)}</span><strong>${fmt(displayTotal)}${isPercent ? '%' : ''}</strong>${attributeCapWarning}${deltaBadge}</summary><div class="stat-details">${sharedDetails}${critDamageDetails}${lowerwearBDetails}${lowerwearSubtotal}${comparison}</div></details>`;
+      return `<details class="stat" data-disclosure-key="stat:${h(key)}"><summary><span>${h(shownName)}</span><strong>${fmt(displayTotal)}${isPercent ? '%' : ''}</strong>${attributeCapWarning}${deltaBadge}</summary><div class="stat-details">${sharedDetails}${critDamageDetails}${lowerwearBDetails}${lowerwearSubtotal}${capBreakdown}${comparison}</div></details>`;
     };
     const ordinaryStatCards = [];
     let cooldownResetCard = '';
