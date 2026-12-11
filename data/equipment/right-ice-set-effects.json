@@ -45,6 +45,46 @@
       "seriesId": "ice-series-01"
     },
     {
+      "id": "right-ice-set-effects-cc5ce810097f",
+      "requiredPieces": {
+        "operator": "exactly",
+        "count": 2
+      },
+      "active": true,
+      "stats": {
+        "polarizationPct": 5,
+        "bleedDamagePct": 5
+      },
+      "condition": {
+        "type": "rightIcePieceCount",
+        "operator": "exactly",
+        "count": 2,
+        "seriesId": "ice-series-13"
+      },
+      "seriesId": "ice-series-13"
+    },
+    {
+      "id": "right-ice-set-effects-ff89e11588a1",
+      "requiredPieces": {
+        "operator": "atLeast",
+        "count": 3
+      },
+      "active": true,
+      "stats": {
+        "polarizationPct": 5,
+        "bleedDamagePct": 5,
+        "strongerPct": 10,
+        "heatPct": 10
+      },
+      "condition": {
+        "type": "rightIcePieceCount",
+        "operator": "atLeast",
+        "count": 3,
+        "seriesId": "ice-series-13"
+      },
+      "seriesId": "ice-series-13"
+    },
+    {
       "id": "right-ice-set-effects-656dd55982fe",
       "requiredPieces": {
         "operator": "exactly",
@@ -526,6 +566,10 @@
       "id": "ice-series-12",
       "name": "幻影面紗",
       "abbreviation": "suffix"
+    },
+    {
+      "id": "ice-series-13",
+      "name": "奇巧幻術"
     }
   ],
   "tieOrder": {
@@ -548,7 +592,8 @@
       "ice-series-10",
       "ice-series-04",
       "ice-series-02",
-      "ice-series-01"
+      "ice-series-01",
+      "ice-series-13"
     ],
     "selection": [
       "ice-series-05",
@@ -569,7 +614,8 @@
       "ice-series-06",
       "ice-series-10",
       "ice-series-04",
-      "ice-series-01"
+      "ice-series-01",
+      "ice-series-13"
     ]
   }
 }

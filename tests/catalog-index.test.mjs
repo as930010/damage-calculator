@@ -12,6 +12,10 @@ const { normalizeOptionalEffectValues } = await runtime.load('frontend/state.ts'
 const { upgradeCatalogState, legacyCatalogId, legacyCatalogName } = await runtime.load('frontend/legacy-catalog.ts');
 const { catalogLabel, catalogIdentity } = await runtime.load('frontend/catalog-identity.ts');
 const index = createCatalogIndex(gameData, 'fixture');
+const prestoSeries = 'ice-series-13';
+const prestoIds = new Set([prestoSeries, ...Object.values(gameData.catalogs).flatMap(catalog =>
+  catalog.items.filter(item => item.seriesId === prestoSeries).map(item => item.id))]);
+const compatibleTestLabel = (field, id) => prestoIds.has(id) ? catalogLabel(gameData, field, id) : legacyCatalogName(field, id);
 
 function assertStoredStateMatches(actualJson, expectedJson) {
   const actual = upgradeCatalogState(JSON.parse(actualJson)), expected = upgradeCatalogState(JSON.parse(expectedJson));
@@ -52,7 +56,7 @@ function liveEquipmentChoices(field, values) {
     .map(item => catalogLabel(gameData, field, item.id));
   if (mapping) return gameData.catalogs[mapping.catalogFile].items
     .filter(item => item.active && item.slotId === mapping.slotId && (!item.targetApplications || item.targetApplications[mapping.application]))
-    .map(item => legacyCatalogName(field, item.id));
+    .map(item => compatibleTestLabel(field, item.id));
   const accessory = gameData.accessoryEffects.groups.find(group => group.inputFields.includes(field));
   if (accessory) return (accessory.optionsByEquipmentId?.[values[accessory.selectionField]] ?? accessory.options).map(option => legacyCatalogName(field, option.id));
   if (gameData.appraisals.slots.some(slot => slot.inputFields.includes(field))) return gameData.appraisals.options.map(option => option.name);
@@ -78,10 +82,16 @@ for (const context of choiceContexts()) {
       const values = upgradeCatalogState({schemaVersion: 3, values: context.values}).values;
       const choices = index.resolveFieldChoices(field, values);
       const actual = choices ? Array.from(choices, id => magicStoneMapping?.catalogFile === gameData.mapping.magicStoneSelections.catalogFile
-        ? catalogLabel(gameData, field, id) : field === 'Effect.Emblem' && id === 'mark-challenge-mode' ? id : legacyCatalogName(field, id)) : null;
+        ? catalogLabel(gameData, field, id) : field === 'Effect.Emblem' && id === 'mark-challenge-mode' ? id : compatibleTestLabel(field, id)) : null;
       if (field === 'Effect.Emblem') {
         assert.deepEqual(actual, ['有', 'mark-challenge-mode', '沒有'], field);
         assert.deepEqual(actual.filter(value => value !== 'mark-challenge-mode'), expected, field + ': historical choices');
+        continue;
+      }
+      if (gameData.rightIceSets.selectionFields.includes(field)) {
+        const label = catalogLabel(gameData, field, prestoSeries);
+        assert.equal(actual[1], label, field + ': latest set follows the original knight entry');
+        assert.deepEqual(actual.filter(value => value !== label), expected, field + ': historical set choices');
         continue;
       }
       const live = liveEquipmentChoices(field, values);
@@ -195,7 +205,7 @@ for (const [id, state] of [['complete', complete], ['legacy-startup', legacyStar
         return { ...choice, options: choice.options.slice(0, -1) };
       });
       const historicNames = historicalCandidates.map(({ label, options }) => {
-        let historicalOptions = options;
+        let historicalOptions = options.filter(option => !prestoIds.has(option.value));
         if (label === '標誌') {
           historicalOptions = options.filter(option => option.value !== 'mark-challenge-mode').map(option => {
             const name = legacyCatalogName('Effect.Emblem', option.value);

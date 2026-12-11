@@ -392,8 +392,8 @@ test('four source and production pages retain unique metadata and current footer
         const canonical = doc.querySelectorAll('head link[rel="canonical"]');
         assert.equal(canonical.length, 1);
         assert.equal(canonical[0].href, 'https://as930010.github.io/damage-calculator/' + path);
-        assert.equal(doc.querySelector('.footer-version bdi').textContent, 'v5.03.04');
-        assert.equal(doc.querySelector('.footer-updated time').dateTime, '2026-12-09');
+        assert.equal(doc.querySelector('.footer-version bdi').textContent, 'v5.04.03');
+        assert.equal(doc.querySelector('.footer-updated time').dateTime, '2026-12-12');
       } finally { dom.window.close(); }
     }
     assert.equal(new Set(descriptions).size, 4);
@@ -410,9 +410,10 @@ test('release history preserves published entries and prepends new versions with
       const allEntries = [...list.children].map(li => [
         li.querySelector('strong').textContent, li.querySelector('time').dateTime, li.querySelector('p').textContent,
       ]);
-      assert.deepEqual(allEntries[0], ['v5.03.04', '2026-12-09', '新增雙重極限魔法石、挑戰標誌']);
-      assert.deepEqual(allEntries[1], ['v5.02.05', '2026-12-08', '新增制壓稱號功能、修正 DB、MP 被動技能致命傷害計算方式']);
-      const entries = allEntries.slice(2);
+      assert.deepEqual(allEntries[0], ['v5.04.03', '2026-12-12', '新增冰裝：奇巧幻術']);
+      assert.deepEqual(allEntries[1], ['v5.03.04', '2026-12-09', '新增雙重極限魔法石、挑戰標誌']);
+      assert.deepEqual(allEntries[2], ['v5.02.05', '2026-12-08', '新增制壓稱號功能、修正 DB、MP 被動技能致命傷害計算方式']);
+      const entries = allEntries.slice(3);
       const versions = entries.map(entry => entry[0]);
       assert.equal(new Set(allEntries.map(entry => entry[0])).size, allEntries.length, 'versions are unique within release history');
       assert.deepEqual(entries[0], ['v5.01.18', '2026-11-27', '擴充隊伍技能轉換設定、記憶技能型態選擇、修正技能參照與隊伍配置介面']);

@@ -16,6 +16,20 @@
       "effects": []
     },
     {
+      "id": "right-ice-6da74d3f9427",
+      "seriesId": "ice-series-13",
+      "slotId": "weapon",
+      "typeId": "right-ice",
+      "level": null,
+      "active": true,
+      "stats": {
+        "physicalAttack": 200,
+        "magicalAttack": 200,
+        "fullHealthKillDamagePct": 5
+      },
+      "effects": []
+    },
+    {
       "id": "right-ice-8b30ee371504",
       "seriesId": "ice-series-12",
       "slotId": "weapon",
@@ -444,6 +458,20 @@
       "effects": []
     },
     {
+      "id": "right-ice-1a69c9c9846a",
+      "seriesId": "ice-series-13",
+      "slotId": "faceBottom",
+      "typeId": "right-ice",
+      "level": null,
+      "active": true,
+      "stats": {
+        "physicalAttack": 30,
+        "magicalAttack": 30,
+        "fullHealthKillDamagePct": 2
+      },
+      "effects": []
+    },
+    {
       "id": "right-ice-a148d4beb802",
       "seriesId": "ice-series-11",
       "slotId": "faceBottom",
@@ -777,6 +805,20 @@
       "effects": []
     },
     {
+      "id": "right-ice-15ebcd92a8d0",
+      "seriesId": "ice-series-13",
+      "slotId": "bottom",
+      "typeId": "right-ice",
+      "level": null,
+      "active": true,
+      "stats": {
+        "physicalAttack": 30,
+        "magicalAttack": 30,
+        "adaptabilityPct": 2
+      },
+      "effects": []
+    },
+    {
       "id": "right-ice-4a7308dc37dd",
       "seriesId": "ice-series-11",
       "slotId": "bottom",
@@ -880,6 +922,20 @@
       "effects": []
     },
     {
+      "id": "right-ice-1912df7cd57f",
+      "seriesId": "ice-series-13",
+      "slotId": "arm",
+      "typeId": "right-ice",
+      "level": null,
+      "active": true,
+      "stats": {
+        "physicalAttack": 30,
+        "magicalAttack": 30,
+        "bleedDamagePct": 2
+      },
+      "effects": []
+    },
+    {
       "id": "right-ice-67c0ec54a812",
       "seriesId": "ice-series-10",
       "slotId": "arm",
@@ -934,6 +990,21 @@
         "physicalAttack": 25.0,
         "magicalAttack": 25.0,
         "adaptabilityPct": 2.0
+      },
+      "effects": []
+    },
+    {
+      "id": "right-ice-0f20d3cb5253",
+      "seriesId": "ice-series-13",
+      "slotId": "necklace",
+      "typeId": "right-ice",
+      "level": null,
+      "active": true,
+      "stats": {
+        "physicalAttack": 50,
+        "magicalAttack": 50,
+        "polarizationPct": 2,
+        "fullHealthKillDamagePct": 3
       },
       "effects": []
     },

@@ -58,9 +58,15 @@ test('結構產生器完整涵蓋目前可行的三套效件數並排除部位�
   const current = Object.fromEntries(right.map(entry => [entry.selectionField,
     String(base.values[entry.selectionField] ?? '')]));
   const generated = generateThreeSetStructures(data, current, {});
-  assert.equal(generated.stats.raw, 4400);
-  assert.equal(generated.stats.feasible, 1141);
-  assert.equal(generated.stats.infeasible, 3259);
+  // 13 usable series form 286 three-series combinations, each with 20 piece profiles.
+  assert.equal(generated.stats.raw, 5720);
+  assert.equal(generated.stats.feasible, 1425);
+  assert.equal(generated.stats.infeasible, 4295);
+  const previousRange = data.rightIceSets.series.map(series => series.id).filter(id => id !== 'ice-series-13');
+  const previous = generateThreeSetStructures(data, current, { allowedSeries: previousRange });
+  assert.equal(previous.stats.raw, 4400);
+  assert.equal(previous.stats.feasible, 1141);
+  assert.equal(previous.stats.infeasible, 3259);
   assert.equal(generated.stats.tierRejected, 0);
   assert.ok(generated.seeds.length >= generated.stats.feasible);
   for (const seed of generated.seeds) {
@@ -87,9 +93,10 @@ test('正式結構產生器僅涵蓋完整十二部位的三組有效 3set', () 
     String(base.values[entry.selectionField] ?? '')]));
   const generated = generateIceSearchStructures(data, current, {});
   assert.deepEqual(iceFields(data).right.map(entry => entry.selectionField), right.map(entry => entry.selectionField));
-  assert.deepEqual(generated.stats.profilesBySelectedSetCount.slice(0, 4), [0, 0, 0, 1141]);
+  assert.deepEqual(generated.stats.profilesBySelectedSetCount.slice(0, 4), [0, 0, 0, 1425]);
   assert.ok(generated.stats.priorityThreeSetProfiles > 0);
-  assert.equal(generated.stats.priorityThreeSetProfiles, 1141);
+  assert.equal(generated.stats.priorityThreeSetProfiles, 1425);
+  assert.ok(generated.seeds.some(seed => seed.seriesIds.includes('ice-series-13')));
   assert.ok(weapon, '右冰資料應保留冰裝武器欄位');
   for (const counts of ['3,3,3', '4,3,3', '4,4,4']) {
     assert.ok(generated.seeds.some(seed => seed.counts.join(',') === counts),

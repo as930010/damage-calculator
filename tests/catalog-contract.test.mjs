@@ -381,27 +381,57 @@ test('weapon and armor stone summaries are cached with the original equipment ch
   }
 });
 
-test('one authoritative series rename preserves archived items, tiers, optimizer ranks and rating', async () => {
+for (const [seriesId, label, requiredTier] of [
+  ['ice-series-11', '秘宴假面', undefined],
+  ['ice-series-13', '奇巧幻術', 'right-ice-set-effects-ff89e11588a1'],
+]) test(label + ' can be renamed without changing archived items, tiers, optimizer ranks or rating', async () => {
   const { sample } = await import('./loadout-evaluation-harness.mjs');
   const { parseState } = await import('../dist/frontend/state.js');
+  const { encodeLibrary } = await import('../dist/frontend/loadout-archive.js');
+  const { parseProfileBackup } = await import('../dist/frontend/loadout-profiles.js');
+  const { iceSeriesOrder, createIceSearchDomains } = await import('../dist/features/ice-optimizer/frontend/search-policy.js');
   const { assertCatalogSelections } = await import('../dist/frontend/catalog-identity.js');
   const { projectDamage } = await import('../dist/frontend/projection.js');
   const { readRatingLoadout } = await import('../dist/features/transformation-score/loadout.js');
   const { generateIceSearchStructures, searchIce } = await import('../dist/features/ice-optimizer/frontend/search.js');
   const data = structuredClone(gameData);
-  const mask = 'ice-series-11';
-  const range = ['ice-series-12', mask, 'ice-series-10'];
+  const range = [...new Set(['ice-series-12', 'ice-series-11', 'ice-series-10', seriesId])];
+  const searchScope = { allowedSeries: range, requiredSetEffectIds: requiredTier ? [requiredTier] : [] };
   const state = parseState(JSON.stringify(sample));
   const fields = data.mapping.selections.filter(mapping => mapping.catalogFile === 'equipment/right-ice.json');
   const left = data.mapping.selections.find(mapping => mapping.catalogFile === 'equipment/left-ice.json').selectionField;
-  state.values[left] = legacyCatalogId(left, '真理假面');
+  const members = new Map([[left, data.catalogs['equipment/left-ice.json'].items.find(item => item.seriesId === seriesId).id]]);
+  for (const { selectionField, slotId } of fields) {
+    const item = data.catalogs['equipment/right-ice.json'].items.find(item => item.slotId === slotId && item.seriesId === seriesId);
+    if (item) members.set(selectionField, item.id);
+  }
+  state.values[left] = members.get(left);
+  if (requiredTier) {
+    assert.equal(iceSeriesOrder(data).at(-1), seriesId);
+    for (const order of Object.values(data.rightIceSets.tieOrder)) assert.equal(order.at(-1), seriesId);
+    const domains = createIceSearchDomains(data, state.values, { allowedSeries: range });
+    for (const {field, itemIds} of domains) {
+      const id = members.get(field);
+      assert.equal(itemIds.includes(id), id !== undefined);
+    }
+  }
   state.values['Effect.Emblem'] = 'mark-challenge-mode';
   state.values['Weapon.MagicStone.1'] = 'magic-stone-limit-crit-extremization';
-  const seed = generateIceSearchStructures(data, state.values, {allowedSeries: range}, 1).seeds[0];
+  const seed = generateIceSearchStructures(data, state.values, searchScope, 1).seeds[0];
+  assert.ok(seed?.seriesIds.includes(seriesId));
   Object.assign(state.values, seed.choices);
   data.rightIceSets.selectionFields.forEach((field, i) => {state.values[field] = seed.seriesIds[i];});
-  const constraints = {allowedSeries: range, fixedFields: fields.slice(0, 11).map(m => m.selectionField)};
+  const constraints = {...searchScope, fixedFields: fields.slice(0, 11).map(m => m.selectionField)};
   const archive = exportWorkingLoadout(state);
+  if (requiredTier) {
+    const baseline = { ...state, values: { ...state.values, ...Object.fromEntries(members) } };
+    const store = {schemaVersion: 1, activeProfileId: 'ice', profiles: [{
+      id: 'ice', name: label, loadout: state, baseline, createdAt: '2026-12-11T00:00:00.000Z', updatedAt: '2026-12-11T00:00:00.000Z',
+    }]};
+    assert.deepEqual(parseProfileBackup(encodeLibrary(store)), store);
+    assert.deepEqual(parseLoadoutJson(archive, base, data).state, state);
+    assert.deepEqual(parseState(JSON.stringify(state)), state);
+  }
   const inspect = async revision => {
     const loadout = decodeSingle(JSON.parse(archive));
     assertCatalogSelections(revision, loadout.values);
@@ -413,20 +443,31 @@ test('one authoritative series rename preserves archived items, tiers, optimizer
       results: search.results, best: search.bestSearchDomainDamage, budget: search.budgetUsed };
   };
   const before = await inspect(data);
+  if (!requiredTier) {
+    const previous = structuredClone(data);
+    const addition = 'ice-series-13';
+    for (const key of ['series', 'effects']) {
+      previous.rightIceSets[key] = previous.rightIceSets[key].filter(row => (row.seriesId ?? row.id) !== addition);
+    }
+    for (const key of Object.keys(previous.rightIceSets.tieOrder)) {
+      previous.rightIceSets.tieOrder[key] = previous.rightIceSets.tieOrder[key].filter(id => id !== addition);
+    }
+    for (const file of ['equipment/left-ice.json', 'equipment/right-ice.json']) {
+      previous.catalogs[file].items = previous.catalogs[file].items.filter(item => item.seriesId !== addition);
+    }
+    assert.deepEqual(await inspect(previous), before, 'the previous search scope and its ranks stay identical');
+  }
   const renamed = structuredClone(data);
-  renamed.rightIceSets.series.find(series => series.id === mask).name = '測試譯名';
+  renamed.rightIceSets.series.find(series => series.id === seriesId).name = '測試譯名';
   const after = await inspect(renamed);
   assert.deepEqual(after, before);
   assert.ok(after.results.length);
-  for (const mapping of [...fields, {selectionField: left}]) {
-    const field = mapping.selectionField;
-    let id;
-    try { id = legacyCatalogId(field, '真理假面'); } catch { continue; }
-    assert.equal(catalogLabel(data, field, id), '秘宴假面');
+  for (const [field, id] of members) {
+    assert.equal(catalogLabel(data, field, id), label);
     assert.equal(catalogLabel(renamed, field, id), '測試譯名');
     assert.throws(() => assertCatalogSelections(renamed, {[field]: '測試譯名'}), /識別碼/);
   }
-  assert.equal(catalogLabel(renamed, data.rightIceSets.selectionFields[0], mask), '測試譯名');
+  assert.equal(catalogLabel(renamed, data.rightIceSets.selectionFields[0], seriesId), '測試譯名');
   assert.throws(() => assertCatalogSelections(renamed, {[left]: 'right-ice-212411181d4b'}), /識別碼/);
 });
 
