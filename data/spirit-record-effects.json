@@ -14,7 +14,8 @@
     "strongSkillDamagePct": 3,
     "allSkillDamagePct": 1,
     "adaptabilityPct": 1,
-    "defenseIgnorePct": 1.2
+    "defenseIgnorePct": 1.2,
+    "cooldownReductionPct": 2
   },
   "branchBonuses": [
     {
@@ -147,6 +148,21 @@
     }
   ],
   "traits": [
+    {
+      "name": "納斯德研究",
+      "statKey": "cooldownReductionPct",
+      "countValues": [
+        {
+          "minimumCount": 4,
+          "value": 4
+        },
+        {
+          "minimumCount": 2,
+          "value": 2
+        }
+      ],
+      "otherwiseValue": 0
+    },
     {
       "name": "敏銳",
       "statKey": "polarizationPct",

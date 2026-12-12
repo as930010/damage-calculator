@@ -83,6 +83,10 @@ for (const context of choiceContexts()) {
       const choices = index.resolveFieldChoices(field, values);
       const actual = choices ? Array.from(choices, id => magicStoneMapping?.catalogFile === gameData.mapping.magicStoneSelections.catalogFile
         ? catalogLabel(gameData, field, id) : field === 'Effect.Emblem' && id === 'mark-challenge-mode' ? id : compatibleTestLabel(field, id)) : null;
+      if (field === 'MasterBeast.Head.CustomAttribute') {
+        assert.deepEqual(actual, [...expected.slice(0, -1), '所有技能冷卻', expected.at(-1)], field);
+        continue;
+      }
       if (field === 'Effect.Emblem') {
         assert.deepEqual(actual, ['有', 'mark-challenge-mode', '沒有'], field);
         assert.deepEqual(actual.filter(value => value !== 'mark-challenge-mode'), expected, field + ': historical choices');

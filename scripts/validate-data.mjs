@@ -114,7 +114,9 @@ function validateStats(value, path) {
   for (const [key, child] of Object.entries(value)) {
     if (key === "stats" && child && typeof child === "object" && !Array.isArray(child)) {
       for (const [statKey, amount] of Object.entries(child)) {
-        if (!attributeKeys.has(statKey)) errors.push(`${path}.stats: 未定義屬性 ${statKey}。`);
+        const resonanceCooldown = value.id === 'resonance-cooldown-reduction' && statKey === 'cooldownReductionPct'
+          && path.startsWith('data/resonance-effects.json.effects[');
+        if (!attributeKeys.has(statKey) && !resonanceCooldown) errors.push(`${path}.stats: 未定義屬性 ${statKey}。`);
         if (typeof amount !== "number" || !Number.isFinite(amount)) errors.push(`${path}.stats.${statKey}: 屬性值必須是有限數字。`);
       }
     } else validateStats(child, `${path}.${key}`);
@@ -247,6 +249,13 @@ if (simulatorOptions) {
 
 const iceSets = documents.get("data/equipment/right-ice-set-effects.json");
 if (iceSets) {
+  const rightIce = documents.get("data/equipment/right-ice.json");
+  for (const entry of [...(rightIce?.items ?? []), ...iceSets.effects]) {
+    const reduction = entry.cooldownReductionPct;
+    if (reduction !== undefined && (!Number.isFinite(reduction) || reduction < 0)) {
+      errors.push(`右冰 ${entry.id} 的冷卻減少必須為非負有限數值。`);
+    }
+  }
   const ids = new Set();
   for (const {id, name} of iceSets.series ?? []) {
     if (!id || !name || ids.has(id)) errors.push(`右冰系列缺少名稱或 ID 重複：${id}`);

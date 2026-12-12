@@ -951,9 +951,10 @@ test('TB + GB/CU/EW/DB/CA/MO 的完整屬性投影包含 1 支線所有技能傷
   const fx=resolveSpiritRecordEffects(data.spiritRecord,'TB','physical',selected);
   for(const[name,key,value]of[['敏銳','polarizationPct',3],['巨人審判者','strongerPct',2],['動武','heatPct',2],['扭曲的視線','bleedDamagePct',2]])assert.equal(fx.find(e=>e.sourceId==='spirit-record:trait:'+name).stats[key],value);
 });
-test('賦靈錄全部八種傷害特性在 0–6 個門檻與物魔限制正確，選項不重複計數',async()=>{
+test('賦靈錄八種傷害特性及納斯德研究在 0–6 個門檻與物魔限制正確，選項不重複計數',async()=>{
   const {spiritRecord:doc}=await loadData();
   const oracle={
+    '納斯德研究':['cooldownReductionPct',[0,0,2,2,4,4,4]],
     '敏銳':['polarizationPct',[0,0,0,3,3,3,5]],'巨人審判者':['strongerPct',[0,0,2,2,3,5,3]],'動武':['heatPct',[0,0,2,2,3,5,3]],
     '扭曲的視線':['bleedDamagePct',[0,0,2,2,2,2,2]],'物理特化':['doubleAttackPct',[0,0,1,1,3,3,3]],'魔法特化':['doubleAttackPct',[0,0,1,1,3,3,3]],'時空':['defenseIgnorePct',[0,0,2,2,2,2,2]],'魔族':['adaptabilityPct',[0,0,2,2,2,2,2]]
   };

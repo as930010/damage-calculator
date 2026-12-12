@@ -20,6 +20,7 @@ export interface EquipmentCatalogItem {
   description?: string;
   /** Supplemental player-facing text shown on this item’s picker option. */
   pickerDescription?: string;
+  cooldownReductionPct?: number;
   /** Maintainer-only formula notes; never shown in the UI. */
   developerNote?: string;
   stats?: Readonly<Record<string, number>>;

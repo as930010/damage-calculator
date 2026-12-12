@@ -48,6 +48,15 @@
         "adaptabilityPct": 1
       },
       "settingKey": "Resonance.Adapt.Points"
+    },
+    {
+      "id": "resonance-cooldown-reduction",
+      "name": "冷卻減少",
+      "multiplier": 0.2,
+      "stats": {
+        "cooldownReductionPct": 1
+      },
+      "settingKey": "Resonance.CooldownReduction.Points"
     }
   ]
 }

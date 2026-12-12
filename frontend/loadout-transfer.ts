@@ -390,9 +390,11 @@ export function parseLoadoutJson(json: string, current: LoadoutState, data: Tran
     return { state: profile.loadout, name: profile.name, ...(Object.hasOwn(profile,'baseline') ? {baseline: profile.baseline} : {}), clearedFields: [], exact: true };
   }
   if (raw.format === 'damage-calculator-loadout' && (raw.formatVersion === 4 || raw.formatVersion === 5)) {
-    const state = snapshot(decodeSingle(raw));
+    const decoded = decodeSingle(raw);
+    const state = snapshot(decoded, { readPreviousHeadCooldown: true });
+    const clearedFields = Object.keys(decoded.values).filter(field => !Object.hasOwn(state.values, field));
     assertCatalogSelections(data, state.values);
-    return { state, clearedFields: [], exact: true };
+    return { state, clearedFields, exact: true };
   }
   return deserializeLoadout(raw, current, data, suppliedIndex);
 }

@@ -1,3 +1,4 @@
+import { headCooldownStoneAttribute, headCooldownStoneRolls } from '../calculation/equipment-effects.ts';
 import { legacyCatalogId } from './legacy-catalog.ts';
 import { catalogIdentity, resetCatalogIdentity } from './catalog-identity.ts';
 import type { EquipmentCatalogItem, SimulatorEquipmentSelectionMapping } from '../calculation/equipment-catalog.ts';
@@ -183,6 +184,9 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
       let choices = idChoices.get(ids);
       if (!choices) { choices = memoizeChoices(() => [...ids.keys()]); idChoices.set(ids, choices); }
       return choices();
+    }
+    if (fieldId === 'MasterBeast.Head.CustomValue' && values['MasterBeast.Head.CustomAttribute'] === headCooldownStoneAttribute) {
+      return headCooldownStoneRolls;
     }
     const custom = resolvers.get(fieldId);
     if (custom) return custom(values);

@@ -1,3 +1,4 @@
+import { headCooldownStoneAttribute } from '../calculation/equipment-effects.ts';
 import { archiveLimit, encodeLibrary, decodeLibrary, parseArchiveJson } from './loadout-archive.ts';
 import { isFieldId } from './field-ids.ts';
 import { upgradeCatalogState } from './legacy-catalog.ts';
@@ -40,11 +41,19 @@ function canonical(value: unknown): string {
   if (result === undefined) throw new ProfileError('invalid-data', '配裝含無法保存的資料。');
   return result;
 }
-export function snapshot(value: unknown): LoadoutState {
-  const raw = canonical(value);
+export function snapshot(value: unknown, options: { readPreviousHeadCooldown?: boolean } = {}): LoadoutState {
+  let raw = canonical(value);
+  const candidate = JSON.parse(raw) as LoadoutState | null;
+  if (options.readPreviousHeadCooldown && candidate?.values?.['MasterBeast.Head.CustomAttribute'] === headCooldownStoneAttribute) {
+    const roll = candidate.values['MasterBeast.Head.CustomValue'];
+    const previous = typeof roll === 'number' || typeof roll === 'string' ? Number(roll) : NaN;
+    if (previous >= 5.5 && previous <= 8 && Number.isInteger(previous * 2) && String(previous) === String(roll)) {
+      delete candidate.values['MasterBeast.Head.CustomValue'];
+      raw = canonical(candidate);
+    }
+  }
   const parsed = parseStateDocument(raw);
-  const candidate = JSON.parse(raw) as LoadoutState;
-  if (!parsed || !candidate.values || Array.isArray(candidate.values) || typeof candidate.values !== 'object') {
+  if (!parsed || !candidate?.values || Array.isArray(candidate.values) || typeof candidate.values !== 'object') {
     throw new ProfileError('invalid-data', '配裝必須是完整有效的 配裝狀態。');
   }
   for (const [key, item] of Object.entries(candidate.values)) {
@@ -98,7 +107,7 @@ function validateProfileStore(data: LoadoutProfileStore): LoadoutProfileStore {
       if (Date.parse(profile.updatedAt) < Date.parse(profile.createdAt)) throw Error();
       for (const [field,value] of [['loadout',profile.loadout],['baseline',profile.baseline]] as const) {
         if (field === 'baseline' && value == null) continue;
-        try { profile[field] = snapshot(value); }
+        try { profile[field] = snapshot(value, { readPreviousHeadCooldown: true }); }
         catch (error) { throw new ProfileError('invalid-data','「' + name + '」的 ' + field + ' 無效。' + (error instanceof ProfileError ? error.message : '請檢查資料格式。')); }
       }
       if (Object.keys(profile).some(key => !['id','name','loadout','baseline','createdAt','updatedAt'].includes(key))) throw Error();

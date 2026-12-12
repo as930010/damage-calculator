@@ -38,8 +38,8 @@ test('推薦穿搭只顯示有效屬性總差，不逐項列出裝備來源', ()
   const after = projection({ attack: 135, double: 12.5, polarization: 19,
     critProduct: 0.08, stronger: 0, multiplier: 1.12 });
   assert.deepEqual(attributeDifferences(data, 'test', before, after), [
-    '攻擊力 +35', '雙攻 +2.5%', '兩極化 −1%', '致命傷害 +3%',
-    '強者 −3%', '乘算效果倍率 +0.04×',
+    '攻擊力 +35', '雙攻 +2.5%', '兩極化 -1%', '致命傷害 +3%',
+    '強者 -3%', '乘算效果倍率 +0.04×',
   ]);
   assert.deepEqual(attributeDifferences(data, 'test', before, before), []);
 });

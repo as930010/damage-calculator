@@ -9,6 +9,7 @@
   "effects": [
     {
       "id": "right-ice-set-effects-eb590d92a2b9",
+      "cooldownReductionPct": 5,
       "requiredPieces": {
         "operator": "exactly",
         "count": 3
@@ -27,6 +28,7 @@
     },
     {
       "id": "right-ice-set-effects-c979fe541d3c",
+      "cooldownReductionPct": 5,
       "requiredPieces": {
         "operator": "atLeast",
         "count": 4
@@ -104,6 +106,7 @@
     },
     {
       "id": "right-ice-set-effects-68641ac41a43",
+      "cooldownReductionPct": 5,
       "requiredPieces": {
         "operator": "atLeast",
         "count": 3
@@ -403,6 +406,7 @@
     },
     {
       "id": "right-ice-set-effects-aa7966721de3",
+      "cooldownReductionPct": 5,
       "requiredPieces": {
         "operator": "exactly",
         "count": 2
@@ -421,6 +425,7 @@
     },
     {
       "id": "right-ice-set-effects-6bf10c0db76c",
+      "cooldownReductionPct": 5,
       "requiredPieces": {
         "operator": "atLeast",
         "count": 3
@@ -458,6 +463,7 @@
     },
     {
       "id": "right-ice-set-effects-9e01ffacad37",
+      "cooldownReductionPct": 5,
       "requiredPieces": {
         "operator": "atLeast",
         "count": 3
@@ -477,6 +483,7 @@
     },
     {
       "id": "right-ice-set-effects-0bffe8b2686f",
+      "cooldownReductionPct": 5,
       "requiredPieces": {
         "operator": "exactly",
         "count": 2
@@ -495,6 +502,7 @@
     },
     {
       "id": "right-ice-set-effects-e08dcb21e78c",
+      "cooldownReductionPct": 5,
       "requiredPieces": {
         "operator": "atLeast",
         "count": 3

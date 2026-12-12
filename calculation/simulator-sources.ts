@@ -8,6 +8,7 @@ import type {
 } from "./equipment-catalog.ts";
 import {
   circuitBoardStatKeys,
+  damageContributions,
   resolveArmorAppraisals,
   resolveAtmaSetEffects,
   resolveCircuitBoardEffects,
@@ -171,7 +172,7 @@ export function resolveSupplementalSimulatorSources(
   const growth = resolveWeaponGrowth(documents.weaponGrowth, selections.weaponGrowthLevel);
   if (growth) groups.shared.push(growth);
 
-  groups.shared.push(
+  groups.shared.push(...damageContributions([
     ...resolveResonanceEffects(documents.resonance, selections.resonanceValues ?? {}),
     ...resolveRaidSetEffects(
       documents.raidSets,
@@ -190,7 +191,7 @@ export function resolveSupplementalSimulatorSources(
       selections.attackType,
       selections.spiritRecordNames ?? [],
     ),
-  );
+  ]));
 
   const circuitBoard = resolveCircuitBoardEffects(
     documents.circuitBoard,

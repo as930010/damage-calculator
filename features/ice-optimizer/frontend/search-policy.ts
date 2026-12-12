@@ -1,3 +1,4 @@
+import { cooldownIndex } from '../../../frontend/right-ice-cooldown.ts';
 import { iceSlots } from './series-order.ts';
 import type { GameData } from '../../../frontend/data.ts';
 
@@ -9,6 +10,33 @@ export interface IceSearchConstraints {
   /** IDs of active effects identifying required set series. */
   requiredSetEffectIds?: readonly string[];
   allowedSeries?: readonly string[];
+  minimumCooldownReductionPct?: number;
+}
+
+export const cooldownStep = 5;
+export const cooldownUnavailable = '目前搜尋條件下無法達到指定冷卻減少。';
+
+export function cooldownUpperBound(data: GameData) {
+  const { fields, effects } = cooldownIndex(data);
+  const items = fields.reduce((sum, { items }) =>
+    sum + Math.max(0, ...Array.from(items.values(), entry => entry.item?.cooldownReductionPct ?? 0)), 0);
+  const bySeries = new Map<string, number>();
+  for (const effect of effects.values()) {
+    if (effect.active && effect.cooldownReductionPct) {
+      bySeries.set(effect.seriesId, Math.max(bySeries.get(effect.seriesId) ?? 0, effect.cooldownReductionPct));
+    }
+  }
+  return items + [...bySeries.values()].sort((a, b) => b - a)
+    .slice(0, data.rightIceSets.maxSelectedSets).reduce((sum, value) => sum + value, 0);
+}
+
+export function minimumCooldown(data: GameData, constraints: IceSearchConstraints) {
+  const value = constraints.minimumCooldownReductionPct;
+  if (value === undefined || value === 0) return 0;
+  if (!Number.isFinite(value) || value < 0 || value % cooldownStep !== 0 || value > cooldownUpperBound(data)) {
+    throw new RangeError('冷卻減少需求無效，請重新選擇。');
+  }
+  return value;
 }
 
 export function iceSeriesOrder(data: GameData): string[] {
@@ -87,7 +115,8 @@ export function createIceSeriesDomains(data: GameData, currentChoices: Readonly<
 
 /** Keeps the policy snapshot serializable and detached from a caller's mutable constraints. */
 export function snapshotIceSearchConstraints(constraints: IceSearchConstraints = {}): IceSearchConstraints {
-  return { fixedFields: [...(constraints.fixedFields ?? [])], requiredItemIds: { ...constraints.requiredItemIds },
+  return { minimumCooldownReductionPct: constraints.minimumCooldownReductionPct === undefined ? 0 : constraints.minimumCooldownReductionPct,
+    fixedFields: [...(constraints.fixedFields ?? [])], requiredItemIds: { ...constraints.requiredItemIds },
     requiredSetEffectIds: [...(constraints.requiredSetEffectIds ?? [])],
     allowedSeries: constraints.allowedSeries === undefined ? undefined : [...constraints.allowedSeries] };
 }

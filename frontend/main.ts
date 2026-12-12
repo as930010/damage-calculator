@@ -1,3 +1,6 @@
+import { headCooldownStoneAttribute, headCooldownStoneRolls } from '../calculation/equipment-effects.ts';
+import { RESONANCE_INPUT_MAX_POINTS } from '../calculation/resonance-input.ts';
+import { cooldownDescription } from './right-ice-cooldown.ts';
 import { catalogIdentity, catalogLabel, assertCatalogSelections } from './catalog-identity.ts';
 import { ProfileDraft } from './profile-draft.ts';
 import { mountProfileManager } from './loadout-profiles-ui.ts';
@@ -353,6 +356,7 @@ async function start() {
   const summary = createEquipmentStatSummary(data.attributes.attributes);
   const pickerChoices = createPickerChoices(catalogIndex, data.mapping.magicStoneSelections.catalogFile, summary);
   const { options, magicStoneChoices, validationChoices } = pickerChoices;
+  const headCooldownStoneChoices = headCooldownStoneRolls.map(value => ({ value: String(value), label: `${value}%` }));
   const titleChoices = data.otherEffects.titles.map(({id, name}) => ({value: id, label: name}));
   const classPickerChoices = Object.freeze(catalogIndex.activeClasses.map(entry => Object.freeze({ value: entry.id, label: entry.name })));
   const equipmentPickerChoices = new Map<string, readonly PickerOption[]>();
@@ -499,6 +503,13 @@ async function start() {
           else delete state.values[beastSkill.value];
         }
       }
+      // Clear a roll when switching between the two head spirit stone ranges.
+      if (fieldId === 'MasterBeast.Head.CustomAttribute' && val(fieldId) !== value
+        && (val(fieldId) === headCooldownStoneAttribute || value === headCooldownStoneAttribute)) {
+        const rollField = 'MasterBeast.Head.CustomValue';
+        const validRolls = catalogIndex.resolveFieldChoices(rollField, { ...state.values, [fieldId]: value });
+        if (!validRolls?.some(roll => String(roll) === val(rollField))) delete state.values[rollField];
+      }
       state.values[fieldId] = value;
       if (weaponEngravingSlots.some(slot => slot.effectField === fieldId)) clearInvalidWeaponEngravingFields(state.values);
       if (transformSlot) {
@@ -555,6 +566,15 @@ async function start() {
     const allowedNames = [...availableNames.filter(name => name !== 'ice-series-01'), ...availableNames.filter(name => name === 'ice-series-01')];
     const defaultOrder = new Map(allowedNames.map((name, index) => [name, index]));
     const equippedCounts = getEquippedRightIceSetCounts();
+    const descriptionsBySeries = new Map<string, Map<string, number>>();
+    const describedEffects = data.rightIceSets.effects.filter(effect => effect.active && effect.cooldownReductionPct);
+    for (const effect of describedEffects.sort((a, b) => a.requiredPieces.count - b.requiredPieces.count)) {
+      const description = cooldownDescription(effect.cooldownReductionPct);
+      const descriptions = descriptionsBySeries.get(effect.seriesId) ?? new Map<string, number>();
+      // A cumulative tier can repeat an earlier tier's description.
+      if (!descriptions.has(description)) descriptions.set(description, effect.requiredPieces.count);
+      descriptionsBySeries.set(effect.seriesId, descriptions);
+    }
     const selectedNames = fields.map(val);
     disposePickers(root); root.replaceChildren();
     fields.forEach((fieldId, index) => {
@@ -564,7 +584,11 @@ async function start() {
         .sort((left, right) => (equippedCounts.get(right) ?? 0) - (equippedCounts.get(left) ?? 0) || defaultOrder.get(left)! - defaultOrder.get(right)!)
         .map(name => {
           const pieceCount = equippedCounts.get(name) ?? 0;
-          return { value: name, label: identity.series.get(name)!.name, ...(pieceCount > 0 ? { detail: `目前選擇 ${pieceCount} 件` } : {}) };
+          const detail = pieceCount > 0 ? [`目前選擇 ${pieceCount} 件`] : [];
+          for (const [description, pieces] of descriptionsBySeries.get(name) ?? []) {
+            detail.push(`${pieces}set：${description}`);
+          }
+          return { value: name, label: identity.series.get(name)!.name, ...(detail.length ? { detail: detail.join(' · ') } : {}) };
         });
       const picker = createPicker(`套效選擇 ${index + 1}`, choices, selectedNames[index], value => {
         state.values[fieldId] = value;
@@ -932,9 +956,8 @@ async function start() {
     field(atma, '亞特瑪屬性', 'Atma.Element', options(catalogIndex.resolveFieldChoices('Atma.Element', state.values) as readonly string[]));
     field(atma, '亞特瑪顏色', 'Atma.Color', options(catalogIndex.resolveFieldChoices('Atma.Color', state.values) as readonly string[]));
             const resonance = group('共鳴輸入', '輸入已分配的共鳴點，例如適應力點滿應該填100而非7。');
-            const resonanceLimits: Record<string, number> = { 雙攻: 999, 技傷: 100, 適應: 100, 兩極: 50, B傷: 50 };
             for (const effect of data.resonance.effects) {
-              numeric(resonance, attributeLabel(effect.name), effect.settingKey, false, { min: 0, max: resonanceLimits[effect.name] ?? 999, step: 1, integer: true });
+              numeric(resonance, attributeLabel(effect.name), effect.settingKey, false, { min: 0, max: RESONANCE_INPUT_MAX_POINTS[effect.settingKey], step: 1, integer: true });
             }
     const spirit = group('賦靈錄');
     const spiritClassCodes = catalogIndex.spiritClassCodes;
@@ -1106,7 +1129,10 @@ async function start() {
       const [attributeField, valueField] = slot.stoneFields;
       const stoneGrid = attributeValueGrid(stone);
       field(stoneGrid, '精靈石屬性', attributeField, options(data.masterBeast.customAttributeOptions[slot.stoneCategory]), true);
-      field(stoneGrid, '精靈石數值（%）', valueField, validationChoices(valueField, true), false, val(attributeField) === '' || val(attributeField) === '無關傷害');
+      const attribute = val(attributeField);
+      const rolls = slot.stoneCategory === 'head' && attribute === headCooldownStoneAttribute
+        ? headCooldownStoneChoices : validationChoices(valueField, true);
+      field(stoneGrid, '精靈石數值（%）', valueField, rolls, false, attribute === '' || attribute === '無關傷害');
     } else {
       stone.insertAdjacentHTML('beforeend', `<p class="panel-note">盔甲精靈石的個別屬性不影響傷害，無需設定。精靈石套裝增幅 ${fmt(data.masterBeast.armorSpiritStoneSetEffect.multiplicativeDamagePct)}% 已預設套用。</p>`);
     }
@@ -1247,7 +1273,7 @@ async function start() {
       if (!choices) {
         choices = Object.freeze(items.map(item => Object.freeze({
           value: item.id, label: catalogLabel(data, selectionField, item.id),
-          detail: [summary(item.stats ?? {}), item.pickerDescription].filter(Boolean).join(' · '),
+          detail: [summary(item.stats ?? {}), item.pickerDescription, cooldownDescription(item.cooldownReductionPct)].filter(Boolean).join(' · '),
         })));
         equipmentPickerChoices.set(selectionField, choices);
       }

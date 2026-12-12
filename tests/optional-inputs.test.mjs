@@ -3,6 +3,61 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRuntime, gameData } from './loadout-evaluation-harness.mjs';
 import { uiPage, stateA, workloadActions } from './ui-update-harness.mjs';
+import { upgradeCatalogState } from '../dist/frontend/legacy-catalog.js';
+
+test('屬性卡依閱讀順序排列，冷卻減少可在武器待補時獨立比較', async () => {
+  const baseline = upgradeCatalogState(structuredClone(stateA));
+  const state = structuredClone(baseline);
+  state.values['Right.Ice.Arm'] = 'right-ice-67c0ec54a812';
+  Object.assign(state.values, {
+    'Resonance.CooldownReduction.Points': 100,
+    'MasterBeast.Head.CustomAttribute': '所有技能冷卻', 'MasterBeast.Head.CustomValue': '5',
+    'SpiritRecord.Class.1': 'CS', 'SpiritRecord.Class.4': 'DN',
+  });
+  delete state.values['Weapon.ENHC'];
+  const page = await uiPage(state, baseline);
+  try {
+    const { document } = page.dom.window;
+    const cards = [...document.querySelectorAll('#results .stat')];
+    assert.deepEqual(cards.map(card => card.querySelector('summary span, p').textContent), [
+      '攻擊力', '攻擊力等級', '攻擊力%', '強烈技傷%', '超越技傷%', '所有技能傷害%',
+      '致命傷害%', 'Boss傷害%', '無視防禦%', '兩極化%', '流血%', '技能類攻%',
+      '強者（Boss 體力 > 50%）', '排熱（Boss 體力 ≤ 50%）', '100%血殺%',
+      '適應力%', '超適應力%', '乘算效果', '重置冷卻%', '冷卻減少%', '實戰致命一擊機率', '實戰極大化',
+    ]);
+    const skillDamageLabels = [...cards[5].querySelectorAll('.stat-source-row > span')].map(node => node.textContent);
+    assert.deepEqual(skillDamageLabels.filter(label => label.startsWith('賦靈錄')), ['賦靈錄', '賦靈錄加成：2支線']);
+    assert.match(cards[17].textContent, /待補輸入/);
+    assert.equal(cards[19].querySelector('summary strong').textContent, '35%');
+    assert.deepEqual([...cards[19].querySelectorAll('summary small')].map(node => node.textContent), ['超出上限 6%', '+26%']);
+    assert.equal(cards[19].querySelector('.cap-overflow').getAttribute('role'), 'status');
+    assert.match(cards[19].textContent, /日冕．灼耀花仙（支援）/);
+    assert.match(cards[19].textContent, /紫霄花郎（手臂）/);
+    assert.match(cards[19].textContent, /來源合計 41%，適用上限後為 35%/);
+    assert.match(cards[19].textContent, /基準 9% → 目前 35%，差異 \+26%/);
+    assert.deepEqual([...cards[19].querySelectorAll('.stat-source-row')].slice(2).map(row => row.textContent), [
+      '共鳴：冷卻減少+20%', '聖獸頭飾精靈石：所有技能冷卻+5%', '賦靈錄+2%', '賦靈錄加成：納斯德研究+4%',
+    ]);
+  } finally { page.close(); }
+});
+
+test('冷卻減少比較為基準和目前配置各自套用 35% 上限', async () => {
+  const baseline = upgradeCatalogState(structuredClone(stateA));
+  Object.assign(baseline.values, {
+    'Right.Ice.Arm': 'right-ice-67c0ec54a812', 'Resonance.CooldownReduction.Points': 100,
+    'MasterBeast.Head.CustomAttribute': '所有技能冷卻', 'MasterBeast.Head.CustomValue': '5',
+  });
+  const current = structuredClone(baseline);
+  current.values['Resonance.CooldownReduction.Points'] = 65;
+  const page = await uiPage(current, baseline);
+  try {
+    const card = page.dom.window.document.querySelector('[data-disclosure-key="stat:cooldownReductionPct"]');
+    assert.equal(card.querySelector('summary strong').textContent, '32%');
+    assert.equal(card.querySelector('.cap-overflow'), null);
+    assert.equal(card.querySelector('.negative').textContent, '−3%');
+    assert.match(card.textContent, /基準 35% → 目前 32%，差異 −3%/);
+  } finally { page.close(); }
+});
 
 const rowsField = 'Left.Armor.Gloves.Circuit.Rows';
 const upperAttribute = 'Left.Armor.Upper.Circuit.Attribute';
@@ -95,7 +150,7 @@ test('upper circuit reset chance can be edited and survives export, import and r
     input(page, controls(page)[0], '12');
     assert.equal(controls(page)[0].value, '12');
     const resetTotal = () => document.querySelector('#results [data-disclosure-key="stat:cooldownResetPct"]');
-    assert.equal(resetTotal().nextElementSibling.dataset.disclosureKey, 'multiplicative-effect');
+    assert.equal(resetTotal().nextElementSibling.dataset.disclosureKey, 'stat:cooldownReductionPct');
     assert.equal(resetTotal().querySelector('summary span').textContent, '重置冷卻%');
     assert.equal(resetTotal().querySelector('summary strong').textContent, '12%');
     assert.equal(document.querySelector('#damage-result').innerHTML, result);

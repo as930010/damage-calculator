@@ -65,6 +65,17 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
       const active = workers.at(-1);
       try { await run(active); } finally { cancel.click(); }
     });
+    await scenario('Only a visible negative percentage uses the loss color, including ties', active => {
+      for (const [ratio, expected] of [[0.99729, '-0.271%'], [0.9999999, '0.000%'], [1, '0.000%'], [1.01, '1.000%'], [null, '—']]) {
+        const damage = baselineDamage * (ratio ?? 1);
+        active.send('progress', { progress: { ...progress([a]), baselineDamage: ratio === null ? 0 : baselineDamage,
+          results: [{ ...a, damage, alternatives: [{ ...a, damage }, { ...b, damage }] }] } });
+        const header = document.querySelector('.optimizer-result-header');
+        assert.ok(header.textContent.includes('相對目前配裝 ' + expected), header.textContent);
+        assert.deepEqual([...header.querySelectorAll('.optimizer-loss')].map(node => node.textContent),
+          expected.startsWith('-') ? [expected] : []);
+      }
+    });
     await scenario('Progress retains multiple disclosures and Summary focus without scrolling focus', active => {
       emit(active, [a, b, c]);
       detailAt(0).open = true; detailAt(2).open = true;
@@ -215,6 +226,30 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
     assert.equal(tieDetails[0].querySelectorAll('.optimizer-apply').length, 2,
       'each alternative remains individually applicable');
 
+    const minimum = document.querySelector('#minimum-cooldown');
+    const setMinimum = value => {
+      minimum.value = value;
+      minimum.dispatchEvent(new dom.window.Event('change'));
+    };
+    assert.equal(minimum.value, '0');
+    assert.deepEqual([...minimum.options].map(option => option.value), ['0', '5', '10', '15', '20', '25']);
+    setMinimum('10');
+    assert.ok([...document.querySelectorAll('.optimizer-apply')].every(button => button.disabled));
+    assert.equal(dom.window.sessionStorage.getItem('dab-ice-optimizer-result-v1'), null);
+    start.click();
+    const limited = workers.at(-1);
+    assert.equal(limited.request.constraints.minimumCooldownReductionPct, 10);
+    setMinimum('25');
+    assert.equal(limited.terminated, true);
+    limited.send('complete', { result });
+    assert.equal(document.querySelector('#optimizer-results').childElementCount, 0);
+    assert.equal(start.disabled, true);
+    assert.match(document.querySelector('#constraint-status').textContent, /無法達到指定冷卻減少/);
+    assert.equal(JSON.parse(dom.window.sessionStorage.getItem('dab-ice-optimizer-conditions-v2')).minimumCooldownReductionPct, 25);
+    document.querySelector('#constraint-clear').click();
+    assert.equal(minimum.value, '0');
+    start.click();
+    workers.at(-1).send('complete', { result });
     const setSelect = document.querySelector('#required-set');
     const requiredId = setSelect.value;
     document.querySelector('#set-add').click();

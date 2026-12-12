@@ -380,6 +380,7 @@
     "head": [
       "致命一擊",
       "極大化",
+      "所有技能冷卻",
       "無關傷害"
     ],
     "necklace": [
@@ -439,6 +440,7 @@
     }
   },
   "statKeyByAttributeName": {
+    "所有技能冷卻": "cooldownReductionPct",
     "致命一擊": "critRatePct",
     "致命一擊%": "critRatePct",
     "極大化": "extremizationPct",

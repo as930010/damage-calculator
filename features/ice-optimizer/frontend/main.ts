@@ -1,3 +1,4 @@
+import { cooldownDescription, rightIceCooldown, type CooldownSource } from '../../../frontend/right-ice-cooldown.ts';
 import { legacyCatalogId } from '../../../frontend/legacy-catalog.ts';
 import { catalogLabel, catalogIdentity } from '../../../frontend/catalog-identity.ts';
 import { createBattleDefenseStore } from '../../../frontend/battle-defense-state.ts';
@@ -11,7 +12,7 @@ import type { LoadoutState } from '../../../frontend/state.ts';
 import { attributeDifferences } from './attribute-differences.ts';
 import { describeIceSearchStatus, generateThreeSetStructures, isThreeSetIceCandidate, sameDamage } from './search.ts';
 import type { IceProgress, IceResultAlternative, IceSearchResult } from './search.ts';
-import { iceSeriesOrder, requiredIceSetNames, snapshotIceSearchConstraints } from './search-policy.ts';
+import { cooldownStep, cooldownUpperBound, cooldownUnavailable, iceSeriesOrder, requiredIceSetNames, snapshotIceSearchConstraints } from './search-policy.ts';
 import type { IceSearchConstraints } from './search-policy.ts';
 
 const battleDefense = createBattleDefenseStore(window);
@@ -28,6 +29,7 @@ const titleNumberFormatter = new Intl.NumberFormat('zh-TW', { maximumFractionDig
 const startButton = document.querySelector<HTMLButtonElement>('#optimizer-start')!;
 const cancelButton = document.querySelector<HTMLButtonElement>('#optimizer-cancel')!;
 const clearButton = document.querySelector<HTMLButtonElement>('#optimizer-clear')!;
+const minimumSelect = document.querySelector<HTMLSelectElement>('#minimum-cooldown')!;
 const fixedSlot = document.querySelector<HTMLSelectElement>('#fixed-slot')!;
 const fixedItem = document.querySelector<HTMLSelectElement>('#fixed-item')!;
 const fixedAdd = document.querySelector<HTMLButtonElement>('#fixed-add')!;
@@ -82,8 +84,11 @@ const stopWorker = () => {
   worker = null;
   setRunning(false);
 };
-const relativeGain = (value: number, baseline: number) => baseline > 0
-  ? ((value / baseline - 1) * 100).toFixed(3) + '%' : '—';
+const relativeGain = (value: number, baseline: number) => {
+  if (!(baseline > 0)) return '—';
+  const rounded = ((value / baseline - 1) * 100).toFixed(3);
+  return (rounded === '-0.000' ? '0.000' : rounded) + '%';
+};
 
 const conditionKey = (value: IceSearchConstraints) => JSON.stringify(snapshotIceSearchConstraints(value));
 function refreshConditionOptions() {
@@ -117,6 +122,18 @@ function refreshConditionOptions() {
   rangeClear.disabled = !available.length;
   rangeClear.textContent = allSelected ? '取消全選' : '全選';
   rangeCount.textContent = `（已選 ${checked.length} 組）`;
+  const minimum = conditions.minimumCooldownReductionPct === undefined ? 0 : conditions.minimumCooldownReductionPct;
+  minimumSelect.replaceChildren();
+  addOption(minimumSelect, '僅考慮傷害', '0');
+  const upper = cooldownUpperBound(data);
+  for (let value = cooldownStep; value <= upper; value += cooldownStep) {
+    addOption(minimumSelect, `至少 ${value}%`, String(value));
+  }
+  minimumSelect.value = String(minimum);
+  if (!Number.isFinite(minimum) || minimumSelect.selectedIndex < 0) {
+    addOption(minimumSelect, '需求無效，請重新選擇', '');
+    minimumSelect.value = '';
+  }
   const previousSlot = fixedSlot.value;
   fixedSlot.replaceChildren();
   for (const entry of selections.filter(entry => !(entry.selectionField in fixed))) {
@@ -138,7 +155,7 @@ function refreshConditionOptions() {
     row.append(label, remove); fixedList.append(row);
   }
   const selected = conditions.requiredSetEffectIds ?? [];
-  conditionSummary.textContent = `已選套裝 ${available.filter(name => checked.includes(name)).length}／${available.length} 組 · 固定 ${Object.keys(fixed).length} · 必選套效 ${selected.length}`;
+  conditionSummary.textContent = `已選套裝 ${available.filter(name => checked.includes(name)).length}／${available.length} 組 · 固定 ${Object.keys(fixed).length} · 必選套效 ${selected.length}${minimum ? ` · 冷卻減少至少 ${minimum}%` : ''}`;
   const autoSets = selected.map(id => data.rightIceSets.effects.find(effect => effect.active && effect.id === id)?.seriesId).filter((name): name is string => Boolean(name) && !checked.includes(name!));
   const notice = document.querySelector<HTMLElement>('#required-series-notice')!;
   notice.textContent = autoSets.length ? `必選套效納入：${autoSets.map(id => catalogIdentity(data).series.get(id)!.name).join('、')}` : '';
@@ -160,7 +177,7 @@ function refreshConditionOptions() {
     remove.addEventListener('click', () => { conditions = { ...conditions, requiredSetEffectIds: selected.filter(item => item !== id) }; conditionsChanged(); });
     row.append(label, remove); setList.append(row);
   }
-  conditionClear.disabled = !Object.keys(fixed).length && !selected.length && (conditions.allowedSeries === undefined || (conditions.allowedSeries.length === defaults.length && defaults.every(name => conditions.allowedSeries!.includes(name))));
+  conditionClear.disabled = minimum === 0 && !Object.keys(fixed).length && !selected.length && (conditions.allowedSeries === undefined || (conditions.allowedSeries.length === defaults.length && defaults.every(name => conditions.allowedSeries!.includes(name))));
 }
 
 function refreshFixedItems() {
@@ -184,6 +201,7 @@ function validateConditions() {
     const choices = Object.fromEntries(gameData.mapping.selections.filter(entry => entry.catalogFile === 'equipment/right-ice.json')
       .map(entry => [entry.selectionField, String(state.values[entry.selectionField] ?? '')]));
     if (!generateThreeSetStructures(gameData, choices, conditions, 1).seeds.length) {
+      if (conditions.minimumCooldownReductionPct) throw new RangeError(cooldownUnavailable);
       throw new RangeError('目前勾選系列、固定裝備與必選套效無法同時達成三組至少 3set，請調整搜尋條件。');
     }
     conditionsValid = true;
@@ -208,6 +226,11 @@ function conditionsChanged() {
     ? '搜尋條件已變更；原結果僅供檢視，請重新搜尋後再套用。'
     : '搜尋條件已更新。';
 }
+minimumSelect.addEventListener('change', () => {
+  if (!minimumSelect.value) return;
+  conditions = { ...conditions, minimumCooldownReductionPct: Number(minimumSelect.value) };
+  conditionsChanged();
+});
 fixedSlot.addEventListener('change', refreshFixedItems);
 rangeClear.addEventListener('click', () => {
   if (!gameData) return;
@@ -321,12 +344,13 @@ function renderResults(data: GameData,
   const restoreView = preserveResultView();
   results.replaceChildren();
   const ice = data.mapping.selections.filter(entry => entry.catalogFile === 'equipment/right-ice.json');
+  const identity = catalogIdentity(data);
   const labels = new Map(data.layout.slots
     .filter(slot => slot.selectionField)
     .map(slot => [slot.selectionField!, slot.label]));
   const baseline = document.createElement('p');
   baseline.className = 'optimizer-caveat optimizer-baseline';
-  baseline.textContent = `目前配裝基準傷害：${formatNumber(search.baselineDamage)}`;
+  baseline.textContent = `目前配裝基準傷害：${formatNumber(search.baselineDamage)} · 冷卻減少 ${rightIceCooldown(data, base.values)}%`;
   results.append(baseline);
   const baselineProjection = running ? null : projectDamage(data, base);
   for (const [index, item] of search.results.entries()) {
@@ -354,7 +378,12 @@ function renderResults(data: GameData,
       state.append(gain, detail);
       header.append(title, state);
     } else {
-      gain.textContent = `相對目前配裝 ${relativeGain(item.damage, search.baselineDamage)}`;
+      const relative = relativeGain(item.damage, search.baselineDamage);
+      gain.textContent = '相對目前配裝 ';
+      const percentage = document.createElement('span');
+      percentage.textContent = relative;
+      if (relative.startsWith('-')) percentage.className = 'optimizer-loss';
+      gain.append(percentage);
       if (index === 0) {
         const state = document.createElement('div');
         state.className = 'optimizer-result-state';
@@ -405,6 +434,18 @@ function renderResults(data: GameData,
     for (const group of displayGroups) {
       const grouped = group.alternatives;
       const alternative = grouped[0];
+      const sources: CooldownSource[] = [];
+      const cooldown = rightIceCooldown(data, alternative.choices, alternative.seriesIds, sources);
+      const activeDescriptions = new Map<string, string>();
+      for (const { effect, valuePct } of sources) {
+        if (effect) activeDescriptions.set(effect.seriesId,
+          `${effect.requiredPieces.count}set：${cooldownDescription(valuePct)}`);
+      }
+      const enabledSets = alternative.seriesIds.map(id => {
+        const name = identity.series.get(id)!.name;
+        const description = activeDescriptions.get(id);
+        return description ? `${name}（${description}）` : name;
+      }).join('、') || '無';
       const detail = document.createElement('details');
       const summary = document.createElement('summary');
       resultControlKeys.set(summary, grouped.map(outfitUiKey));
@@ -418,14 +459,21 @@ function renderResults(data: GameData,
       };
       if (group.differingField) {
         const changedLabel = labels.get(group.differingField) ?? group.differingField;
+        const totals = grouped.map(item => rightIceCooldown(data, item.choices, item.seriesIds));
+        const sameCooldown = totals.every(total => total === cooldown);
         summary.textContent = `查看穿搭（${changedLabel}有 ${grouped.length} 種等傷害替代）`;
         for (const entry of ice) {
           const value = entry.selectionField === group.differingField
-            ? grouped.map(item => `${catalogLabel(data, entry.selectionField, item.choices[entry.selectionField]) || '未裝備'}${item.isBaseline ? '（目前配裝）' : ''}`).join(' / ')
+            ? grouped.map((item, index) => {
+              const name = catalogLabel(data, entry.selectionField, item.choices[entry.selectionField]) || '未裝備';
+              const amount = sameCooldown ? '' : `（冷卻減少 ${totals[index]}%）`;
+              return name + amount + (item.isBaseline ? '（目前配裝）' : '');
+            }).join(' / ')
             : catalogLabel(data, entry.selectionField, alternative.choices[entry.selectionField]);
           add(labels.get(entry.selectionField) ?? entry.selectionField, value);
         }
-        add('啟用右冰套效', alternative.seriesIds.length ? alternative.seriesIds.map(id => catalogIdentity(data).series.get(id)!.name).join('、') : '無');
+        add('啟用右冰套效', enabledSets);
+        if (sameCooldown) add('冷卻減少', `${cooldown}%`);
         detail.append(summary, list);
 
         const differenceRows = baselineProjection
@@ -482,7 +530,8 @@ function renderResults(data: GameData,
         : alternative.isBaseline ? '查看目前配裝' : '查看完整穿搭';
       for (const entry of ice) add(labels.get(entry.selectionField) ?? entry.selectionField,
         catalogLabel(data, entry.selectionField, alternative.choices[entry.selectionField]));
-      add('啟用右冰套效', alternative.seriesIds.length ? alternative.seriesIds.map(id => catalogIdentity(data).series.get(id)!.name).join('、') : '無');
+      add('啟用右冰套效', enabledSets);
+      add('冷卻減少', `${cooldown}%`);
       detail.append(summary, list);
       const values = { ...base.values, ...alternative.choices };
       data.rightIceSets.selectionFields.forEach((field, setIndex) => {
@@ -514,6 +563,9 @@ function renderResults(data: GameData,
     note.textContent = running
       ? '尚無優於目前配裝的合法推薦，搜尋仍在進行中…'
       : '尚無優於目前配裝的合法推薦；搜尋尚未窮舉。';
+    if (conditions.minimumCooldownReductionPct && rightIceCooldown(data, base.values) < conditions.minimumCooldownReductionPct) {
+      note.textContent = running ? '尚未找到符合需求的配置，搜尋仍在進行中…' : '本輪搜尋未找到符合需求的配置。';
+    }
     results.append(note);
   }
   setRunning(Boolean(worker));
@@ -571,7 +623,7 @@ function startSearch() {
       const message = event.data;
       if (message.type === 'progress' && message.progress) {
         const item = message.progress;
-        progress.textContent = `完整傷害計算 ${formatNumber(item.evaluated + (item.completedEvaluated ?? 0))} 次；已搜尋次數 ${formatNumber(item.budgetUsed + (item.completedBudget ?? 0))} / 100,000；${item.strategy ?? 'A'}：${item.phase}；目前最佳傷害 ${formatNumber(item.bestDamage)}。`;
+        progress.textContent = `完整傷害計算 ${formatNumber(item.evaluated + (item.completedEvaluated ?? 0))} 次；已搜尋次數 ${formatNumber(item.budgetUsed + (item.completedBudget ?? 0))} / 100,000；${item.strategy ?? 'A'}：${item.phase}；目前最佳傷害 ${item.bestDamage === null ? '尚未找到' : formatNumber(item.bestDamage)}。`;
         if (item.results && searchBaseState) {
           renderResults(gameData!, { baselineDamage: item.baselineDamage,
             baselineInScope: item.baselineInScope, results: item.results }, searchBaseState, true);
@@ -651,7 +703,8 @@ loadGameData().then(data => {
       && Object.values(savedConditions.requiredItemIds).every(value => typeof value === 'string')
       && Array.isArray(savedConditions.requiredSetEffectIds)
       && savedConditions.requiredSetEffectIds.every(value => typeof value === 'string')) {
-      conditions = { requiredItemIds: savedConditions.requiredItemIds, requiredSetEffectIds: savedConditions.requiredSetEffectIds,
+      conditions = { minimumCooldownReductionPct: savedConditions.minimumCooldownReductionPct,
+        requiredItemIds: savedConditions.requiredItemIds, requiredSetEffectIds: savedConditions.requiredSetEffectIds,
         allowedSeries: Array.isArray(savedConditions.allowedSeries)
           ? savedConditions.allowedSeries.map(value => current === null ? String(legacyCatalogId(data.rightIceSets.selectionFields[0], value)) : value).filter(name => typeof name === 'string' && data.rightIceSets.effects.some(effect => effect.active && effect.seriesId === name))
           : undefined };
@@ -668,7 +721,9 @@ loadGameData().then(data => {
     const saved = JSON.parse(sessionStorage.getItem(savedSearchKey) ?? 'null') as {
       revision?: string; baseRaw?: string; baseState?: LoadoutState; result?: IceSearchResult;
     } | null;
-    if (saved?.revision === searchRevision() && typeof saved.baseRaw === 'string'
+    const floorApplies = !conditions.minimumCooldownReductionPct || !saved?.baseState?.values
+      || rightIceCooldown(data, saved.baseState.values) >= conditions.minimumCooldownReductionPct;
+    if (conditionsValid && saved?.revision === searchRevision() && typeof saved.baseRaw === 'string'
       && saved.baseState?.values
       && saved.result?.scope === 'three-set-3x3-bounded'
       && Number.isFinite(saved.result.baselineDamage)
@@ -676,11 +731,14 @@ loadGameData().then(data => {
       && typeof saved.result.baselineInScope === 'boolean'
       && saved.result.globallyOptimalProven === false
       && conditionKey(saved.result.candidatePolicy ?? {}) === conditionKey(conditions)
+      && (saved.result.baselineMeetsCooldown ?? true) === floorApplies
       && Array.isArray(saved.result.results)
       && saved.result.results.every(item => Number.isFinite(item.damage)
         && Array.isArray(item.alternatives) && item.alternatives.length > 0
-        && item.alternatives.every(alternative => Number.isFinite(alternative.damage)
-          && alternative.damage >= saved.result!.baselineDamage - Math.max(1e-6, Math.abs(saved.result!.baselineDamage) * 1e-12)
+        && [item, ...item.alternatives].every(alternative => Number.isFinite(alternative.damage)
+          && sameDamage(item.damage, alternative.damage)
+          && (!floorApplies
+            || alternative.damage >= saved.result!.baselineDamage || sameDamage(alternative.damage, saved.result!.baselineDamage))
           && alternative.choices
           && Object.keys(alternative.choices).length === data.mapping.selections
             .filter(entry => entry.catalogFile === 'equipment/right-ice.json').length

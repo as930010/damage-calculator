@@ -12,7 +12,7 @@ export function attributeDifferences(data: GameData, classId: string,
     const delta = current - previous;
     if (!Number.isFinite(delta)) return;
     const magnitude = formatNumber(Math.abs(delta));
-    if (magnitude !== '0') differences.push(`${label} ${delta > 0 ? '+' : '−'}${magnitude}${suffix}`);
+    if (magnitude !== '0') differences.push(`${label} ${delta > 0 ? '+' : '-'}${magnitude}${suffix}`);
   };
   const beforeStats = before.attributes.stats;
   const afterStats = after.attributes.stats;

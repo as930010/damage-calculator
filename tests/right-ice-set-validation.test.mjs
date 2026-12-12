@@ -2,6 +2,61 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolveRightIceSetEffects } from '../dist/calculation/equipment-effects.js';
+import { rightIceCooldown } from '../dist/frontend/right-ice-cooldown.js';
+import { upgradeCatalogState } from '../dist/frontend/legacy-catalog.js';
+import { projectDamage } from '../dist/frontend/projection.js';
+import { readRatingLoadout } from '../dist/features/transformation-score/loadout.js';
+import { scoreConfiguration } from '../dist/features/transformation-score/scoring.js';
+
+test('右冰冷卻只計有效部位及已選的互斥累計階段，獨立於傷害和變換評分', async () => {
+  const data = JSON.parse(await readFile('dist/data/game-data.json', 'utf8'));
+  const items = data.catalogs['equipment/right-ice.json'].items;
+  const slots = new Map(data.mapping.selections.filter(mapping => mapping.catalogFile === 'equipment/right-ice.json')
+    .map(mapping => [mapping.slotId, mapping.selectionField]));
+  assert.equal(data.rightIceSets.series.find(series => series.id === 'ice-series-02').manualSelectable, false);
+  assert.equal(data.rightIceSets.effects.filter(effect => effect.cooldownReductionPct).length, 8);
+  for (const [series, minimum] of [['ice-series-01', 3], ['ice-series-02', 2], ['ice-series-04', 2], ['ice-series-03', 3], ['ice-series-12', 3]]) {
+    const values = {};
+    const pieces = items.filter(item => item.active && item.seriesId === series);
+    for (const [index, piece] of pieces.entries()) {
+      values[slots.get(piece.slotId)] = piece.id;
+      const sources = [];
+      const active = index + 1 >= minimum;
+      assert.equal(rightIceCooldown(data, values, []), 0);
+      assert.equal(rightIceCooldown(data, values, [series], sources), active ? 5 : 0);
+      assert.equal(sources.length, Number(active));
+      if (active) assert.equal(sources[0].effect.requiredPieces.count, Math.min(series === 'ice-series-01' ? 4 : 3, index + 1));
+    }
+  }
+  const support = 'right-ice-88d6408d870b', arm = 'right-ice-67c0ec54a812';
+  assert.equal(items.filter(item => item.cooldownReductionPct).length, 2);
+  assert.equal(rightIceCooldown(data, { 'Right.Ice.Arm': support, 'Accessory.Arm': arm, 'Left.Ice.Set': arm }), 0);
+  const state = upgradeCatalogState(await readJson('examples/public-example-2026-09-28.json'));
+  const values = state.values;
+  for (const field of slots.values()) delete values[field];
+  for (const field of data.rightIceSets.selectionFields) delete values[field];
+  values['Right.Ice.Support'] = support;
+  assert.equal(rightIceCooldown(data, values), 5);
+  values['Right.Ice.Arm'] = arm;
+  assert.equal(rightIceCooldown(data, values), 10);
+  for (const slot of ['bottom', 'necklace']) {
+    values[slots.get(slot)] = items.find(item => item.seriesId === 'ice-series-04' && item.slotId === slot).id;
+  }
+  values[data.rightIceSets.selectionFields[0]] = 'ice-series-04';
+  assert.equal(rightIceCooldown(data, values), 15);
+  const original = structuredClone(data);
+  for (const entry of [...original.catalogs['equipment/right-ice.json'].items, ...original.rightIceSets.effects]) {
+    delete entry.cooldownReductionPct;
+  }
+  assert.equal(rightIceCooldown(original, values), 0);
+  assert.deepEqual(projectDamage(data, state).result, projectDamage(original, state).result);
+  const score = game => {
+    const context = readRatingLoadout(game, state);
+    return scoreConfiguration(context, context.actual);
+  };
+  assert.deepEqual(score(data), score(original));
+});
+
 
 const readJson = async path => JSON.parse(await readFile(new URL(`../data/${path}`, import.meta.url), 'utf8'));
 

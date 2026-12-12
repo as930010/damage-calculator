@@ -319,5 +319,6 @@ export const FIELD_ID_TO_CODE: Readonly<Record<string, number>> = Object.freeze(
   "MasterBeast.Ring2.Skill.Value": 317,
   "MasterBeast.Armor.Skill.Enabled": 318,
   "MasterBeast.Ring1.Skill.Enabled": 319,
-  "MasterBeast.Ring2.Skill.Enabled": 320
+  "MasterBeast.Ring2.Skill.Enabled": 320,
+  "Resonance.CooldownReduction.Points": 321
 });

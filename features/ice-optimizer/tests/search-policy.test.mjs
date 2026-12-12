@@ -7,6 +7,9 @@ import { createIceSearchDomains as itemDomains, iceSelectedSeries, iceSeriesOrde
 import { generateIceSearchStructures, isThreeSetIceCandidate, searchIce } from '../../../dist/features/ice-optimizer/frontend/search.js';
 import { resolveRightIceSetEffects } from '../../../dist/calculation/equipment-effects.js';
 import { projectDamage } from '../../../dist/frontend/projection.js';
+import { rightIceCooldown } from '../../../dist/frontend/right-ice-cooldown.js';
+import { cooldownUpperBound, minimumCooldown } from '../../../dist/features/ice-optimizer/frontend/search-policy.js';
+import { describeIceSearchStatus } from '../../../dist/features/ice-optimizer/frontend/search.js';
 
 const data = JSON.parse(readFileSync('dist/data/game-data.json', 'utf8'));
 const sample = upgradeCatalogState(JSON.parse(readFileSync('data/examples/public-example-2026-09-28.json', 'utf8')));
@@ -21,6 +24,109 @@ function createIceSearchDomains(game, values, constraints) {
   }));
 }
 const defaultSeries = iceSeriesOrder(data).filter(id => id !== knightId);
+
+test('冷卻需求以資料上界驗證，舊條件等同零限制', () => {
+  assert.equal(cooldownUpperBound(data), 25);
+  assert.deepEqual(snapshotIceSearchConstraints({}), snapshotIceSearchConstraints({ minimumCooldownReductionPct: 0 }));
+  for (const invalid of [NaN, Infinity, -5, 3, 30, '5', null]) {
+    assert.throws(() => minimumCooldown(data, { minimumCooldownReductionPct: invalid }), /冷卻減少需求無效/);
+  }
+  assert.match(describeIceSearchStatus({ results: [], termination: 'budget-exhausted',
+    baselineMeetsCooldown: false }), /本輪搜尋未找到符合需求的配置/);
+});
+
+test('騎士團 3 與 4 件的合法種子均能達成右冰 25%，排除騎士團時不可達', () => {
+  const minimumCooldownReductionPct = 25;
+  const { seeds } = generateIceSearchStructures(data, choices, { minimumCooldownReductionPct });
+  const counts = new Set();
+  for (const seed of seeds) {
+    assert.ok(isThreeSetIceCandidate(data, seed.choices, seed.seriesIds, { minimumCooldownReductionPct }, sample.values));
+    assert.equal(rightIceCooldown(data, seed.choices, seed.seriesIds), 25);
+    counts.add(Object.values(seed.choices).filter(id => seriesOf(data, id) === knightId).length);
+  }
+  assert.ok(counts.has(3) && counts.has(4));
+  assert.equal(generateIceSearchStructures(data, choices, { minimumCooldownReductionPct, allowedSeries: defaultSeries }).seeds.length, 0);
+});
+
+test('枚舉固定十件的支援與手臂，核對 A/C 搜尋、進度、負增幅和並列結果', async t => {
+  // Each required series already has three pieces. The remaining two slots
+  // cannot remove a tier, so the independent oracle only needs two item IDs.
+  const fixed = {
+    'Right.Ice.WeaponAccessory': 'right-ice-354dfaba9259', 'Right.Ice.Earring': 'right-ice-8710328740f4',
+    'Right.Ice.FaceBottom': 'right-ice-1a69c9c9846a', 'Right.Ice.Necklace': 'right-ice-0f20d3cb5253',
+    'Right.Ice.Ring': 'right-ice-8df834a3c6f3', 'Right.Ice.FaceMiddle': 'right-ice-ad4be631a942',
+    'Right.Ice.FaceTop': 'right-ice-55a84ad16ec8', 'Right.Ice.Bottom': 'right-ice-15ebcd92a8d0',
+    'Right.Ice.Top': 'right-ice-0d73beb8d41d', 'Ice.Weapon.Set': 'right-ice-a288692bfe4a',
+  };
+  const series = ['ice-series-13', 'ice-series-04', 'ice-series-03'];
+  const policy = { requiredItemIds: fixed, allowedSeries: defaultSeries,
+    requiredSetEffectIds: series.map(id => data.rightIceSets.effects.find(effect => effect.seriesId === id && effect.active).id) };
+  const options = slot => items.filter(item => item.active && item.slotId === slot && defaultSeries.includes(item.seriesId));
+  const fixedCooldown = {
+    'Resonance.CooldownReduction.Points': 100,
+    'MasterBeast.Head.CustomAttribute': '所有技能冷卻', 'MasterBeast.Head.CustomValue': 5,
+  };
+  const oracle = [];
+  for (const arm of options('arm')) for (const support of options('support')) {
+    const values = { ...sample.values, ...fixedCooldown, ...fixed, 'Right.Ice.Arm': arm.id, 'Right.Ice.Support': support.id };
+    data.rightIceSets.selectionFields.forEach((field, index) => { values[field] = series[index]; });
+    const damage = projectDamage(data, { ...sample, values }).result.finalDamage.finalDamage;
+    const cooldown = 10 + (arm.id === 'right-ice-67c0ec54a812' ? 5 : 0) + (support.id === 'right-ice-88d6408d870b' ? 5 : 0);
+    oracle.push({ values, damage, cooldown });
+  }
+  oracle.sort((a, b) => b.damage - a.damage);
+  const state = { ...sample, values: oracle[0].values };
+  assert.equal(oracle[0].cooldown, 10);
+  assert.ok(oracle.find(entry => entry.cooldown === 20).damage < oracle[0].damage);
+
+  let start;
+  const messages = [];
+  const previousSelf = globalThis.self;
+  t.after(() => {
+    if (previousSelf === undefined) delete globalThis.self;
+    else globalThis.self = previousSelf;
+  });
+  globalThis.self = {
+    addEventListener(type, handler) { if (type === 'message') start = handler; },
+    postMessage(message) { messages.push(structuredClone(message)); },
+  };
+  // This test owns its worker event listener, independently of the other worker fixture.
+  await import('../../../dist/features/ice-optimizer/frontend/worker.js?cooldown');
+  let unrestricted;
+  for (const minimum of [undefined, 0, 5, 10, 15, 20]) {
+    messages.length = 0;
+    const constraints = { ...policy, minimumCooldownReductionPct: minimum };
+    await start({ data: { type: 'start', searchId: 'cooldown', data, state, constraints } });
+    const { result, message } = messages.at(-1);
+    assert.ok(result, message);
+    const meets = !(minimum > 10);
+    const expected = oracle.filter(entry => entry.cooldown >= (minimum ?? 0) && (!meets || entry.damage >= oracle[0].damage));
+    assert.equal(result.baselineGameLegal, true);
+    assert.equal(result.baselineInScope, meets);
+    assert.equal(result.baselineMeetsCooldown, meets);
+    const progress = messages.filter(event => event.type === 'progress').map(event => event.progress);
+    if (!meets) assert.equal(progress[0].bestDamage, null);
+    assert.equal(progress.at(-1).bestDamage, expected[0].damage);
+    const signature = item => [item.damage, item.choices['Right.Ice.Arm'], item.choices['Right.Ice.Support']];
+    for (const groups of [result.results, result.hybrid.a.results, result.hybrid.c.results]) {
+      assert.deepEqual(groups.map(group => group.damage), [...new Set(expected.map(entry => entry.damage))]);
+      assert.deepEqual(groups.flatMap(group => group.alternatives.map(signature)).sort(),
+        expected.map(entry => signature({ damage: entry.damage, choices: entry.values })).sort());
+    }
+    for (const group of [...result.results, ...progress.flatMap(update => update.results ?? [])]) {
+      for (const item of group.alternatives) {
+        assert.ok(isThreeSetIceCandidate(data, item.choices, item.seriesIds, constraints, state.values));
+        assert.ok(rightIceCooldown(data, item.choices, item.seriesIds) >= (minimum ?? 0));
+      }
+    }
+    if (minimum === undefined) unrestricted = result.results;
+    if (minimum === 0) assert.deepEqual(result.results, unrestricted);
+  }
+  const impossible = { ...policy, minimumCooldownReductionPct: 20,
+    requiredItemIds: { ...fixed, 'Right.Ice.Arm': state.values['Right.Ice.Arm'] } };
+  await assert.rejects(searchIce(data, state, () => {}, impossible), /目前搜尋條件下無法達到指定冷卻減少/);
+});
+
 const choices = Object.fromEntries(right.map(entry => [entry.selectionField, String(sample.values[entry.selectionField] ?? '')]));
 const equipped = Object.fromEntries(right.map(entry => {
   const ids = items.filter(item => item.active && item.slotId === entry.slotId && !excluded.has(keyOf(item.id))).map(item => item.id);

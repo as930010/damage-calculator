@@ -107,8 +107,8 @@ function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabel
     return slot ? `內裝${slot.name}（強化／鍛造）` : `內裝來源待確認（${sourceId}）`;
   }
   if (sourceId === 'spirit-record:default-maxed') return '賦靈錄';
-  if (sourceId.startsWith('spirit-record:branch:')) return `賦靈錄：${sourceId.slice('spirit-record:branch:'.length)}`;
-  if (sourceId.startsWith('spirit-record:trait:')) return `賦靈錄特性：${sourceId.slice('spirit-record:trait:'.length)}`;
+  if (sourceId.startsWith('spirit-record:branch:')) return `賦靈錄加成：${sourceId.slice('spirit-record:branch:'.length)}`;
+  if (sourceId.startsWith('spirit-record:trait:')) return `賦靈錄加成：${sourceId.slice('spirit-record:trait:'.length)}`;
   if (sourceId.startsWith('chip:')) {
     const slotId = sourceId.slice('chip:'.length);
     const slot = data.chipSlots.slots.find(entry => entry.id === slotId);

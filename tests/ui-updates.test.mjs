@@ -235,8 +235,8 @@ test('capped cards identify which pants exceed the cap and keep the effective av
 
   const alternateChip = gameData.chipSlots.slots.find(entry => entry.id === 'lowerwearAlternative');
   for (const [tuningA, tuningB, message] of [
-    ['', '+7', '強/排褲超出上限 4.2%'], ['+7', '+7', '兩件皆超過上限 4.2%'],
-    ['+7', '+8', '兩件皆超過上限 4.2%／5.2%'], ['', '', null],
+    ['', '+7', '強/排褲超出上限 4.2%'], ['+7', '+7', '兩件皆超出上限 4.2%'],
+    ['+7', '+8', '兩件皆超出上限 4.2%／5.2%'], ['', '', null],
   ]) {
     const variant = structuredClone(state);
     for (const [slot, tuning] of [[chip, tuningA], [alternateChip, tuningB]]) {
@@ -272,7 +272,7 @@ test('capped card summaries place the overflow amount before the separate baseli
   try {
     const { document } = page.dom.window;
     const summary = key => document.querySelector(`[data-disclosure-key="stat:${key}"] summary`);
-    assert.equal(summary('adaptabilityPct').querySelector('.cap-overflow').textContent, '兩件皆超過上限 1%');
+    assert.equal(summary('adaptabilityPct').querySelector('.cap-overflow').textContent, '兩件皆超出上限 1%');
     const figures = [...summary('polarizationPct').querySelectorAll('small')];
     assert.deepEqual(figures.map(node => node.textContent), ['下衣超出上限 3.1%', '+0.95%']);
     assert.ok(figures[1].classList.contains('positive'));

@@ -1,14 +1,93 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { resolveResonanceEffects, resolveRightIceSetEffects } from '../dist/calculation/equipment-effects.js';
+import { evaluateLoadout } from '../dist/frontend/projection.js';
+import { exportProfileBackup, parseProfileBackup } from '../dist/frontend/loadout-profiles.js';
+import { encodeLibrary, encodeSingle } from '../dist/frontend/loadout-archive.js';
+import { resolveResonanceEffects, resolveRightIceSetEffects, resolveMasterBeastEffects, resolveSpiritRecordEffects, resolveSpiritRecordSelections } from '../dist/calculation/equipment-effects.js';
 import { calculateFinalDamage } from '../dist/calculation/final-damage.js';
 import { codeForFieldId } from '../dist/frontend/field-ids.js';
 import { createCatalogIndex } from '../dist/frontend/catalog-index.js';
-import { deserializeLoadout } from '../dist/frontend/loadout-transfer.js';
-import { normalizeOptionalEffectValues, parseTranscendenceSkillDamageShareInput, readState } from '../dist/frontend/state.js';
+import { deserializeLoadout, exportWorkingLoadout, parseLoadoutJson } from '../dist/frontend/loadout-transfer.js';
+import { normalizeOptionalEffectValues, parseState, parseTranscendenceSkillDamageShareInput, readState } from '../dist/frontend/state.js';
 
 const readJson = async path => JSON.parse(await readFile(new URL(`../${path}`, import.meta.url), 'utf8'));
+
+const points = 'Resonance.CooldownReduction.Points';
+const headAttribute = 'MasterBeast.Head.CustomAttribute';
+const headValue = 'MasterBeast.Head.CustomValue';
+const cooldown = '所有技能冷卻';
+
+test('共鳴、頭飾及賦靈錄冷卻按百分點解析，僅頭飾可選冷卻精靈石', async () => {
+  const data = await readJson('dist/data/game-data.json');
+  const resonance = value => resolveResonanceEffects(data.resonance, { [points]: value });
+  for (const input of [undefined, '', 0]) assert.deepEqual(resonance(input), []);
+  for (const input of [-1, 101, 1.5, 'bad']) assert.throws(() => resonance(input));
+  for (const [input, expected] of [[1, 0.2], [50, 10], ['100', 20]]) {
+    assert.deepEqual(resonance(input), [{ sourceId: 'resonance-cooldown-reduction', stats: { cooldownReductionPct: expected } }]);
+  }
+  const index = createCatalogIndex(data);
+  const rolls = index.resolveFieldChoices(headValue, { [headAttribute]: cooldown });
+  assert.deepEqual(rolls, [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]);
+  assert.deepEqual(index.resolveFieldChoices(headValue, { [headAttribute]: '致命一擊' }), [3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8]);
+  for (const [slot, attributes] of Object.entries(data.masterBeast.customAttributeOptions)) {
+    assert.equal(attributes.includes(cooldown), slot === 'head');
+  }
+  const head = value => resolveMasterBeastEffects(data.masterBeast, { headManual: { attribute: cooldown, value } });
+  for (const value of rolls) assert.equal(head(value).find(row => row.sourceId === 'master-beast:head-manual').stats.cooldownReductionPct, value);
+  for (const value of [0, 0.7, 3.75, 5.5, 8.5]) assert.throws(() => head(value));
+  assert.throws(() => resolveMasterBeastEffects(data.masterBeast, { ringManual: [{ attribute: cooldown, value: 4 }] }));
+  const doc = data.spiritRecord;
+  const codes = doc.classSelectors.classes.filter(entry => entry.traits.includes('納斯德研究')).map(entry => entry.classCode);
+  assert.ok(codes.length >= 5);
+  for (const [count, expected] of [0, 0, 2, 2, 4, 4].entries()) {
+    const traits = resolveSpiritRecordSelections(doc, codes.slice(0, count));
+    for (const type of ['physical', 'magical']) {
+      const entries = resolveSpiritRecordEffects(doc, 'DaB', type, traits);
+      assert.equal(entries.find(row => row.sourceId === 'spirit-record:default-maxed').stats.cooldownReductionPct, 2);
+      assert.equal(entries.find(row => row.sourceId === 'spirit-record:trait:納斯德研究')?.stats.cooldownReductionPct ?? 0, expected);
+    }
+  }
+});
+
+test('冷卻可選欄位嚴格保存、配置庫基準及歷史缺省，傷害與實戰機率完全相同', async () => {
+  const data = await readJson('dist/data/game-data.json');
+  const original = parseState(JSON.stringify(await readJson('data/examples/public-example-2026-09-28.json')));
+  const current = structuredClone(original);
+  Object.assign(current.values, { [points]: 100, [headAttribute]: cooldown, [headValue]: '0.5' });
+  assert.equal(codeForFieldId(points), 321);
+  assert.ok(!Object.hasOwn(original.values, points));
+  for (const state of [original, current]) {
+    assert.deepEqual(parseLoadoutJson(exportWorkingLoadout(state), original, data).state, state);
+  }
+  for (const [key, value] of [[points, 101], [headValue, 0], [headValue, 8.5]]) {
+    const invalid = { ...current, values: { ...current.values, [key]: value } };
+    assert.throws(() => exportWorkingLoadout(invalid));
+    assert.throws(() => parseLoadoutJson(encodeSingle(invalid), original, data));
+    assert.equal(parseState(JSON.stringify(invalid)).values[key], undefined);
+  }
+  const previousRoll = { ...current, values: { ...current.values, [headValue]: 8 } };
+  const imported = parseLoadoutJson(encodeSingle(previousRoll), original, data);
+  assert.deepEqual(imported.clearedFields, [headValue]);
+  assert.deepEqual(imported.state.values, Object.fromEntries(Object.entries(current.values).filter(([key]) => key !== headValue)));
+  const date = '2026-12-13T00:00:00Z';
+  const profile = { id: 'cooldown', name: '冷卻', loadout: current, baseline: original, createdAt: date, updatedAt: date };
+  const backup = exportProfileBackup({ schemaVersion: 1, profiles: [profile], activeProfileId: null });
+  assert.deepEqual(parseProfileBackup(backup).profiles[0], profile);
+  const olderBackup = encodeLibrary({ schemaVersion: 1, profiles: [{ ...profile, loadout: previousRoll, baseline: previousRoll }], activeProfileId: null });
+  const [restored] = parseProfileBackup(olderBackup).profiles;
+  assert.deepEqual(restored.loadout, imported.state);
+  assert.deepEqual(restored.baseline, imported.state);
+  const previous = structuredClone(data);
+  delete previous.spiritRecord.defaultMaxedStats.cooldownReductionPct;
+  previous.spiritRecord.traits = previous.spiritRecord.traits.filter(row => row.statKey !== 'cooldownReductionPct');
+  const before = evaluateLoadout(previous, original);
+  const after = evaluateLoadout(data, current);
+  assert.ok(after.damage);
+  assert.deepEqual(after.damage, before.damage);
+  assert.deepEqual(after.combatRates, before.combatRates);
+  assert.equal(after.cooldownSources.reduce((sum, source) => sum + source.valuePct, 0), 24.5);
+});
 
 function finalDamageForShare(share) {
   return calculateFinalDamage({

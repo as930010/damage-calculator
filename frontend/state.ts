@@ -1,3 +1,4 @@
+import { headCooldownStoneAttribute, headCooldownStoneRolls } from '../calculation/equipment-effects.ts';
 import { upgradeCatalogState } from './legacy-catalog.ts';
 import { beastSkills, invalidBeastSkillFields } from '../calculation/beast-armor-skill.ts';
 import { equipmentProgressChoiceFields } from './equipment-progress.ts';
@@ -77,6 +78,15 @@ function optionalEffectFields(index: CatalogIndex) {
   return fields;
 }
 
+// CustomAttribute stores the option itself. Strict snapshots also use this parser without a catalog.
+function clearInvalidHeadCooldown(values: Record<string, string | number>) {
+  const raw = values['MasterBeast.Head.CustomValue'];
+  if (values['MasterBeast.Head.CustomAttribute'] !== headCooldownStoneAttribute || raw === undefined || raw === ''
+    || (headCooldownStoneRolls.includes(Number(raw)) && String(Number(raw)) === String(raw))) return false;
+  delete values['MasterBeast.Head.CustomValue'];
+  return true;
+}
+
 /** Shared by startup, import, history and controls; never replaces valid selections. */
 export function normalizeOptionalEffectValues(values: Record<string, string | number>, index: CatalogIndex): boolean {
   let changed = false;
@@ -103,6 +113,7 @@ export function normalizeOptionalEffectValues(values: Record<string, string | nu
     const valueField = fields.valueFields.get(fieldId);
     if (valueField && values[fieldId] === '無關傷害') set(valueField, 0);
   }
+  if (clearInvalidHeadCooldown(values)) changed = true;
   for (const circuit of index.data.circuits.inputs) {
     const rows = normalizeCircuitBoardRows(
       readCircuitBoardRows(values, circuit.attributeField, circuit.valueField),
@@ -231,6 +242,7 @@ export function parseStateDocument(raw: string | null): LoadoutState | null {
       }
       values[key] = item;
   }
+  clearInvalidHeadCooldown(values);
   const stoneColor = candidate.masterBeastSpiritStoneColor;
   const classSkillVersions = normalizeClassSkillVersions(candidate.classSkillVersions);
   const bossHealthCondition = normalizeBossHealthCondition(candidate.bossHealthCondition);

@@ -14,6 +14,15 @@ export const sample = JSON.parse(await readFile(resolve(root, 'data/examples/pub
 export function historicalEvaluationData() {
   const data = structuredClone(gameData);
   data.attributes.attributes = data.attributes.attributes.filter(({ key }) => key !== 'cooldownResetPct');
+  for (const entry of [...data.catalogs['equipment/right-ice.json'].items, ...data.rightIceSets.effects]) {
+    delete entry.cooldownReductionPct;
+  }
+  delete data.spiritRecord.defaultMaxedStats.cooldownReductionPct;
+  data.spiritRecord.traits = data.spiritRecord.traits.filter(trait => trait.statKey !== 'cooldownReductionPct');
+  data.resonance.effects = data.resonance.effects.filter(effect => !effect.stats.cooldownReductionPct);
+  const beast = data.masterBeast;
+  beast.customAttributeOptions.head = beast.customAttributeOptions.head.filter(name => beast.statKeyByAttributeName[name] !== 'cooldownReductionPct');
+  delete beast.statKeyByAttributeName['所有技能冷卻'];
   const defenseIgnoreIndex = data.attributes.attributes.findIndex(({ key }) => key === 'defenseIgnorePct');
   data.attributes.attributes.splice(defenseIgnoreIndex, 0, {
     key: 'actionSpeedPct', name: '動作速度%', unit: 'percent',
@@ -77,6 +86,16 @@ export async function createRuntime({ dom, data = gameData, sourceReader, transf
     }
     source = stripTypeScriptTypes(source);
     const file = relative(root, path).replaceAll('\\', '/');
+    // The original HTML digests include the retired action-speed card in
+    // catalog order, with super adaptability immediately after adaptability.
+    // Replay only the order for that roster, using the live card renderers.
+    if (file === 'frontend/result-cards-view.ts' && data.attributes.attributes.some(entry => entry.key === 'actionSpeedPct')) {
+      source = source.replace(/const ordered = \[[\s\S]*?\];/, `
+        const historical = [...cards.keys()].filter(key => key !== 'superAdaptabilityPct');
+        historical.splice(historical.indexOf('adaptabilityPct') + 1, 0, 'superAdaptabilityPct');
+        const ordered = [...historical.map(key => cards.get(key)), conditionalDamageCards, multiplicativeEffectCard, combatRateCards];
+      `);
+    }
     if (transformSource) source = transformSource(file, source);
     if (instrument) {
       const names = file === 'calculation/attribute-aggregation.ts' ? ['aggregateCharacterAttributes', 'prepareCharacterAttributeInput']
@@ -163,6 +182,13 @@ export function historicalResultHtml(document) {
     .map(([section, content]) => {
       let historical = content?.replaceAll('聖獸迷鏡變換', '聖獸迷鏡效果') ?? null;
       if (section === 'results' && historical !== null) {
+        // Restore the original source labels for historical HTML snapshots.
+        for (const { name } of gameData.spiritRecord.branchBonuses) {
+          historical = historical.replaceAll(`<span>賦靈錄加成：${name}</span>`, `<span>賦靈錄：${name}</span>`);
+        }
+        for (const { name } of gameData.spiritRecord.traits) {
+          historical = historical.replaceAll(`<span>賦靈錄加成：${name}</span>`, `<span>賦靈錄特性：${name}</span>`);
+        }
         // These additive details are asserted separately. Keep the original numerical and layout digests.
         historical = historical.replace(/<details\b[^>]*>.*?<\/details>/gs, card => card.includes('class="stat-cap-breakdown"')
           ? card.replace(/<div class="stat-cap-breakdown">.*?<\/div>/s, '')

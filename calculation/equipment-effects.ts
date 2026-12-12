@@ -8,6 +8,7 @@ export interface RightIceSetEffect {
   seriesId: string;
   requiredPieces: { operator: "exactly" | "atLeast"; count: number };
   active: boolean;
+  cooldownReductionPct?: number;
   stats: Readonly<Record<string, number>>;
 }
 
@@ -126,6 +127,9 @@ export interface MasterBeastEffectDocument {
     byAttribute: Readonly<Record<string, MasterBeastMirrorValueRule>>;
   };
 }
+
+export const headCooldownStoneAttribute = '所有技能冷卻';
+export const headCooldownStoneRolls = Object.freeze(Array.from({ length: 10 }, (_, index) => (index + 1) / 2));
 
 export interface MasterBeastMirrorValueRule {
   minPct: number;
@@ -406,7 +410,27 @@ export function resolveWeaponGrowth(
   return { sourceId, stats: level.stats };
 }
 
-/** Resolve the five resonance selections and their exact multipliers. */
+export interface CooldownContribution {
+  sourceId: string;
+  valuePct: number;
+}
+
+/** Keep nominal cooldown out of the damage stat registry, including mixed passive sources. */
+export function damageContributions(entries: StatContribution[], cooldown?: CooldownContribution[]): StatContribution[] {
+  const result: StatContribution[] = [];
+  for (const entry of entries) {
+    if (entry.stats.cooldownReductionPct === undefined) {
+      result.push(entry);
+      continue;
+    }
+    const { cooldownReductionPct, ...stats } = entry.stats;
+    if (cooldownReductionPct) cooldown?.push({ sourceId: entry.sourceId, valuePct: cooldownReductionPct });
+    if (Object.keys(stats).length) result.push({ ...entry, stats });
+  }
+  return result;
+}
+
+/** Resolve resonance selections and their exact multipliers. */
 export function resolveResonanceEffects(
   document: ResonanceEffectDocument,
     inputValues: Readonly<Record<string, unknown>>,
@@ -525,6 +549,13 @@ export function resolveMasterBeastEffects(
     if (!Number.isFinite(entry.value)) throw new TypeError(sourceId + " must be finite.");
     const key = document.statKeyByAttributeName[entry.attribute];
     if (!key) return;
+    if (key === "cooldownReductionPct") {
+      if (sourceId !== "master-beast:head-manual" || entry.fractionToPercentagePoints
+        || !document.customAttributeOptions.head.includes(entry.attribute)
+        || !headCooldownStoneRolls.includes(entry.value)) {
+        throw new RangeError("聖獸頭飾精靈石冷卻數值須為 0.5%～5%，每檔 0.5%。");
+      }
+    }
     const value = entry.fractionToPercentagePoints ? entry.value * 100 : entry.value;
     result.push({ sourceId, stats: { [key]: value } });
   };

@@ -7,7 +7,7 @@ import { resolveWeaponTransformationsFromFields } from "../calculation/weapon-tr
 import { beastArmorSkillFields, beastRingSkills, readBeastSkillSelection } from "../calculation/beast-armor-skill.ts";
 import { resolveWeaponEngravingSources } from "../calculation/weapon-engravings.ts";
 import { abyssWeapon, resolveWeaponEnhancementMilestones, selectedWeapon, selectedWeaponGrowth } from "../calculation/weapon-types.ts";
-import { circuitBoardStatKeys, resolveAccessoryEffectOptions, resolveArmorAppraisals, resolveAtmaSetEffects, resolveChipContribution, resolveCircuitBoardEffects, resolveColorSetEffect, resolveMasterBeastEffects, resolveNamedStatOption, resolveRaidSetEffects, resolveResonanceEffects, resolveRightIceSetEffects, resolveSpiritRecordEffects, resolveSpiritRecordSelections, resolveWeaponGrowth } from "../calculation/equipment-effects.ts";
+import { type CooldownContribution, damageContributions, circuitBoardStatKeys, resolveAccessoryEffectOptions, resolveArmorAppraisals, resolveAtmaSetEffects, resolveChipContribution, resolveCircuitBoardEffects, resolveColorSetEffect, resolveMasterBeastEffects, resolveNamedStatOption, resolveRaidSetEffects, resolveResonanceEffects, resolveRightIceSetEffects, resolveSpiritRecordEffects, resolveSpiritRecordSelections, resolveWeaponGrowth } from "../calculation/equipment-effects.ts";
 import type { AttributeRule, CharacterAttributeResult, StatContribution } from "../calculation/types.ts";
 import { calculateLoadoutCombatRates, prepareLoadoutAttributes, evaluatePreparedLoadout, type LoadoutCalculationInput } from "../calculation/loadout-engine.ts";
 import { resolveClassDamagePassiveContributions } from "../calculation/class-damage-passives.ts";
@@ -33,7 +33,7 @@ function singleLowerwearData(data: GameData, selected: 'lowerwearA' | 'lowerwear
 }
 
 /** UI state to supported stat sources; game arithmetic remains in calculation/. */
-export function resolveLoadoutSources(data: GameData, state: LoadoutState) {
+export function resolveLoadoutSources(data: GameData, state: LoadoutState, cooldown?: CooldownContribution[]) {
   state = upgradeCatalogState(state);
   const identity = catalogIdentity(data);
   const condition = state.bossHealthCondition?.enabled ? state.bossHealthCondition : undefined;
@@ -229,12 +229,12 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState) {
   const rightIceFields = data.mapping.selections.filter(entry => entry.catalogFile.endsWith("right-ice.json")).map(entry => entry.selectionField);
   groups.shared.push(
     ...resolveRightIceSetEffects(data.rightIceSets, rightIceFields.map(field => identity.fields.get(field)?.get(text(field))?.item?.seriesId), data.rightIceSets.selectionFields.map(text)),
-      ...resolveResonanceEffects(data.resonance, Object.fromEntries(data.resonance.effects.map(effect => [effect.settingKey, values[effect.settingKey]]))),
+    ...damageContributions(resolveResonanceEffects(data.resonance, values), cooldown),
     ...resolveRaidSetEffects(data.raidSets, accessoryFields.map(text), weapon),
   );
   const atmaPieces = accessoryFields.filter(field => identity.fields.get(field)?.get(text(field))?.item?.atmaPiece).length;
   groups.shared.push(...resolveAtmaSetEffects(data.atma, atmaPieces, text("Atma.Element"), text("Atma.Color")));
-  groups.shared.push(...resolveMasterBeastEffects(data.masterBeast, {
+  groups.shared.push(...damageContributions(resolveMasterBeastEffects(data.masterBeast, {
     armorSkill: readBeastSkillSelection(beastArmorSkillFields, values),
     ringSkills: beastRingSkills.map(skill => readBeastSkillSelection(skill, values)),
     overallOption: text("MasterBeast.OverallPotential"), headOptions: [text("MasterBeast.Head.Option1"), text("MasterBeast.Head.Option2")],
@@ -251,10 +251,10 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState) {
       const slot = row - firstRow + 1;
       return { attribute: text(`MasterBeast.${part}.Mirror.${slot}.Attribute`), value: number(`MasterBeast.${part}.Mirror.${slot}.Value`), fractionToPercentagePoints: true };
     }),
-  }));
+  }), cooldown));
   const selectedSpiritClasses = data.spiritRecord.classSelectors.settingKeys.map(text);
   const selectedSpiritRecords = resolveSpiritRecordSelections(data.spiritRecord, selectedSpiritClasses);
-  groups.shared.push(...resolveSpiritRecordEffects(data.spiritRecord, state.Job, data.classes.classes.find(entry => entry.id === state.Job)!.attackType, selectedSpiritRecords));
+  groups.shared.push(...damageContributions(resolveSpiritRecordEffects(data.spiritRecord, state.Job, data.classes.classes.find(entry => entry.id === state.Job)!.attackType, selectedSpiritRecords), cooldown));
   const addNamedOption = (catalog: readonly import("../calculation/equipment-effects.ts").NamedStatOption[], fieldId: string, source: string) => {
     const contribution = resolveNamedStatOption(catalog, text(fieldId), `${source}:${fieldId}`, identity.fields.has(fieldId) ? "id" : "name");
     if (contribution) groups.shared.push(contribution);
@@ -406,14 +406,16 @@ function damageInputs(data: GameData, state: LoadoutState, attributes: Character
 
 /** One source preparation and one ordered attribute evaluation for all result views. */
 export function evaluateLoadout(data: GameData, state: LoadoutState, includeFallbackRates = true, includeComparisonInput = false, externalDefenseBreakRate: number | null = 0, defenseIgnoreAdditive: number | null = 0) {
+  const cooldownSources: CooldownContribution[] = [];
   let sources: ReturnType<typeof resolveLoadoutSources>;
   let preparation: ReturnType<typeof prepareLoadoutAttributes>;
   try {
-    sources = resolveLoadoutSources(data, state);
+    sources = resolveLoadoutSources(data, state, cooldownSources);
     preparation = prepareLoadoutAttributes(sources);
   } catch (error) {
     return { attributes: null, damage: null, combatRates: null, damageError: error, attributeError: error };
   }
+  const supplemental = cooldownSources.length ? { cooldownSources } : {};
   let damageError: unknown;
   let combatRates: ReturnType<typeof calculateLoadoutCombatRates> | null = null;
   try {
@@ -422,7 +424,7 @@ export function evaluateLoadout(data: GameData, state: LoadoutState, includeFall
     const evaluation = evaluatePreparedLoadout(input, preparation);
     if (evaluation.result) {
       const result = evaluation.result;
-      return { attributes: result.attributes, damage: { attributes: result.attributes, result },
+      return { ...supplemental, attributes: result.attributes, damage: { attributes: result.attributes, result },
         combatRates: result.combatRates, damageError: undefined, attributeError: undefined,
         ...(includeComparisonInput ? { comparisonInput: input } : {}) };
     }
@@ -433,7 +435,7 @@ export function evaluateLoadout(data: GameData, state: LoadoutState, includeFall
     try { combatRates = calculateLoadoutCombatRates(combatRateInputs(data, state, preparation.attributes)); }
     catch { /* Preserve attribute display when independent rate inputs are incomplete. */ }
   }
-  return { attributes: { ...preparation.attributes, calculationSources: sources.sources },
+  return { ...supplemental, attributes: { ...preparation.attributes, calculationSources: sources.sources },
     damage: null, combatRates, damageError, attributeError: undefined };
 }
 

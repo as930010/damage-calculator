@@ -1,10 +1,11 @@
-/** Allowed point totals for the five resonance inputs shown by the calculator. */
+/** Allowed point totals for the resonance inputs shown by the calculator. */
 export const RESONANCE_INPUT_MAX_POINTS: Readonly<Record<string, number>> = Object.freeze({
   "Resonance.AllATK.Points": 999,
   "Resonance.TranscendenceSkillDMG.Points": 100,
   "Resonance.Polarization.Points": 50,
   "Resonance.BossDMG.Points": 50,
   "Resonance.Adapt.Points": 100,
+  "Resonance.CooldownReduction.Points": 100,
 });
 
 export function isResonanceInputField(fieldId: string): boolean {
