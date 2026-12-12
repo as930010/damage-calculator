@@ -392,6 +392,22 @@ test('four source and production pages retain unique metadata and current footer
         const canonical = doc.querySelectorAll('head link[rel="canonical"]');
         assert.equal(canonical.length, 1);
         assert.equal(canonical[0].href, 'https://as930010.github.io/damage-calculator/' + path);
+        const support = doc.querySelector('.site-header > .site-header-support');
+        assert.equal(support?.querySelector('.site-header-support-copy > span')?.textContent, '支持開發');
+        assert.ok(support.previousElementSibling.matches('.site-developer'));
+        assert.ok(support.nextElementSibling.matches('.site-nav-wrap'));
+        assert.equal(support.closest('details, [hidden]'), null);
+        assert.equal(support.querySelector('.site-header-support-payment').href, 'https://p.opay.tw/OMne8');
+        assert.equal(support.querySelector('.site-header-support-qr').href, 'https://qr.opay.tw/e53MQ');
+        assert.equal(support.querySelector('.site-header-support-qr img').src, 'https://payment.opay.tw/Upload/TWQRSticker/20261213/1/2521711.png');
+        if (path === '') {
+          const original = doc.querySelector('.site-credits-notes .site-support');
+          assert.ok(original);
+          assert.equal(doc.querySelectorAll('.site-support').length, 1);
+          assert.equal(original.querySelector('.site-support-button').href, support.querySelector('.site-header-support-payment').href);
+          assert.equal(original.querySelector('.site-support-qr > a').href, support.querySelector('.site-header-support-qr').href);
+          assert.equal(original.querySelector('.site-support-qr img').src, support.querySelector('.site-header-support-qr img').src);
+        }
         assert.equal(doc.querySelector('.footer-version bdi').textContent, 'v6.01.06');
         const updated = doc.querySelector('.footer-updated time');
         assert.equal(updated.dateTime, '2026-12-13');

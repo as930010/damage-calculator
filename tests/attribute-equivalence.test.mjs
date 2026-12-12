@@ -358,7 +358,8 @@ test('main-page disclosure choices survive reload and result rebuilding', async 
     change('.weapon-magic-stone-panel', true);
     change('#results details[data-disclosure-key="stat:bossDamagePct"]', true);
     change('#inspector details.editor-section', true);
-    change('.site-credits-notes', true);
+    assert.equal(document.querySelector('.site-credits-notes').open, true);
+    change('.site-credits-notes', false);
     document.querySelector('.global-source-panel:not(.weapon-magic-stone-panel)').open = true;
     first.dom.window.dispatchEvent(new Event('pagehide'));
     stored = localStorage.getItem('damage-calculator.disclosures.v1');
@@ -374,7 +375,7 @@ test('main-page disclosure choices survive reload and result rebuilding', async 
     assert.equal(document.querySelector('.global-source-panel:not(.weapon-magic-stone-panel)').open, true);
     assert.equal(document.querySelector('#results details[data-disclosure-key="stat:bossDamagePct"]').open, true);
     assert.equal(document.querySelector('#inspector details.editor-section').open, true);
-    assert.equal(document.querySelector('.site-credits-notes').open, true);
+    assert.equal(document.querySelector('.site-credits-notes').open, false);
     await enter(next, 'Boss防禦', '50');
     assert.equal(document.querySelector('#results details[data-disclosure-key="stat:bossDamagePct"]').open, true);
     assert.equal(document.querySelector('.results-panel').open, false);

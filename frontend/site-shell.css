@@ -66,6 +66,55 @@ body.site-page {
 }
 .site-developer { display: flex; flex-direction: column; width: min(100%, 390px); min-width: 0; justify-self: start; color: #929baa; font-size: 12px; line-height: 1.55; }
 .site-developer > .developer-mobile { display: none; }
+.site-header:has(> .site-header-support) {
+  grid-template-columns: minmax(0, 390px) minmax(max-content, 1fr) minmax(0, max-content);
+}
+.site-header.theme-header-ready:has(> .site-header-support) {
+  grid-template-columns: minmax(0, 390px) minmax(max-content, 1fr) minmax(0, max-content) auto;
+}
+.site-header-support {
+  display: flex;
+  align-items: center;
+  justify-self: center;
+  gap: 12px;
+  color: var(--site-text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.site-header-support-copy > span,
+.site-header-support-payment {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+}
+.site-header-support-copy > span { font-weight: 600; }
+.site-header-support-copy svg { color: var(--accent, var(--site-muted)); }
+.site-header-support-payment {
+  color: var(--site-muted);
+  text-decoration: underline;
+  text-decoration-color: var(--site-border);
+  text-underline-offset: 4px;
+}
+.site-header-support-payment:is(:hover, :focus-visible) {
+  color: var(--site-text);
+  text-decoration-color: currentColor;
+}
+.site-header-support a:focus-visible {
+  outline: 2px solid var(--site-focus-ring, var(--site-text));
+  outline-offset: 3px;
+}
+.site-header-support-qr img {
+  display: block;
+  width: 72px;
+  height: 72px;
+  padding: 4px;
+  border-radius: 6px;
+  background: white;
+  color: #151b24;
+  image-rendering: pixelated;
+}
+.site-header-support-qr:hover img { outline: 2px solid var(--site-action-edge); }
 .site-nav-wrap { position: relative; justify-self: end; width: 100%; min-width: 0; }
 .site-tabs {
   display: grid;
@@ -99,6 +148,25 @@ body.site-page {
 .site-tabs a[aria-current="page"] { border-color: var(--site-action-edge); background: var(--site-action-surface); color: #f2f6fc; }
 .site-tabs a:focus-visible { outline: 2px solid #b6c3ff; outline-offset: 2px; }
 .site-nav-wrap > .live-dot { position: absolute; right: calc(100% + 12px); top: 50%; transform: translateY(-50%); }
+
+@media (max-width: 1060px) {
+  .site-header:has(> .site-header-support) {
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+  .site-header.theme-header-ready:has(> .site-header-support) {
+    grid-template-columns: minmax(0, 1fr) max-content auto;
+  }
+  .site-header:has(> .site-header-support) > .theme-trigger { grid-column: 3; grid-row: 1; }
+  .site-header:has(> .site-header-support) > .site-nav-wrap { grid-column: 1 / -1; grid-row: 2; }
+  .site-header:has(> .site-header-support) .live-dot { display: none; }
+}
+@media (max-width: 480px) {
+  .site-header:has(> .site-header-support) { grid-template-columns: minmax(0, 1fr); }
+  .site-header.theme-header-ready:has(> .site-header-support) { grid-template-columns: minmax(0, 1fr) auto; }
+  .site-header:has(> .site-header-support) > .theme-trigger { grid-column: 2; }
+  .site-header > .site-header-support { grid-column: 1 / -1; grid-row: 2; }
+  body.site-page .site-header:has(> .site-header-support) > .site-nav-wrap { grid-row: 3; }
+}
 
 .site-page .site-main { flex: 1 0 auto; width: min(100%, 1440px); min-width: 0; margin-inline: auto; padding: clamp(12px, 2.5vw, 34px) clamp(16px, 3.4vw, 48px) 20px; }
 /* The main calculator's workbench already owns the full content inset. */
