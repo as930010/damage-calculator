@@ -12,7 +12,8 @@ test('Battle defense editor has its own disclosure key and does not change loado
     const {document, Event} = page.dom.window;
     const panel = document.querySelector('#battle-defense-context');
     assert.equal(panel.previousElementSibling.className,'battle-panel');
-    assert.equal(panel.nextElementSibling.className,'equipment-workspace');
+    assert.equal(panel.nextElementSibling.className,'damage-toolbar');
+    assert.equal(panel.nextElementSibling.nextElementSibling.className,'equipment-workspace');
     assert.equal(panel.open,false);
     assert.deepEqual([...panel.querySelectorAll('[data-defense-mode]')].map(button=>button.textContent),['直接輸入','逐項設定']);
     assert.equal(panel.querySelector('.defense-summary-values').children[1].querySelector('span').textContent,'裝備以外的破防來源');
@@ -1742,6 +1743,65 @@ test('the six fixed action controls retain the page history controls and their a
       assert.ok(button.getAttribute('aria-label').startsWith(label));
       assert.ok(button.getAttribute('aria-keyshortcuts').split(' ').includes(shortcut));
     }
+  } finally { page.close(); }
+});
+
+test('sticky shortcuts share one summary, one history and the original baseline commands', async () => {
+  const page = await uiPage(stateA, null);
+  try {
+    const { document, localStorage } = page.dom.window;
+    const bar = document.querySelector('.workbench > .damage-toolbar');
+    const summary = bar.querySelector('#equipment-damage-summary');
+    assert.equal(document.querySelectorAll('#equipment-damage-summary').length, 1);
+    assert.equal(bar.querySelectorAll('[aria-live]').length, 1);
+    const shortcuts = [...bar.querySelectorAll('button')];
+    assert.deepEqual(shortcuts.map(b => b.id), ['quick-undo', 'quick-redo', 'quick-restore-baseline', 'quick-baseline']);
+    const [undo, redo, restore, baseline] = shortcuts;
+    const check = expected => {
+      assert.equal(bar.querySelector('#equipment-damage-summary'), summary);
+      assert.deepEqual(shortcuts.map(button => button.disabled), expected);
+      for (const button of shortcuts) {
+        const original = document.getElementById(button.id.slice('quick-'.length));
+        assert.equal(document.getElementById(button.id), button);
+        assert.equal(button.disabled, original.disabled);
+        for (const name of ['title', 'aria-label', 'aria-keyshortcuts']) {
+          assert.equal(button.getAttribute(name), original.getAttribute(name));
+        }
+      }
+    };
+    const activate = (button, focusAfter, evaluations = 1) => {
+      page.runtime.resetCounts();
+      button.focus();
+      button.click();
+      assert.equal(document.activeElement, focusAfter);
+      assert.equal(page.runtime.counts.evaluateLoadout, evaluations);
+    };
+    check([true, true, true, false]);
+    const original = page.readState();
+    assert.equal(summary.querySelector('strong').textContent, '—');
+    activate(baseline, baseline, 2);
+    const saved = localStorage.getItem('dab-baseline-v1');
+    assert.deepEqual(JSON.parse(saved), original);
+    const initial = summary.innerHTML;
+    await enter(page, 'Boss防禦', '60');
+    const changed = summary.innerHTML;
+    assert.notEqual(changed, initial);
+    check([false, true, false, false]);
+    activate(undo, redo);
+    assert.equal(summary.innerHTML, initial);
+    check([true, false, true, false]);
+    activate(redo, undo);
+    assert.equal(summary.innerHTML, changed);
+    activate(restore, baseline);
+    assert.equal(summary.innerHTML, initial);
+    check([false, true, true, false]);
+    document.querySelector('#undo').click();
+    assert.equal(summary.innerHTML, changed);
+    assert.equal(localStorage.getItem('dab-baseline-v1'), saved);
+    check([false, false, false, false]);
+    activate(baseline, baseline, 2);
+    assert.equal(JSON.parse(localStorage.getItem('dab-baseline-v1')).values['Stage.BossDEF'], '60');
+    check([false, false, true, false]);
   } finally { page.close(); }
 });
 

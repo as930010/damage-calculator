@@ -182,7 +182,15 @@ async function start() {
     { id: 'ring-two', label: '指環 2', icon: 'ring', fixedFields: ['MasterBeast.Ring2.Option1', 'MasterBeast.Ring2.Option2'], stoneFields: ['MasterBeast.Ring2.CustomAttribute', 'MasterBeast.Ring2.CustomValue'], stoneCategory: 'ring', mirrorFields: [['MasterBeast.Ring2.Mirror.1.Attribute', 'MasterBeast.Ring2.Mirror.1.Value'], ['MasterBeast.Ring2.Mirror.2.Attribute', 'MasterBeast.Ring2.Mirror.2.Value'], ['MasterBeast.Ring2.Mirror.3.Attribute', 'MasterBeast.Ring2.Mirror.3.Value']] },
   ];
   const app = document.querySelector<HTMLElement>('#app')!;
-    app.innerHTML = `<section class="workbench"><header class="workspace-heading"><div class="workspace-intro"><h1>裝備傷害比較</h1><p class="workspace-summary">比較同一角色的配裝。結果為理論最高傷害，不計冷卻與動作速度</p></div></header><div class="toolbar"><div id="class-picker"></div><label class="toggle"><input id="alternate" type="checkbox">啟用強/排褲切換</label><div class="toolbar-actions"><button id="baseline" type="button">設為比較基準</button><div class="transfer-actions"><button id="import-loadout" type="button">匯入配裝</button><button id="export-loadout" type="button">匯出配裝</button></div></div><input id="loadout-file" type="file" accept="application/json,.json" hidden><span id="transfer-status" role="status" aria-live="polite"></span><span id="save-status" role="status"></span></div><section class="battle-panel"><div class="panel-heading"><h2>關卡設定</h2></div><div id="battle-settings" class="battle-fields"></div></section><div class="equipment-workspace"><section class="equipment-panel"><div class="panel-heading"><h2 id="equipment-config-heading" class="site-inpage-target" tabindex="-1">裝備配置</h2><a class="site-inpage-link" href="#damage-detail-heading">查看傷害明細</a></div><div id="equipment-damage-summary" class="equipment-damage-summary" aria-live="polite"></div><div class="canvas-scroll"><div class="equipment-canvas"><span class="group-label costume-label">連身時裝</span><span class="group-label left-label">左冰</span><span class="group-label inner-label">內裝左四</span><span class="group-label weapon-label">冰武 / 武器</span><span class="group-label right-label">右冰</span><span class="group-label accessory-label">飾品</span><span class="group-label beast-label">聖獸飾品</span><div id="title-input" data-equipment-fields class="canvas-title-input"></div><div id="slots"></div><div id="beast-accessory-fields" class="gear-beast-slots" aria-label="聖獸飾品配置"></div></div></div><p class="panel-note">左冰不支援混搭，但各部位魔法石仍須獨立設定。擁有強/排褲則褲子的傷害增幅會被平均計算。</p><section class="right-ice-set-area"><div class="beast-accessories-heading"><h3>右冰套效</h3><span>最多選擇 ${data.rightIceSets.maxSelectedSets} 套</span></div><p class="panel-note">選擇要啟用的套裝效果。</p><div id="right-ice-set-selectors" data-equipment-fields class="right-ice-set-selectors"></div></section><div class="beast-accessories-area"><div class="beast-accessories-heading"><h3>聖獸效果設定</h3></div><p class="panel-note">共通顏色與潛力設定</p><div id="master-beast-controls" data-equipment-fields class="master-beast-controls"></div></div></section><div id="inspector-backdrop" class="inspector-backdrop" aria-hidden="true"></div><aside id="inspector" data-equipment-fields class="inspector" aria-label="部位設定"></aside></div><details class="global-source-panel weapon-magic-stone-panel"><summary>武器魔力石</summary><div id="weapon-magic-stone-fields" data-equipment-fields></div></details><details id="global-source-settings" class="global-source-panel"><summary>其他效果來源設定</summary><p class="panel-note">未列在此處的特殊條件或 Buff／Debuff 尚未納入計算。</p><div id="global-source-fields"></div></details><section class="results-panel"><div class="panel-heading"><h2>目前填寫的屬性</h2><span id="comparison-label"></span></div><p class="panel-note">包含裝備、冰裝、飾品、聖獸、關卡、效果設定等所有已填入的屬性加總</p><div id="results" aria-live="polite"></div><section class="damage-panel"><div class="panel-heading"><h2 id="damage-detail-heading" class="site-inpage-target" tabindex="-1">攻擊與最終傷害</h2><a class="site-inpage-link" href="#equipment-config-heading">返回裝備配置</a></div><div id="damage-result" aria-live="polite"></div><details class="calculation-inspection-panel"><summary>計算結果驗算</summary><div class="calculation-inspection-content"><div id="calculation-comparison" class="calculation-comparison" aria-live="polite"><p>先點選「設為比較基準」保存目前配置，表格就會比較基準與目前配裝。</p></div><div id="calculation-details"></div></div></details></section></section></section>`;
+    app.innerHTML = `<section class="workbench"><header class="workspace-heading"><div class="workspace-intro"><h1>裝備傷害比較</h1><p class="workspace-summary">比較同一角色的配裝。結果為理論最高傷害，不計冷卻與動作速度</p></div></header><div class="toolbar"><div id="class-picker"></div><label class="toggle"><input id="alternate" type="checkbox">啟用強/排褲切換</label><div class="toolbar-actions"><button id="baseline" type="button">設為比較基準</button><div class="transfer-actions"><button id="import-loadout" type="button">匯入配裝</button><button id="export-loadout" type="button">匯出配裝</button></div></div><input id="loadout-file" type="file" accept="application/json,.json" hidden><span id="transfer-status" role="status" aria-live="polite"></span><span id="save-status" role="status"></span></div><section class="battle-panel"><div class="panel-heading"><h2>關卡設定</h2></div><div id="battle-settings" class="battle-fields"></div></section>
+      <div class="damage-toolbar">
+        <div id="equipment-damage-summary" class="equipment-damage-summary" aria-live="polite"></div>
+        <div class="damage-quick-actions">
+          <div role="group" aria-label="操作歷史"></div>
+          <div role="group" aria-label="比較基準"></div>
+        </div>
+      </div>
+      <div class="equipment-workspace"><section class="equipment-panel"><div class="panel-heading"><h2 id="equipment-config-heading" class="site-inpage-target" tabindex="-1">裝備配置</h2><a class="site-inpage-link" href="#damage-detail-heading">查看傷害明細</a></div><div class="canvas-scroll"><div class="equipment-canvas"><span class="group-label costume-label">連身時裝</span><span class="group-label left-label">左冰</span><span class="group-label inner-label">內裝左四</span><span class="group-label weapon-label">冰武 / 武器</span><span class="group-label right-label">右冰</span><span class="group-label accessory-label">飾品</span><span class="group-label beast-label">聖獸飾品</span><div id="title-input" data-equipment-fields class="canvas-title-input"></div><div id="slots"></div><div id="beast-accessory-fields" class="gear-beast-slots" aria-label="聖獸飾品配置"></div></div></div><p class="panel-note">左冰不支援混搭，但各部位魔法石仍須獨立設定。擁有強/排褲則褲子的傷害增幅會被平均計算。</p><section class="right-ice-set-area"><div class="beast-accessories-heading"><h3>右冰套效</h3><span>最多選擇 ${data.rightIceSets.maxSelectedSets} 套</span></div><p class="panel-note">選擇要啟用的套裝效果。</p><div id="right-ice-set-selectors" data-equipment-fields class="right-ice-set-selectors"></div></section><div class="beast-accessories-area"><div class="beast-accessories-heading"><h3>聖獸效果設定</h3></div><p class="panel-note">共通顏色與潛力設定</p><div id="master-beast-controls" data-equipment-fields class="master-beast-controls"></div></div></section><div id="inspector-backdrop" class="inspector-backdrop" aria-hidden="true"></div><aside id="inspector" data-equipment-fields class="inspector" aria-label="部位設定"></aside></div><details class="global-source-panel weapon-magic-stone-panel"><summary>武器魔力石</summary><div id="weapon-magic-stone-fields" data-equipment-fields></div></details><details id="global-source-settings" class="global-source-panel"><summary>其他效果來源設定</summary><p class="panel-note">未列在此處的特殊條件或 Buff／Debuff 尚未納入計算。</p><div id="global-source-fields"></div></details><section class="results-panel"><div class="panel-heading"><h2>目前填寫的屬性</h2><span id="comparison-label"></span></div><p class="panel-note">包含裝備、冰裝、飾品、聖獸、關卡、效果設定等所有已填入的屬性加總</p><div id="results" aria-live="polite"></div><section class="damage-panel"><div class="panel-heading"><h2 id="damage-detail-heading" class="site-inpage-target" tabindex="-1">攻擊與最終傷害</h2><a class="site-inpage-link" href="#equipment-config-heading">返回裝備配置</a></div><div id="damage-result" aria-live="polite"></div><details class="calculation-inspection-panel"><summary>計算結果驗算</summary><div class="calculation-inspection-content"><div id="calculation-comparison" class="calculation-comparison" aria-live="polite"><p>先點選「設為比較基準」保存目前配置，表格就會比較基準與目前配裝。</p></div><div id="calculation-details"></div></div></details></section></section></section>`;
   const disclosurePreferences = createDisclosurePreferences(document);
   const resultsPanel = app.querySelector<HTMLElement>('.results-panel')!;
   const resultsDisclosure = document.createElement('details');
@@ -325,6 +333,24 @@ async function start() {
   transferControlGroup.append(transferButtons);
   baselineActions.append(baselineControlGroup, transferControlGroup);
   toolbarActions.replaceChildren(historyActions, baselineActions);
+  // Create the shortcuts once, outside the live summary that renderResults replaces.
+  const quickActions = app.querySelector<HTMLElement>('.damage-quick-actions')!;
+  const quickButton = (source: HTMLButtonElement) => {
+    const button = source.cloneNode(true) as HTMLButtonElement;
+    button.id = 'quick-' + source.id;
+    button.classList.add('site-button');
+    return button;
+  };
+  const shortcuts = {
+    undo: quickButton(undoButton), redo: quickButton(redoButton),
+    restore: quickButton(restoreBaselineButton), baseline: quickButton(baselineButton),
+  };
+  quickActions.children[0].append(shortcuts.undo, shortcuts.redo);
+  quickActions.children[1].append(shortcuts.restore, shortcuts.baseline);
+  const actionSets = [
+    { undo: undoButton, redo: redoButton, restore: restoreBaselineButton, baseline: baselineButton },
+    shortcuts,
+  ];
   const toolbarFeedback = document.createElement('div');
   toolbarFeedback.className = 'toolbar-feedback';
   toolbar.append(toolbarFeedback);
@@ -364,15 +390,22 @@ async function start() {
   const orderedEquipmentItems = new Map<string, ReturnType<typeof catalogIndex.equipmentItems>>();
   const refreshHistoryControls = () => {
     refreshProfiles();
-    undoButton.disabled = !history.canUndo;
-    redoButton.disabled = !history.canRedo;
     const canRestore = Boolean(baseline && baselineIsValid && !history.matches(baseline));
-    restoreBaselineButton.disabled = !canRestore;
-    restoreBaselineButton.title = !baseline
+    const restoreTitle = !baseline
       ? '請先設定比較基準'
       : !baselineIsValid
         ? '已保存的基準配置無法套用目前資料，請重新設定基準'
       : canRestore ? '一鍵還原至比較基準（可用復原撤銷）' : '目前配置已與基準一致';
+    const focused = document.activeElement;
+    for (const controls of actionSets) {
+      controls.undo.toggleAttribute('disabled', !history.canUndo);
+      controls.redo.toggleAttribute('disabled', !history.canRedo);
+      controls.restore.toggleAttribute('disabled', !canRestore);
+      if (controls.restore.title !== restoreTitle) controls.restore.title = restoreTitle;
+      if (focused === controls.undo && controls.undo.disabled) controls.redo.focus({ preventScroll: true });
+      if (focused === controls.redo && controls.redo.disabled) controls.undo.focus({ preventScroll: true });
+      if (focused === controls.restore && controls.restore.disabled) controls.baseline.focus({ preventScroll: true });
+    }
   };
   const bossHealthCondition = () => state.bossHealthCondition ?? DEFAULT_BOSS_HEALTH_CONDITION;
   const isLowerwearAveraging = () => state.lowerwearAlternativeEnabled && !bossHealthCondition().enabled;
@@ -1768,23 +1801,11 @@ async function start() {
     const next = history.redo();
     if (next) applyHistorySnapshot(next);
   };
-  undoButton.addEventListener('click', () => {
-    const hadFocus = document.activeElement === undoButton;
-    undo();
-    if (hadFocus && undoButton.disabled && !redoButton.disabled) redoButton.focus();
-  });
-  redoButton.addEventListener('click', () => {
-    const hadFocus = document.activeElement === redoButton;
-    redo();
-    if (hadFocus && redoButton.disabled && !undoButton.disabled) undoButton.focus();
-  });
-  restoreBaselineButton.addEventListener('click', () => {
+  const restoreBaseline = () => {
     if (!baseline || !baselineIsValid || history.matches(baseline)) return;
-    const hadFocus = document.activeElement === restoreBaselineButton;
     applyHistorySnapshot(structuredClone(baseline));
-    if (hadFocus && restoreBaselineButton.disabled) baselineButton.focus();
-  });
-  baselineButton.addEventListener('click', () => {
+  };
+  const setBaseline = () => {
     try {
       const candidate = structuredClone(state);
       const evaluation = baselineEvaluationCache.get(data, candidate, calculationDataRevision, battleDefense.rate, battleDefense.defenseIgnoreAdditive)!;
@@ -1799,7 +1820,13 @@ async function start() {
       renderResults();
       refreshHistoryControls();
     }
-  });
+  };
+  for (const controls of actionSets) {
+    controls.undo.addEventListener('click', undo);
+    controls.redo.addEventListener('click', redo);
+    controls.restore.addEventListener('click', restoreBaseline);
+    controls.baseline.addEventListener('click', setBaseline);
+  }
   const isEditableHistoryTarget = (target: EventTarget | null): boolean => {
     if (!(target instanceof HTMLElement)) return false;
     if (target.isContentEditable || target.closest('[contenteditable="true"], [role="textbox"]')) return true;

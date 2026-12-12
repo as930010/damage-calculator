@@ -601,17 +601,6 @@ html:is(
     border-radius: 8px;
   }
 
-  body.site-page .equipment-damage-summary {
-    border-radius: 6px;
-    position: sticky;
-    top: 12px;
-    z-index: 9;
-  }
-
-  body.site-page .equipment-canvas :is(.gear-slot, input, select, button) {
-    scroll-margin-top: 96px;
-  }
-
   body.site-page .profile-dialog {
     --site-control-height: 44px;
     --site-control-compact: 36px;
@@ -668,13 +657,76 @@ html:is(
   body.site-page .profile-content > :nth-child(n+3) { grid-column: 1 / -1; }
 }
 
+/* Reserve space only below the toolbar. Root scroll padding would also
+   scroll the page when a shortcut inside the sticky row receives focus. */
+.site-page-main .workbench {
+  --damage-toolbar-top: max(12px, env(safe-area-inset-top));
+  --damage-toolbar-clearance: calc(var(--damage-toolbar-top) + 96px);
+}
+.damage-toolbar ~ *,
+.damage-toolbar ~ * :is(a, button, input, select, textarea, summary, details, [tabindex]):not(.picker-list *) {
+  scroll-margin-block-start: var(--damage-toolbar-clearance);
+}
+.damage-toolbar {
+  position: sticky;
+  top: var(--damage-toolbar-top);
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 84px;
+  margin-block-end: 14px;
+  border: 1px solid var(--site-border);
+  border-radius: var(--site-control-radius);
+  background: var(--site-surface);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 14%);
+}
+/* The positioned title field otherwise traps its open picker below the bar. */
+.canvas-title-input:has(.picker-list:not([hidden])) { z-index: 10; }
+.damage-quick-actions,
+.damage-quick-actions > div {
+  display: flex;
+  align-items: center;
+  gap: var(--site-control-gap);
+}
+.damage-quick-actions {
+  margin-inline: auto;
+  padding: 6px 12px;
+  flex-wrap: wrap;
+}
+.damage-quick-actions > div + div {
+  padding-inline-start: 12px;
+  margin-inline-start: 4px;
+  border-inline-start: 1px solid var(--site-border);
+}
+.damage-quick-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.damage-quick-actions .history-action-glyph { font-size: 17px; line-height: 1; }
+
+@media (min-width: 701px) and (max-width: 1120px) {
+  .site-page-main .workbench { --damage-toolbar-clearance: calc(var(--damage-toolbar-top) + 144px); }
+}
+@media (max-width: 700px) {
+  .site-page-main .workbench { --damage-toolbar-clearance: calc(var(--damage-toolbar-top) + 84px); }
+  .damage-toolbar { min-height: 70px; }
+  .damage-quick-actions { display: none; }
+  .mobile-inspector-open .damage-toolbar { visibility: hidden; }
+  .mobile-inspector-open #inspector { --damage-toolbar-clearance: 0px; }
+}
+@media (max-height: 500px) and (max-width: 1120px), (max-height: 360px) {
+  .damage-toolbar { position: static; }
+  .site-page-main .workbench { --damage-toolbar-clearance: 0px; }
+}
+
 /* Desktop hierarchy and density — Iteration 2A */
 @media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
   body.site-page-main .equipment-damage-summary {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, .95fr);
   }
-
-  body.site-page-main .equipment-damage-card > span { font-size: 12px; }
 
   body.site-page-main .equipment-damage-card:first-child strong {
     color: var(--text-muted);
@@ -721,7 +773,6 @@ html:is(
   }
 
   @media (max-width: 1099px) {
-    body.site-page-main .equipment-damage-summary { margin-inline: 12px; }
     body.site-page-main .equipment-damage-card { padding-inline: 8px; }
   }
 

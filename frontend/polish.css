@@ -46,21 +46,34 @@ button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid
 /* Surface the damage comparison beside the equipment build. */
 .workbench{padding-top:clamp(12px,2.5vw,34px)}
 
-.equipment-damage-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 20px 0;border:1px solid var(--site-border);border-radius:10px;background:var(--surface)}
 .equipment-damage-card{display:flex;min-width:0;min-height:62px;flex-direction:column;justify-content:center;gap:3px;padding:9px 14px}
 .equipment-damage-card + .equipment-damage-card{border-inline-start:1px solid var(--site-border)}
 .equipment-damage-card > span{color:var(--text-muted);font-size:12px}
 .equipment-damage-card strong{overflow-wrap:anywhere;color:var(--text-main);font-size:18px;font-variant-numeric:tabular-nums}
 .equipment-damage-card:first-child strong{font-weight:600}
 .equipment-damage-card:nth-child(2) strong{font-size:clamp(17px, 1.6vw, 22px);font-weight:750}
-.equipment-damage-gain strong{color:#9fc8ff}
+
+/* Inset the summary grid so dividers end above the actions when they wrap. */
+.equipment-damage-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));min-width:0;flex:1 1 35rem;padding-block:10px}
+.equipment-damage-summary .equipment-damage-card{display:grid;grid-template-rows:auto 1fr;align-items:center;justify-content:normal;min-height:54px;gap:4px;padding-block:0;line-height:1.25}
+.equipment-damage-summary .equipment-damage-card > span{font-size:14px}
+:where(.equipment-damage-summary) .equipment-damage-card:first-child strong{font-size:16px;font-weight:500;color:var(--text-muted)}
+:where(.equipment-damage-summary) .equipment-damage-card:nth-child(2) strong{font-size:clamp(18px, 1.6vw, 22px)}
+.equipment-damage-gain strong{font-size:20px;font-weight:750;color:#9fc8ff}
 @media(max-width:700px){
   .workbench{padding-top:12px}
 
-  .equipment-damage-summary{grid-template-columns:minmax(0,1fr);margin:10px 14px 0}
-  .equipment-damage-card + .equipment-damage-card{border-inline-start:0;border-block-start:1px solid var(--site-border)}
-  .equipment-damage-card{min-height:48px;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;padding:9px 12px}
-  .equipment-damage-card strong{font-size:16px;text-align:right}
+  .attribute-combined-results .equipment-damage-card + .equipment-damage-card{border-inline-start:0;border-block-start:1px solid var(--site-border)}
+  .attribute-combined-results .equipment-damage-card{min-height:48px;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;padding:9px 12px}
+  :where(.attribute-combined-results) .equipment-damage-card strong{font-size:16px;text-align:right}
+
+  .equipment-damage-summary{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) minmax(0,.74fr);padding-block:12px}
+  .equipment-damage-summary .equipment-damage-card{min-height:44px;padding-inline:clamp(3px,1vw,7px)}
+  .equipment-damage-summary .equipment-damage-card > span{font-size:clamp(13px,3.6vw,14px)}
+  :where(.equipment-damage-summary) .equipment-damage-card:first-child strong{font-size:clamp(12px,3.5vw,16px)}
+  :where(.equipment-damage-summary) .equipment-damage-card:nth-child(2) strong{font-size:clamp(13px,3.7vw,18px)}
+  .equipment-damage-summary .damage-decimal{font-size:max(11px,.8em)}
+  .equipment-damage-gain strong{font-size:clamp(15px,4.1vw,20px)}
 }
 
 /* Follow-up preview refinements. */

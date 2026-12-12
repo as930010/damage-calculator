@@ -408,7 +408,7 @@ test('four source and production pages retain unique metadata and current footer
           assert.equal(original.querySelector('.site-support-qr > a').href, support.querySelector('.site-header-support-qr').href);
           assert.equal(original.querySelector('.site-support-qr img').src, support.querySelector('.site-header-support-qr img').src);
         }
-        assert.equal(doc.querySelector('.footer-version bdi').textContent, 'v6.01.06');
+        assert.equal(doc.querySelector('.footer-version bdi').textContent, 'v6.02.06');
         const updated = doc.querySelector('.footer-updated time');
         assert.equal(updated.dateTime, '2026-12-13');
         assert.equal(updated.textContent, '2026-12-13');
@@ -428,11 +428,12 @@ test('release history preserves published entries and prepends new versions with
       const allEntries = [...list.children].map(li => [
         li.querySelector('strong').textContent, li.querySelector('time').dateTime, li.querySelector('p').textContent,
       ]);
-      assert.deepEqual(allEntries[0], ['v6.01.06', '2026-12-13', '新增冷卻減少、冰裝最佳化可設定冷卻需求、優化界面及差異比較明細']);
-      assert.deepEqual(allEntries[1], ['v5.04.03', '2026-12-12', '新增冰裝：奇巧幻術']);
-      assert.deepEqual(allEntries[2], ['v5.03.04', '2026-12-09', '新增雙重極限魔法石、挑戰標誌']);
-      assert.deepEqual(allEntries[3], ['v5.02.05', '2026-12-08', '新增制壓稱號功能、修正 DB、MP 被動技能致命傷害計算方式']);
-      const entries = allEntries.slice(4);
+      assert.deepEqual(allEntries[0], ['v6.02.06', '2026-12-13', '優化配置傷害的顯示方式，全頁皆可查看並快捷操作']);
+      assert.deepEqual(allEntries[1], ['v6.01.06', '2026-12-13', '新增冷卻減少、冰裝最佳化可設定冷卻需求、優化界面及差異比較明細']);
+      assert.deepEqual(allEntries[2], ['v5.04.03', '2026-12-12', '新增冰裝：奇巧幻術']);
+      assert.deepEqual(allEntries[3], ['v5.03.04', '2026-12-09', '新增雙重極限魔法石、挑戰標誌']);
+      assert.deepEqual(allEntries[4], ['v5.02.05', '2026-12-08', '新增制壓稱號功能、修正 DB、MP 被動技能致命傷害計算方式']);
+      const entries = allEntries.slice(5);
       const versions = entries.map(entry => entry[0]);
       assert.equal(new Set(allEntries.map(entry => entry[0])).size, allEntries.length, 'versions are unique within release history');
       assert.deepEqual(entries[0], ['v5.01.18', '2026-11-27', '擴充隊伍技能轉換設定、記憶技能型態選擇、修正技能參照與隊伍配置介面']);
