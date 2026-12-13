@@ -161,7 +161,7 @@ export class LoadoutProfiles {
   checkCurrent(): ProfileResult<void> {
     return this.result(() => {
       this.current();
-      if (this.read() !== this.stored) throw new ProfileError('conflict', '配置庫已在其他分頁更新。請先匯出本頁配裝，再重新整理。');
+      if (this.read() !== this.stored) throw new ProfileError('conflict', '配置庫已在其他分頁更新。請先匯出目前草稿，再重新整理。');
     });
   }
   private current(): LoadoutProfileStore {
@@ -195,14 +195,14 @@ export class LoadoutProfiles {
       const value = change(next);
       const raw = JSON.stringify(next);
       parseProfileStore(raw);
-      if (this.read() !== this.stored) throw new ProfileError('conflict', '配置庫已有更新，請重新讀取後再操作。');
+      if (this.read() !== this.stored) throw new ProfileError('conflict', '配置庫已有更新。請先匯出目前草稿，再重新整理。');
       try { this.storage().setItem(profilesKey, raw); }
       catch (error) {
         const quota = error instanceof Error && error.name === 'QuotaExceededError';
         throw new ProfileError(quota ? 'quota-exceeded' : 'write-failed', quota ? '儲存空間不足；配置未更新。' : '無法保存配置。');
       }
       // Detect intervening writes where observable; localStorage has no atomic compare-and-swap.
-      if (this.read() !== raw) throw new ProfileError('conflict', '保存期間配置庫已有更新，請重新讀取。');
+      if (this.read() !== raw) throw new ProfileError('conflict', '保存期間配置庫已有更新。請先匯出目前草稿，再重新整理。');
       this.state = next; this.stored = raw;
       return structuredClone(value);
     });

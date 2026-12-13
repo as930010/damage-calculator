@@ -11,7 +11,23 @@ test('Battle defense editor has its own disclosure key and does not change loado
   try {
     const {document, Event} = page.dom.window;
     const panel = document.querySelector('#battle-defense-context');
-    assert.equal(panel.previousElementSibling.className,'battle-panel');
+    const battle = panel.previousElementSibling;
+    assert.equal(battle.className,'battle-panel');
+    assert.equal(battle.previousElementSibling.id, 'profile-manager');
+    assert.equal(document.querySelector('.toolbar'), null);
+    const conditions = [...battle.querySelectorAll('.battle-header-controls .toggle')];
+    assert.deepEqual(conditions.map(label => label.textContent), [
+      '擁有『制壓』稱號', '內布隆襲擊戰', '啟用強/排褲切換', '僅針對 Boss 體力',
+    ]);
+    assert.equal(conditions[2].querySelector('input'), document.getElementById('alternate'));
+    assert.ok(battle.querySelector('.character-settings #class-picker'));
+    assert.ok(battle.querySelector('.character-settings #transcendence-skill-share-number'));
+    for (const id of ['class-picker','alternate','transcendence-skill-share-number','battle-settings','transfer-status','save-status']) {
+      assert.equal(document.querySelectorAll('#' + id).length, 1);
+      assert.ok(battle.contains(document.getElementById(id)), id);
+    }
+    assert.equal(document.querySelectorAll('input[type=file]').length, 1);
+    assert.ok(document.querySelector('#profile-manager input[type=file]'));
     assert.equal(panel.nextElementSibling.className,'damage-toolbar');
     assert.equal(panel.nextElementSibling.nextElementSibling.className,'equipment-workspace');
     assert.equal(panel.open,false);
@@ -407,7 +423,7 @@ test('Boss health controls preserve HP phase, selected pants and damage through 
     await workloadActions.redo(page); assert.equal(control(page, 'boss-health-lowerwear').value, 'lowerwearB'); assert.equal(damage(page), activeDamage);
     const exported = await page.exportJson(); assert.deepEqual(exported.bossHealthCondition, expected);
     await page.importJson(JSON.stringify(exported)); assert.deepEqual(page.readState().bossHealthCondition, expected);
-    assert.doesNotMatch(page.dom.window.document.querySelector('#transfer-status').textContent, /已留空/);
+    assert.doesNotMatch(page.dom.window.document.querySelector('#profile-message').textContent, /已留空/);
     reloaded = await uiPage(page.readState());
     assert.equal(control(reloaded, 'boss-health-enabled').checked, true);
     assert.equal(control(reloaded, 'boss-health-comparison').value, 'below');
@@ -458,7 +474,7 @@ test('support magazines default to locked level one and only affect damage throu
     await workloadActions.undo(page); assertFixed(page);
     const exported = await page.exportJson(); await page.importJson(JSON.stringify(exported));
     assertFixed(page); assert.equal(supportFactor(), 1.015);
-    assert.doesNotMatch(page.dom.window.document.querySelector('#transfer-status').textContent, /已留空/);
+    assert.doesNotMatch(page.dom.window.document.querySelector('#profile-message').textContent, /已留空/);
     const saved = page.readState();
     saved.values[upper.magazineLevelField] = 'Lv.6'; delete saved.values[gloves.magazineLevelField];
     reloaded = await uiPage(saved);
@@ -694,14 +710,14 @@ test('Nephron magazines normalize legacy and imported duplicates in fixed slot o
       ['gloves', booster, 'Lv.3'], ['shoes', '戰鬥彈匣Type - II', 'Lv.5'],
     ]));
     assertSelections(page.readState(), imported);
-    assert.match(page.dom.window.document.querySelector('#transfer-status').textContent, /已留空/);
+    assert.match(page.dom.window.document.querySelector('#profile-message').textContent, /已留空/);
     await workloadActions.undo(page); assertSelections(page.readState(), original);
     await workloadActions.redo(page); assertSelections(page.readState(), imported);
     await workloadActions.restore(page); assertSelections(page.readState(), original);
     await workloadActions.undo(page); assertSelections(page.readState(), imported);
     const json = await page.exportJson();
     await page.importJson(JSON.stringify(json)); assertSelections(page.readState(), imported);
-    assert.doesNotMatch(page.dom.window.document.querySelector('#transfer-status').textContent, /已留空/);
+    assert.doesNotMatch(page.dom.window.document.querySelector('#profile-message').textContent, /已留空/);
     reloaded = await uiPage(page.readState()); assertSelections(reloaded.readState(), imported);
     openMagazineSlot(reloaded, 'shoes');
     for (const name of [slow, booster, '戰鬥彈匣Type - II']) assert.ok(!magazineNames(reloaded).includes(name));
@@ -752,7 +768,7 @@ test('FP skill checkbox preserves sources, history, baseline, JSON round-trip an
     const exported = await page.exportJson();
     assert.equal(exported.classSkillVersions['FP.FatalShotConverted'], false);
     await page.importJson(JSON.stringify(exported));
-    assert.doesNotMatch(page.dom.window.document.querySelector('#transfer-status').textContent, /已留空/);
+    assert.doesNotMatch(page.dom.window.document.querySelector('#profile-message').textContent, /已留空/);
     assert.equal(checkbox(page).checked, false);
     assert.equal(critCard().innerHTML, disabledHtml);
     reloaded = await uiPage(page.readState());
@@ -1167,7 +1183,7 @@ test('a slower previous import cannot overwrite the newer successful import', as
     const transfer = await page.runtime.load('frontend/loadout-transfer.ts');
     let complete;
     const slow = new Promise(resolve => { complete = resolve; });
-    const input = page.dom.window.document.querySelector('#loadout-file');
+    const input = page.dom.window.document.querySelector('#profile-backup-file');
     Object.defineProperty(input, 'files', { configurable: true, value: [{ text: () => slow }] });
     input.dispatchEvent(new page.dom.window.Event('change'));
     await page.importState(stateB); complete(transfer.serializeLoadout(stateA, gameData).json);
@@ -1725,13 +1741,17 @@ test('keyboard selection returns to the replaced equipment combobox with its lis
   assert.equal(field().value, '增加聖獸盔甲效果');
 });
 
-test('the six fixed action controls retain the page history controls and their accessible names', async () => {
+test('the four shared action controls retain the page history controls and their accessible names', async () => {
   const page = await uiPage();
   try {
     const { document } = page.dom.window;
-    const buttons = [...document.querySelectorAll('.toolbar-actions button')];
+    const buttons = [...document.querySelectorAll('.toolbar-actions :is(.history-actions,.baseline-buttons) button')];
+    const transfers = document.querySelector('.mobile-transfer-actions');
+    assert.equal(transfers.hidden, true);
+    assert.deepEqual([...transfers.querySelectorAll('button')].map(button => button.textContent), ['匯入配置', '匯出當前配置']);
     assert.deepEqual(buttons.map(button => button.id),
-      ['undo', 'redo', 'restore-baseline', 'baseline', 'import-loadout', 'export-loadout']);
+      ['undo', 'redo', 'restore-baseline', 'baseline']);
+    assert.equal(document.querySelector('[id^="quick-"], #import-loadout, #export-loadout'), null);
     for (const [id, glyph, label, shortcut] of [['undo', '↶', '復原', 'Control+Z'], ['redo', '↷', '重做', 'Control+Y']]) {
       const button = document.getElementById(id);
       const icon = button.querySelector('.history-action-glyph');
@@ -1754,19 +1774,16 @@ test('sticky shortcuts share one summary, one history and the original baseline 
     const summary = bar.querySelector('#equipment-damage-summary');
     assert.equal(document.querySelectorAll('#equipment-damage-summary').length, 1);
     assert.equal(bar.querySelectorAll('[aria-live]').length, 1);
-    const shortcuts = [...bar.querySelectorAll('button')];
-    assert.deepEqual(shortcuts.map(b => b.id), ['quick-undo', 'quick-redo', 'quick-restore-baseline', 'quick-baseline']);
+    const shortcuts = [...bar.querySelectorAll(':is(.history-actions,.baseline-buttons) button')];
+    assert.deepEqual(shortcuts.map(b => b.id), ['undo', 'redo', 'restore-baseline', 'baseline']);
     const [undo, redo, restore, baseline] = shortcuts;
     const check = expected => {
       assert.equal(bar.querySelector('#equipment-damage-summary'), summary);
       assert.deepEqual(shortcuts.map(button => button.disabled), expected);
       for (const button of shortcuts) {
-        const original = document.getElementById(button.id.slice('quick-'.length));
         assert.equal(document.getElementById(button.id), button);
-        assert.equal(button.disabled, original.disabled);
-        for (const name of ['title', 'aria-label', 'aria-keyshortcuts']) {
-          assert.equal(button.getAttribute(name), original.getAttribute(name));
-        }
+        assert.equal(document.querySelectorAll('#' + button.id).length, 1);
+        assert.ok(button.title);
       }
     };
     const activate = (button, focusAfter, evaluations = 1) => {

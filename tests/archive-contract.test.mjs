@@ -249,9 +249,9 @@ for (const name of ['profile-v2','library-v1','library-v2']) test(name + ' resto
     const draft = storage.getItem('dab-loadout-v1');
     const raw = await fixture(name);
     if (name === 'profile-v2') {
-      upload(page,'#loadout-file',raw);
-      await choose(page,'新增為正式配置');
-      await choose(page,'新增');
+      upload(page,'#profile-backup-file',raw);
+      await choose(page,'合併匯入');
+      await new Promise(resolve=>setTimeout(resolve,0));
       const [created] = JSON.parse(storage.getItem(profilesKey)).profiles;
       assert.equal(created.name,library.profiles[0].name);
       assert.deepEqual(created.loadout,instance);

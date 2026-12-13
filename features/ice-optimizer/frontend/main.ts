@@ -1,4 +1,4 @@
-import { cooldownDescription, rightIceCooldown, type CooldownSource } from '../../../frontend/right-ice-cooldown.ts';
+import { rightIceCooldown, type CooldownSource } from '../../../frontend/right-ice-cooldown.ts';
 import { legacyCatalogId } from '../../../frontend/legacy-catalog.ts';
 import { catalogLabel, catalogIdentity } from '../../../frontend/catalog-identity.ts';
 import { createBattleDefenseStore } from '../../../frontend/battle-defense-state.ts';
@@ -348,6 +348,23 @@ function renderResults(data: GameData,
   const labels = new Map(data.layout.slots
     .filter(slot => slot.selectionField)
     .map(slot => [slot.selectionField!, slot.label]));
+  const describeCooldown = (outfit: IceResultAlternative) => {
+    const sources: CooldownSource[] = [];
+    const total = rightIceCooldown(data, outfit.choices, outfit.seriesIds, sources);
+    const sets: string[] = [];
+    const pieces: string[] = [];
+    for (const source of sources) {
+      if (source.effect) {
+        const series = identity.series.get(source.effect.seriesId)!;
+        sets.push(`${series.name}${source.effect.requiredPieces.count}set`);
+      } else {
+        const name = catalogLabel(data, source.field, source.sourceId);
+        pieces.push(`${name} ${labels.get(source.field) ?? source.field}`);
+      }
+    }
+    const names = [...sets, ...pieces];
+    return names.length ? `${total}%　${names.join('、')}` : `${total}%`;
+  };
   const baseline = document.createElement('p');
   baseline.className = 'optimizer-caveat optimizer-baseline';
   baseline.textContent = `目前配裝基準傷害：${formatNumber(search.baselineDamage)} · 冷卻減少 ${rightIceCooldown(data, base.values)}%`;
@@ -434,18 +451,7 @@ function renderResults(data: GameData,
     for (const group of displayGroups) {
       const grouped = group.alternatives;
       const alternative = grouped[0];
-      const sources: CooldownSource[] = [];
-      const cooldown = rightIceCooldown(data, alternative.choices, alternative.seriesIds, sources);
-      const activeDescriptions = new Map<string, string>();
-      for (const { effect, valuePct } of sources) {
-        if (effect) activeDescriptions.set(effect.seriesId,
-          `${effect.requiredPieces.count}set：${cooldownDescription(valuePct)}`);
-      }
-      const enabledSets = alternative.seriesIds.map(id => {
-        const name = identity.series.get(id)!.name;
-        const description = activeDescriptions.get(id);
-        return description ? `${name}（${description}）` : name;
-      }).join('、') || '無';
+      const enabledSets = alternative.seriesIds.map(id => identity.series.get(id)!.name).join('、') || '無';
       const detail = document.createElement('details');
       const summary = document.createElement('summary');
       resultControlKeys.set(summary, grouped.map(outfitUiKey));
@@ -458,22 +464,21 @@ function renderResults(data: GameData,
         list.append(term, description);
       };
       if (group.differingField) {
-        const changedLabel = labels.get(group.differingField) ?? group.differingField;
-        const totals = grouped.map(item => rightIceCooldown(data, item.choices, item.seriesIds));
-        const sameCooldown = totals.every(total => total === cooldown);
+        const field = group.differingField;
+        const changedLabel = labels.get(field) ?? field;
+        const variantName = (item: IceResultAlternative) => catalogLabel(data, field, item.choices[field]) || '未裝備';
+        const cooldowns = grouped.map(describeCooldown);
         summary.textContent = `查看穿搭（${changedLabel}有 ${grouped.length} 種等傷害替代）`;
         for (const entry of ice) {
-          const value = entry.selectionField === group.differingField
-            ? grouped.map((item, index) => {
-              const name = catalogLabel(data, entry.selectionField, item.choices[entry.selectionField]) || '未裝備';
-              const amount = sameCooldown ? '' : `（冷卻減少 ${totals[index]}%）`;
-              return name + amount + (item.isBaseline ? '（目前配裝）' : '');
-            }).join(' / ')
+          const value = entry.selectionField === field
+            ? grouped.map(item => variantName(item) + (item.isBaseline ? '（目前配裝）' : '')).join(' / ')
             : catalogLabel(data, entry.selectionField, alternative.choices[entry.selectionField]);
           add(labels.get(entry.selectionField) ?? entry.selectionField, value);
         }
-        add('啟用右冰套效', enabledSets);
-        if (sameCooldown) add('冷卻減少', `${cooldown}%`);
+        add('啟用套效', enabledSets);
+        const sameCooldown = cooldowns.every(text => text === cooldowns[0]);
+        add('冷卻減少', sameCooldown ? cooldowns[0] :
+          grouped.map((item, index) => `${variantName(item)}：${cooldowns[index]}`).join(' / '));
         detail.append(summary, list);
 
         const differenceRows = baselineProjection
@@ -530,8 +535,8 @@ function renderResults(data: GameData,
         : alternative.isBaseline ? '查看目前配裝' : '查看完整穿搭';
       for (const entry of ice) add(labels.get(entry.selectionField) ?? entry.selectionField,
         catalogLabel(data, entry.selectionField, alternative.choices[entry.selectionField]));
-      add('啟用右冰套效', enabledSets);
-      add('冷卻減少', `${cooldown}%`);
+      add('啟用套效', enabledSets);
+      add('冷卻減少', describeCooldown(alternative));
       detail.append(summary, list);
       const values = { ...base.values, ...alternative.choices };
       data.rightIceSets.selectionFields.forEach((field, setIndex) => {

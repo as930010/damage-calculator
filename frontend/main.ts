@@ -24,6 +24,7 @@ import { getClassSkillVersionOptions, isClassSkillVersionEnabled, normalizeClass
 import { type AccessoryEffectOption } from '../calculation/equipment-effects.ts';
 import { loadGameData, readJson, escapeHtml as h, formatNumber as fmt } from './data.ts';
 import { parseState, readState, readBaseline, normalizePortraitAwakeningValues as normalizePortraitValues, normalizeTranscendenceSkillDamageShare, type LoadoutState } from './state.ts';
+import { codeForFieldId } from './field-ids.ts';
 import { createTransferLoader } from './loadout-transfer-loader.ts';
 import { normalizeOptionalEffectValues, isUnrelatedEffectValue, normalizeNephronMagazineSelections, normalizeBossHealthCondition, DEFAULT_BOSS_HEALTH_CONDITION } from './state.ts';
 import { evaluateLoadout as evaluateLoadoutBase, projectDamage as projectDamageBase } from './projection.ts';
@@ -182,15 +183,28 @@ async function start() {
     { id: 'ring-two', label: '指環 2', icon: 'ring', fixedFields: ['MasterBeast.Ring2.Option1', 'MasterBeast.Ring2.Option2'], stoneFields: ['MasterBeast.Ring2.CustomAttribute', 'MasterBeast.Ring2.CustomValue'], stoneCategory: 'ring', mirrorFields: [['MasterBeast.Ring2.Mirror.1.Attribute', 'MasterBeast.Ring2.Mirror.1.Value'], ['MasterBeast.Ring2.Mirror.2.Attribute', 'MasterBeast.Ring2.Mirror.2.Value'], ['MasterBeast.Ring2.Mirror.3.Attribute', 'MasterBeast.Ring2.Mirror.3.Value']] },
   ];
   const app = document.querySelector<HTMLElement>('#app')!;
-    app.innerHTML = `<section class="workbench"><header class="workspace-heading"><div class="workspace-intro"><h1>裝備傷害比較</h1><p class="workspace-summary">比較同一角色的配裝。結果為理論最高傷害，不計冷卻與動作速度</p></div></header><div class="toolbar"><div id="class-picker"></div><label class="toggle"><input id="alternate" type="checkbox">啟用強/排褲切換</label><div class="toolbar-actions"><button id="baseline" type="button">設為比較基準</button><div class="transfer-actions"><button id="import-loadout" type="button">匯入配裝</button><button id="export-loadout" type="button">匯出配裝</button></div></div><input id="loadout-file" type="file" accept="application/json,.json" hidden><span id="transfer-status" role="status" aria-live="polite"></span><span id="save-status" role="status"></span></div><section class="battle-panel"><div class="panel-heading"><h2>關卡設定</h2></div><div id="battle-settings" class="battle-fields"></div></section>
+  app.innerHTML = `<section class="workbench"><header class="workspace-heading"><div class="workspace-intro"><h1>裝備傷害比較</h1><p class="workspace-summary">比較同一角色的配裝。結果為理論最高傷害，不計冷卻與動作速度</p></div></header>
+      <section class="battle-panel">
+        <div class="panel-heading"><h2>關卡設定</h2></div>
+        <div class="battle-inputs">
+          <div class="character-settings"><div id="class-picker"></div></div>
+          <div id="battle-settings" class="battle-fields"></div>
+        </div>
+        <span id="save-status" role="status"></span>
+        <span id="transfer-status" role="status" aria-live="polite"></span>
+      </section>
       <div class="damage-toolbar">
         <div id="equipment-damage-summary" class="equipment-damage-summary" aria-live="polite"></div>
-        <div class="damage-quick-actions">
-          <div role="group" aria-label="操作歷史"></div>
-          <div role="group" aria-label="比較基準"></div>
+        <div class="toolbar-actions">
+          <div class="history-actions" role="group" aria-label="操作歷史"></div>
+          <div class="baseline-buttons" role="group" aria-label="比較基準">
+            <button id="restore-baseline" type="button" aria-label="還原至比較基準配置" disabled>還原至比較基準</button>
+            <button id="baseline" type="button" title="保存目前完整配置作為比較基準；不會改動操作歷史">設為比較基準</button>
+          </div>
+          <div class="mobile-transfer-actions" role="group" aria-label="配置匯入與匯出" hidden></div>
         </div>
       </div>
-      <div class="equipment-workspace"><section class="equipment-panel"><div class="panel-heading"><h2 id="equipment-config-heading" class="site-inpage-target" tabindex="-1">裝備配置</h2><a class="site-inpage-link" href="#damage-detail-heading">查看傷害明細</a></div><div class="canvas-scroll"><div class="equipment-canvas"><span class="group-label costume-label">連身時裝</span><span class="group-label left-label">左冰</span><span class="group-label inner-label">內裝左四</span><span class="group-label weapon-label">冰武 / 武器</span><span class="group-label right-label">右冰</span><span class="group-label accessory-label">飾品</span><span class="group-label beast-label">聖獸飾品</span><div id="title-input" data-equipment-fields class="canvas-title-input"></div><div id="slots"></div><div id="beast-accessory-fields" class="gear-beast-slots" aria-label="聖獸飾品配置"></div></div></div><p class="panel-note">左冰不支援混搭，但各部位魔法石仍須獨立設定。擁有強/排褲則褲子的傷害增幅會被平均計算。</p><section class="right-ice-set-area"><div class="beast-accessories-heading"><h3>右冰套效</h3><span>最多選擇 ${data.rightIceSets.maxSelectedSets} 套</span></div><p class="panel-note">選擇要啟用的套裝效果。</p><div id="right-ice-set-selectors" data-equipment-fields class="right-ice-set-selectors"></div></section><div class="beast-accessories-area"><div class="beast-accessories-heading"><h3>聖獸效果設定</h3></div><p class="panel-note">共通顏色與潛力設定</p><div id="master-beast-controls" data-equipment-fields class="master-beast-controls"></div></div></section><div id="inspector-backdrop" class="inspector-backdrop" aria-hidden="true"></div><aside id="inspector" data-equipment-fields class="inspector" aria-label="部位設定"></aside></div><details class="global-source-panel weapon-magic-stone-panel"><summary>武器魔力石</summary><div id="weapon-magic-stone-fields" data-equipment-fields></div></details><details id="global-source-settings" class="global-source-panel"><summary>其他效果來源設定</summary><p class="panel-note">未列在此處的特殊條件或 Buff／Debuff 尚未納入計算。</p><div id="global-source-fields"></div></details><section class="results-panel"><div class="panel-heading"><h2>目前填寫的屬性</h2><span id="comparison-label"></span></div><p class="panel-note">包含裝備、冰裝、飾品、聖獸、關卡、效果設定等所有已填入的屬性加總</p><div id="results" aria-live="polite"></div><section class="damage-panel"><div class="panel-heading"><h2 id="damage-detail-heading" class="site-inpage-target" tabindex="-1">攻擊與最終傷害</h2><a class="site-inpage-link" href="#equipment-config-heading">返回裝備配置</a></div><div id="damage-result" aria-live="polite"></div><details class="calculation-inspection-panel"><summary>計算結果驗算</summary><div class="calculation-inspection-content"><div id="calculation-comparison" class="calculation-comparison" aria-live="polite"><p>先點選「設為比較基準」保存目前配置，表格就會比較基準與目前配裝。</p></div><div id="calculation-details"></div></div></details></section></section></section>`;
+      <div class="equipment-workspace"><section class="equipment-panel"><div class="panel-heading"><h2 id="equipment-config-heading" class="site-inpage-target" tabindex="-1">裝備配置</h2><a class="site-inpage-link" href="#damage-detail-heading">查看傷害明細</a></div><div class="canvas-scroll"><div class="equipment-canvas"><span class="group-label costume-label">連身時裝</span><span class="group-label left-label">左冰</span><span class="group-label inner-label">內裝左四</span><span class="group-label weapon-label">冰武 / 武器</span><span class="group-label right-label">右冰</span><span class="group-label accessory-label">飾品</span><span class="group-label beast-label">聖獸飾品</span><div id="title-input" data-equipment-fields class="canvas-title-input"></div><div id="slots"></div><div id="beast-accessory-fields" class="gear-beast-slots" aria-label="聖獸飾品配置"></div></div></div><section class="right-ice-set-area"><div class="beast-accessories-heading"><h3>右冰套效</h3><span>最多選擇 ${data.rightIceSets.maxSelectedSets} 套</span></div><div id="right-ice-set-selectors" data-equipment-fields class="right-ice-set-selectors"></div></section><div class="beast-accessories-area"><div class="beast-accessories-heading"><h3>聖獸效果設定</h3></div><div id="master-beast-controls" data-equipment-fields class="master-beast-controls"></div></div></section><div id="inspector-backdrop" class="inspector-backdrop" aria-hidden="true"></div><aside id="inspector" data-equipment-fields class="inspector" aria-label="部位設定"></aside></div><details class="global-source-panel weapon-magic-stone-panel"><summary>武器魔力石</summary><div id="weapon-magic-stone-fields" data-equipment-fields></div></details><details id="global-source-settings" class="global-source-panel"><summary>其他效果來源設定</summary><p class="panel-note">未列在此處的特殊條件或 Buff／Debuff 尚未納入計算。</p><div id="global-source-fields"></div></details><section class="results-panel"><div class="panel-heading"><h2>目前填寫的屬性</h2><span id="comparison-label"></span></div><p class="panel-note">包含裝備、冰裝、飾品、聖獸、關卡、效果設定等所有已填入的屬性加總</p><div id="results" aria-live="polite"></div><section class="damage-panel"><div class="panel-heading"><h2 id="damage-detail-heading" class="site-inpage-target" tabindex="-1">攻擊與最終傷害</h2><a class="site-inpage-link" href="#equipment-config-heading">返回裝備配置</a></div><div id="damage-result" aria-live="polite"></div><details class="calculation-inspection-panel"><summary>計算結果驗算</summary><div class="calculation-inspection-content"><div id="calculation-comparison" class="calculation-comparison" aria-live="polite"><p>先點選「設為比較基準」保存目前配置，表格就會比較基準與目前配裝。</p></div><div id="calculation-details"></div></div></details></section></section></section>`;
   const disclosurePreferences = createDisclosurePreferences(document);
   const resultsPanel = app.querySelector<HTMLElement>('.results-panel')!;
   const resultsDisclosure = document.createElement('details');
@@ -213,7 +227,10 @@ async function start() {
   ] as const) document.querySelector<HTMLDetailsElement>(selector)!.dataset.disclosureKey = key;
   const defenseEditor = createBattleDefenseEditor(battleDefense, new URL(app.querySelector<HTMLAnchorElement>('a[href*="buff-simulator"]')?.href ?? new URL('./buff-simulator/', location.href).href));
   defenseEditor.root.id = 'battle-defense-context';
-  app.querySelector('.battle-panel')!.after(defenseEditor.root);
+  const battlePanel = app.querySelector<HTMLElement>('.battle-panel')!;
+  battlePanel.after(defenseEditor.root);
+  const saveStatus = battlePanel.querySelector<HTMLElement>('#save-status')!;
+  const transferStatus = battlePanel.querySelector<HTMLElement>('#transfer-status')!;
   defenseEditor.root.open = disclosurePreferences.preferredOpen('battle-defense-context', false);
   battleDefense.subscribeCalculation(() => renderResults());
   const attributeEquivalence = createAttributeEquivalencePanel(data.attributes.attributes, () => {
@@ -222,22 +239,12 @@ async function start() {
       evaluation.damage?.result);
   });
   app.querySelector<HTMLElement>('.results-panel')!.after(attributeEquivalence.root);
-  const classPickerRoot = app.querySelector<HTMLElement>('#class-picker')!;
-  const toolbar = app.querySelector<HTMLElement>('.toolbar')!;
-  const toolbarSettings = document.createElement('div');
-  toolbarSettings.className = 'toolbar-settings';
-  classPickerRoot.before(toolbarSettings);
-  const classSettings = document.createElement('div');
-  classSettings.className = 'class-settings';
-  toolbarSettings.append(classSettings);
-  classSettings.append(classPickerRoot);
-  const alternateControl = toolbar.querySelector<HTMLElement>('.toggle')!;
   const skillShareControl = createSkillShareControl(
     () => state.transcendenceSkillDamageSharePct,
     value => { state.transcendenceSkillDamageSharePct = value; },
     () => update(),
   );
-  toolbarSettings.append(skillShareControl.root, alternateControl);
+  battlePanel.querySelector('.character-settings')!.append(skillShareControl.root);
   const renderSkillDamageShare = skillShareControl.render;
   const inspectorPanel = document.querySelector<HTMLElement>('#inspector')!;
   const inspectorBackdrop = document.querySelector<HTMLElement>('#inspector-backdrop')!;
@@ -271,7 +278,7 @@ async function start() {
     const trigger = selectedBeastSlotId
       ? [...document.querySelectorAll<HTMLElement>('#beast-accessory-fields [data-beast-slot-id]')].find(button => button.dataset.beastSlotId === selectedBeastSlotId)
       : [...document.querySelectorAll<HTMLElement>('#slots [data-slot-id]')].find(button => button.dataset.slotId === selected.id);
-    trigger?.focus();
+    if (mobileInspectorQuery.matches || !toolbarActions.contains(document.activeElement)) trigger?.focus();
   };
   const openMobileInspector = () => {
     if (!mobileInspectorQuery.matches) return;
@@ -287,17 +294,13 @@ async function start() {
   });
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && document.body.classList.contains('mobile-inspector-open') &&
-      !document.querySelector('dialog.mobile-picker-dialog[open]')) closeMobileInspector();
+      !document.querySelector('dialog[open]')) closeMobileInspector();
   });
   mobileInspectorQuery.addEventListener('change', event => { if (!event.matches && document.body.classList.contains('mobile-inspector-open')) closeMobileInspector(); });
   const baselineButton = toolbarActions.querySelector<HTMLButtonElement>('#baseline')!;
-  const transferButtons = toolbarActions.querySelector<HTMLElement>('.transfer-actions')!;
-  const transferStatus = toolbar.querySelector<HTMLElement>('#transfer-status')!;
-  const saveStatus = toolbar.querySelector<HTMLElement>('#save-status')!;
-  const historyActions = document.createElement('div');
-  historyActions.className = 'history-actions';
-  historyActions.setAttribute('role', 'group');
-  historyActions.setAttribute('aria-label', '操作歷史');
+  const restoreBaselineButton = toolbarActions.querySelector<HTMLButtonElement>('#restore-baseline')!;
+  const historyActions = toolbarActions.querySelector<HTMLElement>('.history-actions')!;
+  const mobileTransferActions = toolbarActions.querySelector<HTMLElement>('.mobile-transfer-actions')!;
   const makeHistoryButton = (id: string, glyph: string, label: string, shortcut: string, ariaShortcuts: string) => {
     const button = document.createElement('button');
     button.id = id;
@@ -312,73 +315,43 @@ async function start() {
   const undoButton = makeHistoryButton('undo', '↶', '復原', 'Ctrl+Z / ⌘Z', 'Control+Z Meta+Z');
   const redoButton = makeHistoryButton('redo', '↷', '重做', 'Ctrl+Y / Ctrl+Shift+Z / ⌘Y / ⌘Shift+Z', 'Control+Y Control+Shift+Z Meta+Y Meta+Shift+Z');
   historyActions.append(undoButton, redoButton);
-  const baselineActions = document.createElement('div');
-  baselineActions.className = 'baseline-actions';
-  const baselineControlGroup = document.createElement('div');
-  baselineControlGroup.className = 'baseline-control-group';
-  const baselineButtons = document.createElement('div');
-  baselineButtons.className = 'baseline-buttons';
-  const transferControlGroup = document.createElement('div');
-  transferControlGroup.className = 'transfer-control-group';
-  const restoreBaselineButton = document.createElement('button');
-  restoreBaselineButton.id = 'restore-baseline';
-  restoreBaselineButton.type = 'button';
-  restoreBaselineButton.disabled = true;
-  restoreBaselineButton.textContent = '還原至比較基準';
-  restoreBaselineButton.setAttribute('aria-label', '還原至比較基準配置');
-  restoreBaselineButton.title = '尚未設定可用的基準配置';
-  baselineButton.title = '保存目前完整配置作為比較基準；不會改動操作歷史';
-  baselineButtons.append(restoreBaselineButton, baselineButton);
-  baselineControlGroup.append(baselineButtons);
-  transferControlGroup.append(transferButtons);
-  baselineActions.append(baselineControlGroup, transferControlGroup);
-  toolbarActions.replaceChildren(historyActions, baselineActions);
-  // Create the shortcuts once, outside the live summary that renderResults replaces.
-  const quickActions = app.querySelector<HTMLElement>('.damage-quick-actions')!;
-  const quickButton = (source: HTMLButtonElement) => {
-    const button = source.cloneNode(true) as HTMLButtonElement;
-    button.id = 'quick-' + source.id;
-    button.classList.add('site-button');
-    return button;
-  };
-  const shortcuts = {
-    undo: quickButton(undoButton), redo: quickButton(redoButton),
-    restore: quickButton(restoreBaselineButton), baseline: quickButton(baselineButton),
-  };
-  quickActions.children[0].append(shortcuts.undo, shortcuts.redo);
-  quickActions.children[1].append(shortcuts.restore, shortcuts.baseline);
-  const actionSets = [
-    { undo: undoButton, redo: redoButton, restore: restoreBaselineButton, baseline: baselineButton },
-    shortcuts,
-  ];
-  const toolbarFeedback = document.createElement('div');
-  toolbarFeedback.className = 'toolbar-feedback';
-  toolbar.append(toolbarFeedback);
-  const placeToolbarFeedback = () => {
-    if (mobileInspectorQuery.matches) toolbarFeedback.append(saveStatus, transferStatus);
-    else {
-      baselineControlGroup.append(saveStatus);
-      transferControlGroup.append(transferStatus);
+  // The mobile inspector makes the summary inert. Its actions stay interactive
+  // as a sibling outside the sticky stacking context.
+  const damageToolbar = app.querySelector<HTMLElement>('.damage-toolbar')!;
+  const placeActions = () => {
+    const focused = document.activeElement;
+    const mobile = mobileInspectorQuery.matches;
+    mobileTransferActions.hidden = !mobile;
+    if (mobile) {
+      damageToolbar.after(toolbarActions);
+      toolbarActions.append(redoButton);
+    } else {
+      damageToolbar.append(toolbarActions);
+      historyActions.append(redoButton);
+    }
+    if (focused instanceof HTMLElement && toolbarActions.contains(focused)) {
+      const next = !mobile && mobileTransferActions.contains(focused) ? baselineButton : focused;
+      next.focus({preventScroll: true});
     }
   };
-  mobileInspectorQuery.addEventListener('change', placeToolbarFeedback);
-  placeToolbarFeedback();
+  mobileInspectorQuery.addEventListener('change', placeActions);
+  placeActions();
 
   if (sampleMode) {
     app.querySelector('.workspace-heading')!.insertAdjacentHTML('afterend', '<p class="sample-banner">已載入驗算範例。這個分頁的調整不會覆蓋你原本儲存在瀏覽器的配裝。</p>');
     document.querySelector('footer')!.textContent = '這個分頁使用驗算範例；調整只保留至關閉或重新整理頁面。';
-    document.querySelector('#save-status')!.textContent = '驗算範例模式';
+    saveStatus.textContent = '驗算範例模式';
   }
   if (startupDuplicateTransformationFields.length) {
-    document.querySelector<HTMLElement>('#transfer-status')!.textContent = `已清除舊配裝中的重複武器變換詞條（${startupDuplicateTransformationFields.length} 個欄位）。`;
+    transferStatus.textContent = `已清除舊配裝中的重複武器變換詞條（${startupDuplicateTransformationFields.length} 個欄位）。`;
   }
   if (startupInvalidAccessoryAppraisalFields.length) {
-    document.querySelector<HTMLElement>('#transfer-status')!.textContent = `已清除不符合目前裝備的鑑定選項（${startupInvalidAccessoryAppraisalFields.length} 個欄位）。`;
+    transferStatus.textContent = `已清除不符合目前裝備的鑑定選項（${startupInvalidAccessoryAppraisalFields.length} 個欄位）。`;
   }
   const val = (fieldId: string) => String(state.values[fieldId] ?? '');
   if (startupEngravingFields.length) startupTransformationValues.messages.push(`已清除配裝中無效或重複的刻印石欄位：${startupEngravingFields.join('、')}。`);
   if (baselineEngravingFields.length) startupTransformationValues.messages.push(`已清除比較基準中無效或重複的刻印石欄位：${baselineEngravingFields.join('、')}。`);
-  if (startupTransformationValues.messages.length) document.querySelector<HTMLElement>('#transfer-status')!.textContent = startupTransformationValues.messages.join(' ');
+  if (startupTransformationValues.messages.length) transferStatus.textContent = startupTransformationValues.messages.join(' ');
   const summary = createEquipmentStatSummary(data.attributes.attributes);
   const pickerChoices = createPickerChoices(catalogIndex, data.mapping.magicStoneSelections.catalogFile, summary);
   const { options, magicStoneChoices, validationChoices } = pickerChoices;
@@ -397,15 +370,13 @@ async function start() {
         ? '已保存的基準配置無法套用目前資料，請重新設定基準'
       : canRestore ? '一鍵還原至比較基準（可用復原撤銷）' : '目前配置已與基準一致';
     const focused = document.activeElement;
-    for (const controls of actionSets) {
-      controls.undo.toggleAttribute('disabled', !history.canUndo);
-      controls.redo.toggleAttribute('disabled', !history.canRedo);
-      controls.restore.toggleAttribute('disabled', !canRestore);
-      if (controls.restore.title !== restoreTitle) controls.restore.title = restoreTitle;
-      if (focused === controls.undo && controls.undo.disabled) controls.redo.focus({ preventScroll: true });
-      if (focused === controls.redo && controls.redo.disabled) controls.undo.focus({ preventScroll: true });
-      if (focused === controls.restore && controls.restore.disabled) controls.baseline.focus({ preventScroll: true });
-    }
+    undoButton.toggleAttribute('disabled', !history.canUndo);
+    redoButton.toggleAttribute('disabled', !history.canRedo);
+    restoreBaselineButton.toggleAttribute('disabled', !canRestore);
+    if (restoreBaselineButton.title !== restoreTitle) restoreBaselineButton.title = restoreTitle;
+    if (focused === undoButton && undoButton.disabled) redoButton.focus({preventScroll: true});
+    if (focused === redoButton && redoButton.disabled) undoButton.focus({preventScroll: true});
+    if (focused === restoreBaselineButton && restoreBaselineButton.disabled) baselineButton.focus({preventScroll: true});
   };
   const bossHealthCondition = () => state.bossHealthCondition ?? DEFAULT_BOSS_HEALTH_CONDITION;
   const isLowerwearAveraging = () => state.lowerwearAlternativeEnabled && !bossHealthCondition().enabled;
@@ -503,7 +474,9 @@ async function start() {
       refreshHistoryControls();
       return;
     }
-    document.querySelector('#save-status')!.textContent = sampleMode ? '驗算範例模式：本頁調整不儲存' : persistedImport || saveState(state) ? '已儲存於此裝置' : '此瀏覽器無法儲存設定';
+    // Imports report completion (including dropped fields) in the profile manager.
+    saveStatus.textContent = persistedImport ? '' : sampleMode ? '驗算範例模式：本頁調整不儲存'
+      : saveState(state) ? '已儲存於此裝置' : '此瀏覽器無法儲存設定';
     refreshEquipmentUi(); renderResults();
     refreshHistoryControls();
   };
@@ -547,7 +520,7 @@ async function start() {
       if (weaponEngravingSlots.some(slot => slot.effectField === fieldId)) clearInvalidWeaponEngravingFields(state.values);
       if (transformSlot) {
         const cleaned = normalizeTransformationValues(data.transformations, state.values);
-        if (cleaned.messages.length) document.querySelector<HTMLElement>('#transfer-status')!.textContent = cleaned.messages.join(' ');
+        if (cleaned.messages.length) transferStatus.textContent = cleaned.messages.join(' ');
       }
       for (const armor of data.nephronArmor.fields) {
         const transform = armor.transformFields.find(entry => entry.attributeField === fieldId);
@@ -558,7 +531,7 @@ async function start() {
         const cleared = clearInvalidAccessoryAppraisals(state);
         if (cleared.length) {
           if (!sampleMode) saveState(state);
-          document.querySelector<HTMLElement>('#transfer-status')!.textContent = `已清除不符合目前裝備的鑑定選項（${cleared.length} 個欄位）。`;
+          transferStatus.textContent = `已清除不符合目前裝備的鑑定選項（${cleared.length} 個欄位）。`;
         }
       }
       update(); refreshRightIceSelectors();
@@ -602,7 +575,7 @@ async function start() {
     const descriptionsBySeries = new Map<string, Map<string, number>>();
     const describedEffects = data.rightIceSets.effects.filter(effect => effect.active && effect.cooldownReductionPct);
     for (const effect of describedEffects.sort((a, b) => a.requiredPieces.count - b.requiredPieces.count)) {
-      const description = cooldownDescription(effect.cooldownReductionPct);
+      const description = cooldownDescription(effect.cooldownReductionPct, '技能冷卻');
       const descriptions = descriptionsBySeries.get(effect.seriesId) ?? new Map<string, number>();
       // A cumulative tier can repeat an earlier tier's description.
       if (!descriptions.has(description)) descriptions.set(description, effect.requiredPieces.count);
@@ -1660,14 +1633,20 @@ async function start() {
   };
   renderClassPicker();
   renderSkillDamageShare();
-  const toggle = document.querySelector<HTMLInputElement>('#alternate')!; toggle.checked = state.lowerwearAlternativeEnabled;
+  const alternateLabel = document.createElement('label');
+  alternateLabel.className = 'toggle';
+  const toggle = document.createElement('input');
+  toggle.id = 'alternate';
+  toggle.type = 'checkbox';
+  toggle.checked = state.lowerwearAlternativeEnabled;
+  alternateLabel.append(toggle, '啟用強/排褲切換');
   const suppressionTitleLabel = document.createElement('label');
   suppressionTitleLabel.className = 'toggle';
   const suppressionTitleToggle = document.createElement('input');
   suppressionTitleToggle.type = 'checkbox';
   suppressionTitleToggle.checked = state.suppressionTitleEnabled === true;
   suppressionTitleToggle.addEventListener('change', () => { state.suppressionTitleEnabled = suppressionTitleToggle.checked; update(); });
-  suppressionTitleLabel.append(suppressionTitleToggle, document.createTextNode('是否擁有「制壓」稱號'));
+  suppressionTitleLabel.append(suppressionTitleToggle, document.createTextNode('擁有『制壓』稱號'));
   const nephronRaidLabel = document.createElement('label');
   nephronRaidLabel.className = 'toggle';
   const nephronRaidToggle = document.createElement('input');
@@ -1696,8 +1675,8 @@ async function start() {
   };
   for (const control of [bossHealthEnabled, bossHealthComparison, bossHealthLowerwear]) control.addEventListener('change', applyBossHealthControls);
   syncBossHealthControls();
-  battleHeaderControls.append(suppressionTitleLabel, nephronRaidLabel, bossHealthControls);
-  document.querySelector<HTMLElement>('.battle-panel > .panel-heading')!.append(battleHeaderControls);
+  battleHeaderControls.append(suppressionTitleLabel, nephronRaidLabel, alternateLabel, bossHealthControls);
+  battlePanel.querySelector('.panel-heading')!.append(battleHeaderControls);
   const battle = document.querySelector<HTMLElement>('#battle-settings')!;
   const battlePickers = new Map<string, { picker: HTMLElement; error: HTMLElement }>();
   const renderBattleSettings = () => {
@@ -1721,7 +1700,9 @@ async function start() {
         allowCharacter: character => /^[0-9]$/.test(character),
       });
       battlePickers.set(fieldId, { picker, error });
-      battle.append(picker, error);
+      const field = document.createElement('div');
+      field.append(picker, error);
+      battle.append(field);
     }
   };
   renderBattleSettings();
@@ -1731,7 +1712,7 @@ async function start() {
       const cleanedTransforms = normalizeTransformationValues(data.transformations, state.values);
       const clearedEngravings = clearInvalidWeaponEngravingFields(state.values);
       if (clearedEngravings.length) cleanedTransforms.messages.push(`已清除無效或重複的刻印石欄位：${clearedEngravings.join('、')}。`);
-      if (cleanedTransforms.messages.length) document.querySelector<HTMLElement>('#transfer-status')!.textContent = cleanedTransforms.messages.join(' ');
+      if (cleanedTransforms.messages.length) transferStatus.textContent = cleanedTransforms.messages.join(' ');
       normalizeOptionalEffectValues(state.values, catalogIndex);
     }
     // In-place edits can leave render keys pointing at an older snapshot. A bulk
@@ -1751,7 +1732,7 @@ async function start() {
     if (configurationControlKeys.get('stones') !== configurationControlSignature()) renderWeaponMagicStones();
     refreshRightIceSelectors();
   };
-  const applyHistorySnapshot = (snapshot: LoadoutState) => {
+  const applyHistorySnapshot = (snapshot: LoadoutState, persistedImport = false) => {
     const previousControlSignature = configurationControlSignature();
     Object.assign(state, snapshot);
     // Public/legacy samples may omit these settings. A complete snapshot restore
@@ -1759,8 +1740,9 @@ async function start() {
     for (const key of ['masterBeastSpiritStoneColor', 'petSkillAttackEnabled', 'nutProtectionPotionEnabled', 'nephronRaidEnabled', 'suppressionTitleEnabled', 'classSkillVersions', 'bossHealthCondition'] as const) {
       if (!Object.hasOwn(snapshot, key)) delete (state as Partial<LoadoutState>)[key];
     }
-    refreshConfigurationUi(previousControlSignature);
+    refreshConfigurationUi(previousControlSignature, persistedImport);
   };
+  const loadTransfer = createTransferLoader();
   const validateProfile = async (profile: {loadout: LoadoutState; baseline?: LoadoutState | null}) => {
       const {invalidLoadoutFields} = await loadTransfer();
       for (const [label, candidate] of [['配置',profile.loadout],['比較基準',profile.baseline]] as const) {
@@ -1783,8 +1765,34 @@ async function start() {
         }
       }
     };
-  const profilesUi = mountProfileManager({root: toolbar, draft: profileDraft, readOnly: sampleMode,
-    working: () => ({loadout: state, baseline}), validate: validateProfile,
+  const profilesUi = mountProfileManager({root: battlePanel, draft: profileDraft, readOnly: sampleMode,
+    mobileTransferActions, working: () => ({loadout: state, baseline}), validate: validateProfile,
+    exportDraft: async snapshot => (await loadTransfer()).exportWorkingLoadout(snapshot),
+    readLoadout: async archive => {
+      const {readLoadoutArchive} = await loadTransfer();
+      const imported = readLoadoutArchive(archive, state, data, catalogIndex);
+      const candidate = imported.state;
+      if (imported.exact) await validateProfile({loadout: candidate, baseline: imported.baseline});
+      else {
+        // The v3 decoder also serves recovery tools. Never apply an unresolved
+        // equipment hash as an empty slot through the interactive importer.
+        const values = archive.values as Record<string, unknown>;
+        const unresolved = imported.clearedFields.filter(field => catalogIndex.equipmentMappings.has(field)
+          && typeof values[String(codeForFieldId(field))] === 'number');
+        if (unresolved.length) throw Error('舊配裝的裝備代碼無法核對（' + unresolved.join('、') + '）。');
+        normalizePortraitAwakeningValues(candidate);
+        imported.clearedFields.push(...clearDuplicateTransformationChoices(candidate), ...clearDuplicateNephronTransformationChoices(candidate), ...clearInvalidAccessoryAppraisals(candidate));
+        normalization.applyWeaponMagicStonePreset(data, candidate, String(candidate.values[data.weaponGrades.settingKey] ?? ''));
+        normalizeOptionalEffectValues(candidate.values, catalogIndex);
+      }
+      return imported;
+    },
+    applyImport: (candidate, nextBaseline) => {
+      if (!sampleMode && !profileDraft.write(candidate, nextBaseline)) throw Error(profileDraft.error);
+      if (baseline !== nextBaseline) baselineEvaluationCache.clear();
+      baseline = nextBaseline;
+      applyHistorySnapshot(candidate, true);
+    },
     apply: profile => {
       baseline = structuredClone(profile.baseline ?? null);
       baselineEvaluationCache.clear();
@@ -1815,18 +1823,16 @@ async function start() {
       const stored = sampleMode ? false : saveState(baseline, true);
       renderResults();
       refreshHistoryControls();
-      document.querySelector('#save-status')!.textContent = stored ? '比較基準已儲存' : '比較基準僅保留至關閉頁面';
+      saveStatus.textContent = stored ? '比較基準已儲存' : '比較基準僅保留至關閉頁面';
     } catch {
       renderResults();
       refreshHistoryControls();
     }
   };
-  for (const controls of actionSets) {
-    controls.undo.addEventListener('click', undo);
-    controls.redo.addEventListener('click', redo);
-    controls.restore.addEventListener('click', restoreBaseline);
-    controls.baseline.addEventListener('click', setBaseline);
-  }
+  undoButton.addEventListener('click', undo);
+  redoButton.addEventListener('click', redo);
+  restoreBaselineButton.addEventListener('click', restoreBaseline);
+  baselineButton.addEventListener('click', setBaseline);
   const isEditableHistoryTarget = (target: EventTarget | null): boolean => {
     if (!(target instanceof HTMLElement)) return false;
     if (target.isContentEditable || target.closest('[contenteditable="true"], [role="textbox"]')) return true;
@@ -1841,104 +1847,16 @@ async function start() {
     else if (action === 'redo' && history.canRedo) { event.preventDefault(); redo(); }
   });
   refreshHistoryControls();
-  const loadTransfer = createTransferLoader();
-  let exporting = false;
-  const exportButton = document.querySelector<HTMLButtonElement>('#export-loadout')!;
-  exportButton.innerHTML = '<span class="export-label">匯出配裝</span><span class="export-feedback" aria-hidden="true"></span>';
-  const exportFeedback = exportButton.querySelector<HTMLElement>('.export-feedback')!;
-  let exportResetTimer: ReturnType<typeof setTimeout> | undefined;
-  const setExportState = (value: 'idle' | 'working' | 'success') => {
-    exportButton.dataset.exportState = value;
-    exportButton.setAttribute('aria-label', value === 'working' ? '正在準備匯出' : value === 'success' ? '開始下載' : '匯出配裝');
-    exportButton.disabled = value === 'working' || value === 'success';
-    exportFeedback.textContent = value === 'working' ? '準備中…' : value === 'success' ? '開始下載' : '';
-  };
-  exportButton.addEventListener('click', async () => {
-    if (exporting || exportButton.dataset.exportState === 'success') return;
-    clearTimeout(exportResetTimer);
-    exporting = true;
-    setExportState('working');
-    document.querySelector<HTMLElement>('#transfer-status')!.textContent = '正在載入配裝匯出功能…';
-    try {
-      const exportState = structuredClone(state);
-      const { exportWorkingLoadout } = await loadTransfer();
-      const json = exportWorkingLoadout(exportState);
-      const blobUrl = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = `damage-calculator-loadout-${new Date().toISOString().slice(0, 10)}.json`;
-      link.click();
-      URL.revokeObjectURL(blobUrl);
-      document.querySelector<HTMLElement>('#transfer-status')!.textContent = '配裝 JSON 已匯出。';
-      setExportState('success');
-      exportResetTimer = setTimeout(() => setExportState('idle'), 1000);
-    } catch (error) {
-      setExportState('idle');
-      document.querySelector<HTMLElement>('#transfer-status')!.textContent = `匯出失敗：${error instanceof Error ? error.message : '功能無法載入。'}；可重試，若頁面版本已更新請重新載入。`;
-    } finally { exporting = false; }
-  });
-  const fileInput = document.querySelector<HTMLInputElement>('#loadout-file')!;
-  let importRequest = 0;
-  document.querySelector<HTMLButtonElement>('#import-loadout')!.addEventListener('click', () => fileInput.click());
-  fileInput.addEventListener('change', async () => {
-    const file = fileInput.files?.[0];
-    if (!file) return;
-    const request = ++importRequest;
-    try {
-      document.querySelector<HTMLElement>('#transfer-status')!.textContent = '正在載入配裝匯入功能…';
-      if (file.size > 5 * 1024 * 1024) throw Error('檔案上限為 5 MB。');
-      const [json, { parseLoadoutJson }] = await Promise.all([file.text(), loadTransfer()]);
-      if (request !== importRequest) return;
-      const imported = parseLoadoutJson(json, state, data, catalogIndex);
-      const candidate = imported.state;
-      if (imported.exact) await validateProfile({loadout: candidate, baseline: imported.baseline});
-      else {
-        normalizePortraitAwakeningValues(candidate);
-        imported.clearedFields.push(...clearDuplicateTransformationChoices(candidate), ...clearDuplicateNephronTransformationChoices(candidate), ...clearInvalidAccessoryAppraisals(candidate));
-        normalization.applyWeaponMagicStonePreset(data, candidate, String(candidate.values[data.weaponGrades.settingKey] ?? ''));
-        normalizeOptionalEffectValues(candidate.values, catalogIndex);
-      }
-      const clearedFields = [...new Set(imported.clearedFields)];
-      if (request !== importRequest) return;
-      const choice = await profilesUi.importDestination(candidate, imported.baseline, imported.name,
-        clearedFields.length ? ' 舊格式無效欄位將略過：' + clearedFields.slice(0,5).join('、') : '', () => request === importRequest);
-      if (request !== importRequest) return;
-      if (choice !== '套用至畫布') {
-        document.querySelector<HTMLElement>('#transfer-status')!.textContent = choice ? '已匯入為新配置。' : '已取消匯入。';
-        return;
-      }
-      const nextBaseline = Object.hasOwn(imported,'baseline') ? imported.baseline ?? null : baseline;
-      if (!sampleMode && !profileDraft.write(candidate, nextBaseline)) throw Error(profileDraft.error);
-      const previousControlSignature = configurationControlSignature();
-      if (baseline !== nextBaseline) baselineEvaluationCache.clear();
-      baseline = nextBaseline;
-      Object.assign(state, candidate);
-      if (!Object.hasOwn(candidate,'suppressionTitleEnabled')) delete state.suppressionTitleEnabled;
-      if (!Object.hasOwn(candidate,'classSkillVersions')) delete state.classSkillVersions;
-      if (!Object.hasOwn(candidate,'bossHealthCondition')) delete state.bossHealthCondition;
-      refreshConfigurationUi(previousControlSignature, true);
-      const partial = clearedFields.length ? `；${clearedFields.length} 個無法對應或重複的欄位已留空（${clearedFields.slice(0, 5).join('、')}${clearedFields.length > 5 ? '…' : ''}）` : '';
-      document.querySelector<HTMLElement>('#transfer-status')!.textContent = `${sampleMode ? '配裝已匯入；範例模式不會儲存到此裝置' : '配裝已匯入並儲存於此裝置'}${partial}。` + (imported.transformationWarnings?.join(' ') ?? '');
-    } catch (error) {
-      if (request !== importRequest) return;
-      document.querySelector<HTMLElement>('#transfer-status')!.textContent = `匯入失敗：${error instanceof Error ? error.message : '檔案無法讀取。'}`;
-    } finally {
-      if (request === importRequest) {
-        fileInput.value = '';
-        document.querySelector<HTMLElement>('#import-loadout')?.focus({preventScroll:true});
-      }
-    }
-  });
   renderSlots(); renderInspector(); renderTitleInput(); renderBeastAccessories(); renderMasterBeastColorSelector(); renderGlobalInputs(); renderWeaponMagicStones(); renderRightIceSetSelectors(); renderResults(); refreshHistoryControls();
   if (optimizerApplied) {
     history.record(state);
     const stored = saveState(state);
-    document.querySelector<HTMLElement>('#save-status')!.textContent = stored
+    saveStatus.textContent = stored
       ? '冰裝穿搭已套用並儲存；可以使用復原返回原配裝。'
       : '冰裝穿搭已套用，但此瀏覽器無法儲存設定。';
     refreshHistoryControls();
   } else if (optimizerApplyMessage) {
-    document.querySelector<HTMLElement>('#save-status')!.textContent = optimizerApplyMessage;
+    saveStatus.textContent = optimizerApplyMessage;
   }
   disclosurePreferences.restore(document);
 }

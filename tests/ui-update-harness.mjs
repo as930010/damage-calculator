@@ -1,6 +1,23 @@
 import assert from 'node:assert/strict';
 import { createPage, sample, gameData, normalize } from './loadout-evaluation-harness.mjs';
 
+// Exercise the actual v5 download path. A transient foreign association reveals
+// the recovery action without replacing the loadout used in the round trip.
+export function revealDraftExport(window) {
+  const key = 'damage-calculator.profile-draft.v1';
+  const storage = window.localStorage;
+  const previous = storage.getItem(key);
+  const button = window.document.querySelector('#profile-export-draft');
+  if (button.hidden) {
+    storage.setItem(key, JSON.stringify({schemaVersion:1,profileId:'foreign-tab'}));
+    window.dispatchEvent(new window.StorageEvent('storage',{key}));
+    if (previous === null) storage.removeItem(key);
+    else storage.setItem(key, previous);
+  }
+  assert.equal(button.hidden, false);
+  return button;
+}
+
 export const stageFields = [
   ['Stage.Adapt', '關卡適應力'], ['Stage.CritRatePenalty', '關卡扣致命'], ['Stage.BossDEF', 'Boss防禦'],
 ];
@@ -46,20 +63,21 @@ export async function uiPage(state = stateA, baseline = stateA, options = {}) {
       return this.importJson(transfer.serializeLoadout(state, gameData).json);
     },
     async importJson(json) {
-      const input = document.querySelector('#loadout-file');
+      const input = document.querySelector('#profile-backup-file');
       Object.defineProperty(input, 'files', { configurable: true, value: [{ text: async () => json }] });
       input.dispatchEvent(new page.dom.window.Event('change'));
-      for (let i = 0; i < 200 && document.querySelector('#transfer-status').textContent.includes('正在載入'); i++) {
+      for (let i = 0; i < 200 && document.querySelector('#profile-message').textContent.includes('正在載入'); i++) {
         const apply = [...document.querySelectorAll('dialog button')].find(button => button.textContent === '套用至畫布');
         if (apply) apply.click();
         await new Promise(resolve => setTimeout(resolve, 5));
       }
-      assert.match(document.querySelector('#transfer-status').textContent, /已匯入/);
+      assert.match(document.querySelector('#profile-message').textContent, /已匯入/);
     },
     async exportJson() {
       const before = blobs.length;
-      for (let i = 0; i < 400 && document.querySelector('#export-loadout').disabled; i++) await new Promise(resolve => setTimeout(resolve, 5));
-      document.querySelector('#export-loadout').click();
+      const button = revealDraftExport(page.dom.window);
+      for (let i = 0; i < 400 && button.disabled; i++) await new Promise(resolve => setTimeout(resolve, 5));
+      button.click();
       for (let i = 0; i < 400 && blobs.length === before; i++) await new Promise(resolve => setTimeout(resolve, 5));
       assert.equal(blobs.length, before + 1, 'export completes after optional module loading');
       const reader = new page.dom.window.FileReader();

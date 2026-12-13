@@ -7,9 +7,8 @@ body{min-width:320px; background:transparent; letter-spacing:.012em} .app-shell{
 
 .eyebrow{display:inline-flex; align-items:center; gap:9px; color:#a9c8f4; font-size:10px; font-weight:700; letter-spacing:.22em} .eyebrow::before{width:19px; height:1px; background:#8bb4ec; content:""}
 /* Pass 2 — Normalize spacing and section rhythm throughout the workbench. */
-.toolbar{border:1px solid rgb(117 139 171 / 18%); border-radius:14px; background:rgb(23 29 38 / 82%)}
 .battle-panel,.equipment-panel,.inspector,.weapon-magic-stone-panel,.global-source-panel,.results-panel,.attribute-equivalence-panel{border-color:rgb(119 139 165 / 24%); border-radius:16px; background:linear-gradient(145deg,rgb(28 35 46 / 98%),rgb(23 29 38 / 98%)); box-shadow:0 12px 34px rgb(0 0 0 / 11%)} .battle-panel{margin-bottom:20px} .panel-heading{min-height:56px; padding:16px 22px}
-.panel-heading h2{font-size:15px; font-weight:650; letter-spacing:.035em} .panel-heading>span{color:#9eafc7} .battle-fields{gap:12px 16px; padding:17px 20px 4px} .panel-note{color:#9caec4; line-height:1.75} .equipment-workspace{gap:18px} .equipment-canvas{background-image:radial-gradient(circle,rgb(133 161 198 / 8%) 1px,transparent 1px); background-size:22px 22px}
+.panel-heading h2{font-size:15px; font-weight:650; letter-spacing:.035em} .panel-heading>span{color:#9eafc7} .panel-note{color:#9caec4; line-height:1.75} .equipment-workspace{gap:18px} .equipment-canvas{background-image:radial-gradient(circle,rgb(133 161 198 / 8%) 1px,transparent 1px); background-size:22px 22px}
 .gear-slot,.beast-accessory-slot{box-shadow:0 4px 12px rgb(0 0 0 / 13%)} .group-label{font-weight:650; text-shadow:0 1px 8px rgb(0 0 0 / 55%)}
 /* Pass 3 — Make controls cohesive and their interactive states easier to read. */
 button,input,.pet-skill-toggle{border-radius:10px; transition:background-color 140ms ease,border-color 140ms ease,box-shadow 140ms ease,transform 140ms ease} button{font-weight:550} button:hover{border-color:#62738d} button:active{filter:brightness(1.08)} input::placeholder{color:#7f8ea2} input:hover{border-color:#536277}
@@ -26,7 +25,7 @@ button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid
 }
 @media(max-width:700px) {
        .workbench{width:100%; padding:18px 12px 20px}
-.battle-panel{margin-bottom:14px} .battle-fields{grid-template-columns:minmax(0,1fr); gap:10px; padding:14px 16px 2px} .battle-fields>*,.battle-fields .field,.battle-fields .picker{width:100%; min-width:0} .panel-heading{min-height:50px; padding:14px 16px}
+.battle-panel{margin-bottom:14px} .battle-fields>*,.battle-fields .field,.battle-fields .picker{width:100%; min-width:0} .panel-heading{min-height:50px; padding:14px 16px}
   .panel-note{padding-inline:16px} .equipment-workspace{gap:14px} .equipment-panel,.results-panel,.weapon-magic-stone-panel,.global-source-panel{border-radius:14px} .equipment-canvas{min-width:660px} .stat-list{grid-template-columns:minmax(0,1fr); gap:8px; padding:2px 12px 16px} .combat-rate-pair{grid-column:1/-1; grid-template-columns:1fr} .stat{padding:0 10px} .stat summary{min-height:44px; padding-block:10px; flex-wrap:wrap; gap:5px} .stat strong{font-size:14px}
   footer{padding-inline:12px;column-gap:4px;row-gap:4px} footer .footer-updated::before{content:none}
   .damage-summary .final-damage strong{font-size:22px} .calculation-comparison{margin-inline:12px} .mobile-picker-dialog{width:calc(100vw - 12px); height:min(92dvh,900px); max-height:92dvh; border-radius:18px} .mobile-picker-header{padding:14px}
@@ -179,10 +178,10 @@ button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid
 @media(min-width:701px) and (max-width:1240px){.site-credits-notes{width:min(calc(100% - clamp(32px,6vw,56px)),1384px);max-width:1384px}}
 @media(min-width:701px){.workbench{padding-bottom:20px}}
 
-.skill-damage-share-control{border:1px solid rgb(117 139 171 / 18%);border-radius:10px;background:linear-gradient(145deg,#19212b,#151c25);color:#aab8cb;font-size:12px}
-.skill-damage-share-control output{color:#d5e3f7;font-size:12px}
+.skill-damage-share-label{color:var(--text-muted)}
+.skill-damage-share-control output{color:var(--text-soft)}
 .skill-damage-share-number-wrap{border:1px solid #39485d;border-radius:7px;background:#151c25;color:#aab8cb}
-.skill-damage-share-number-wrap input{border:0;outline:0;background:transparent;color:#e2ecfa;text-align:right;font-family:inherit;font-weight:600}
+.skill-damage-share-number-wrap input{border:0;outline:0;background:transparent;color:#e2ecfa;text-align:left;font-family:inherit;font-weight:550}
 .skill-damage-share-number-wrap:focus-within{border-color:#8caedb;box-shadow:none}
 #transcendence-skill-share-number:focus,#transcendence-skill-share-number:focus-visible{outline:0!important;box-shadow:none!important}
 .skill-damage-share-number-wrap.is-invalid{border-color:#ff9c8a;box-shadow:none}

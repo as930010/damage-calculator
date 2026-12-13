@@ -2,8 +2,8 @@ import { resolveRightIceSetEffects, type RightIceSetEffect } from '../calculatio
 import { catalogIdentity } from './catalog-identity.ts';
 import type { GameData } from './data.ts';
 
-export function cooldownDescription(value?: number) {
-  return value ? `所有技能冷卻 -${value}%` : '';
+export function cooldownDescription(value?: number, label = '所有技能冷卻') {
+  return value ? `${label} -${value}%` : '';
 }
 
 export type CooldownSource = { sourceId: string; valuePct: number } & (

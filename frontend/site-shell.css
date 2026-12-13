@@ -450,7 +450,7 @@ html:is(
     padding: 0 var(--space-2, 8px);
     font-size: var(--site-control-label);
 
-    @media (max-width: 700px) {
+    @media (max-width: 1023px), (pointer: coarse) {
       min-height: var(--site-control-height);
     }
   }
@@ -619,8 +619,6 @@ html:is(
     border-radius: var(--site-control-radius);
   }
 
-  body.site-page .toolbar .class-skill-versions .toggle { min-height: var(--site-control-height); }
-
   body.site-page .pet-skill-toggle {
     min-height: var(--site-control-height);
     border-radius: var(--site-control-radius);
@@ -683,29 +681,29 @@ html:is(
 }
 /* The positioned title field otherwise traps its open picker below the bar. */
 .canvas-title-input:has(.picker-list:not([hidden])) { z-index: 10; }
-.damage-quick-actions,
-.damage-quick-actions > div {
+.damage-toolbar .toolbar-actions,
+.damage-toolbar .toolbar-actions > div:not([hidden]) {
   display: flex;
   align-items: center;
   gap: var(--site-control-gap);
 }
-.damage-quick-actions {
+.damage-toolbar .toolbar-actions {
   margin-inline: auto;
   padding: 6px 12px;
   flex-wrap: wrap;
 }
-.damage-quick-actions > div + div {
+.damage-toolbar .toolbar-actions > div + div {
   padding-inline-start: 12px;
   margin-inline-start: 4px;
   border-inline-start: 1px solid var(--site-border);
 }
-.damage-quick-actions button {
+.damage-toolbar .toolbar-actions button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
 }
-.damage-quick-actions .history-action-glyph { font-size: 17px; line-height: 1; }
+.damage-toolbar .toolbar-actions .history-action-glyph { font-size: 17px; line-height: 1; }
 
 @media (min-width: 701px) and (max-width: 1120px) {
   .site-page-main .workbench { --damage-toolbar-clearance: calc(var(--damage-toolbar-top) + 144px); }
@@ -713,7 +711,6 @@ html:is(
 @media (max-width: 700px) {
   .site-page-main .workbench { --damage-toolbar-clearance: calc(var(--damage-toolbar-top) + 84px); }
   .damage-toolbar { min-height: 70px; }
-  .damage-quick-actions { display: none; }
   .mobile-inspector-open .damage-toolbar { visibility: hidden; }
   .mobile-inspector-open #inspector { --damage-toolbar-clearance: 0px; }
 }
@@ -789,8 +786,7 @@ html:is(
 
     body.site-page-main .battle-panel > .panel-heading { padding-block: 12px; }
 
-    body.site-page-main .battle-fields { padding-top: 12px; }
-    body.site-page-main .battle-fields .field { margin-bottom: 12px; }
+    body.site-page-main .battle-inputs { padding-top: 12px; }
   }
 }
 
@@ -801,7 +797,7 @@ html:is(
   }
 
   @media (min-width: 1100px) {
-    body.site-page-main .workbench > :is(.profile-panel, .toolbar, .battle-panel, .battle-defense) {
+    body.site-page-main .workbench > :is(.profile-panel, .battle-panel, .battle-defense) {
       margin-block-end: 14px;
     }
   }
@@ -959,17 +955,15 @@ html:is(
   @media (min-width: 1100px) and (max-height: 800px) {
     body.site-page .workbench,
     body.site-page:not(.site-page-main) .site-main,
-    body.site-page-main .battle-fields { padding-top: 6px; }
+    body.site-page-main .battle-inputs { padding-top: 6px; }
 
     body.site-page :is(.workspace-heading, .site-tool-intro) { margin-bottom: 6px; }
 
     body.site-page-main .profile-panel { padding-block: 10px; }
 
-    body.site-page-main .toolbar { padding-block: 4px; }
-
     body.site-page-main .battle-panel > .panel-heading { padding-block: 6px; }
 
-    body.site-page-main .workbench > :is(.profile-panel, .toolbar, .battle-panel, .battle-defense) {
+    body.site-page-main .workbench > :is(.profile-panel, .battle-panel, .battle-defense) {
       margin-block-end: 12px;
     }
   }

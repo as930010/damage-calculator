@@ -306,10 +306,10 @@ test('removed v4 selection reports the field at import and leaves saved workspac
     const doc=page.dom.window.document, storage=page.dom.window.localStorage;
     const keys=['dab-loadout-v1','dab-baseline-v1','damage-calculator.profiles.v1','damage-calculator.profile-draft.v1'];
     const before=keys.map(k=>storage.getItem(k));
-    const file=doc.querySelector('#loadout-file');
+    const file=doc.querySelector('#profile-backup-file');
     Object.defineProperty(file,'files',{value:[{text:async()=>archive}]});
     file.dispatchEvent(new page.dom.window.Event('change'));
-    const status=doc.querySelector('#transfer-status');
+    const status=doc.querySelector('#profile-message');
     for (let i=0;i<200 && !status.textContent.includes('匯入失敗');i++) await new Promise(resolve=>setTimeout(resolve,5));
     assert.ok(status.textContent.includes(mapping.selectionField),status.textContent);
     assert.deepEqual(keys.map(k=>storage.getItem(k)),before);

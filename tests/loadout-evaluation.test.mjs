@@ -247,13 +247,13 @@ test('actual import keeps baseline and save/export contracts; cleared storage ha
     // Legacy samples omit optional settings; the existing importer fills their defaults.
     assert.deepEqual(normalize(parseLoadoutJson(serializeLoadout(imported, gameData).json, imported, gameData).state), normalize(imported));
     const baselineBefore = page.dom.window.localStorage.getItem('dab-baseline-v1');
-    const input = page.dom.window.document.querySelector('#loadout-file');
+    const input = page.dom.window.document.querySelector('#profile-backup-file');
     Object.defineProperty(input, 'files', { configurable: true, value: [{ text: async () => json }] });
     page.runtime.resetCounts(); input.dispatchEvent(new page.dom.window.Event('change'));
     await new Promise(resolve => setTimeout(resolve, 0));
     [...page.dom.window.document.querySelectorAll('dialog button')].find(b => b.textContent === '套用至畫布').click();
     await new Promise(resolve => setTimeout(resolve, 0));
-    assert.match(page.dom.window.document.querySelector('#transfer-status').textContent, /已匯入/);
+    assert.match(page.dom.window.document.querySelector('#profile-message').textContent, /已匯入/);
     assert.equal(page.runtime.counts.evaluateLoadout, 1);
     assert.equal(page.runtime.counts.aggregateCharacterAttributes, 1);
     assert.equal(page.dom.window.localStorage.getItem('dab-baseline-v1'), baselineBefore);

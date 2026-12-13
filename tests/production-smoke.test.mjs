@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { createRuntime, root, gameData, resultHtml, sample } from './loadout-evaluation-harness.mjs';
-import { uiPage, stageFields, stateB, enter, workloadActions } from './ui-update-harness.mjs';
+import { uiPage, revealDraftExport, stageFields, stateB, enter, workloadActions } from './ui-update-harness.mjs';
 import { boot as buffPage } from '../features/buff-simulator/tests/dom-harness.mjs';
 import { scenarios, capture } from '../features/buff-simulator/tests/scenarios.mjs';
 
@@ -60,9 +60,10 @@ async function productionPage({ reader, search = '' } = {}) {
     readState: () => JSON.parse(dom.window.localStorage.getItem('dab-loadout-v1')) };
   page.exportJson = async (doubleClick = false) => {
     const before = blobs.length;
-    await waitFor(() => !dom.window.document.querySelector('#export-loadout').disabled, 'export button ready');
-    dom.window.document.querySelector('#export-loadout').click();
-    if (doubleClick) dom.window.document.querySelector('#export-loadout').click();
+    const button = revealDraftExport(dom.window);
+    await waitFor(() => !button.disabled, 'export button ready');
+    button.click();
+    if (doubleClick) button.click();
     await waitFor(() => blobs.length === before + 1, 'one export completes');
     const reader = new dom.window.FileReader();
     const json = await new Promise((resolve, reject) => {
@@ -71,12 +72,12 @@ async function productionPage({ reader, search = '' } = {}) {
     assert.equal(blobs.length, before + 1); return json;
   };
   page.importJson = async json => {
-    const input = dom.window.document.querySelector('#loadout-file');
+    const input = dom.window.document.querySelector('#profile-backup-file');
     Object.defineProperty(input, 'files', { configurable: true, value: [{ text: async () => json }] });
     input.dispatchEvent(new dom.window.Event('change'));
     await waitFor(() => {
       [...dom.window.document.querySelectorAll('dialog button')].find(button => button.textContent === '套用至畫布')?.click();
-      return /已匯入/.test(dom.window.document.querySelector('#transfer-status').textContent);
+      return /已匯入/.test(dom.window.document.querySelector('#profile-message').textContent);
     }, 'import completes');
   };
   return page;
@@ -160,8 +161,8 @@ test('optional loader shares requests and retries failures; export failure remai
     return readFile(resolve(root, path.split('?')[0]), 'utf8');
   } });
   try {
-    page.dom.window.document.querySelector('#export-loadout').click();
-    await waitFor(() => /匯出失敗/.test(page.dom.window.document.querySelector('#transfer-status').textContent), 'failure is handled');
+    revealDraftExport(page.dom.window).click();
+    await waitFor(() => /匯出失敗/.test(page.dom.window.document.querySelector('#profile-message').textContent), 'failure is handled');
     assert.equal(page.blobs.length, 0);
     assert.ok(page.dom.window.document.querySelector('#damage-result').textContent.trim());
     await page.exportJson();
@@ -205,7 +206,7 @@ test('delayed transfer preserves export intent and newer imports win while core 
     assert.equal((await exported).values['3'], sample.values['Stage.BossDEF']);
     assert.equal(page.readState().values['Stage.BossDEF'], '50');
     const transfer = await page.runtime.load('dist/frontend/loadout-transfer.js');
-    const input = page.dom.window.document.querySelector('#loadout-file');
+    const input = page.dom.window.document.querySelector('#profile-backup-file');
     let oldFile;
     Object.defineProperty(input, 'files', { configurable: true, value: [{ text: () => new Promise(resolve => { oldFile = resolve; }) }] });
     input.dispatchEvent(new page.dom.window.Event('change'));
@@ -408,7 +409,7 @@ test('four source and production pages retain unique metadata and current footer
           assert.equal(original.querySelector('.site-support-qr > a').href, support.querySelector('.site-header-support-qr').href);
           assert.equal(original.querySelector('.site-support-qr img').src, support.querySelector('.site-header-support-qr img').src);
         }
-        assert.equal(doc.querySelector('.footer-version bdi').textContent, 'v6.02.06');
+        assert.equal(doc.querySelector('.footer-version bdi').textContent, 'v6.02.11');
         const updated = doc.querySelector('.footer-updated time');
         assert.equal(updated.dateTime, '2026-12-13');
         assert.equal(updated.textContent, '2026-12-13');
@@ -428,12 +429,15 @@ test('release history preserves published entries and prepends new versions with
       const allEntries = [...list.children].map(li => [
         li.querySelector('strong').textContent, li.querySelector('time').dateTime, li.querySelector('p').textContent,
       ]);
-      assert.deepEqual(allEntries[0], ['v6.02.06', '2026-12-13', '優化配置傷害的顯示方式，全頁皆可查看並快捷操作']);
-      assert.deepEqual(allEntries[1], ['v6.01.06', '2026-12-13', '新增冷卻減少、冰裝最佳化可設定冷卻需求、優化界面及差異比較明細']);
-      assert.deepEqual(allEntries[2], ['v5.04.03', '2026-12-12', '新增冰裝：奇巧幻術']);
-      assert.deepEqual(allEntries[3], ['v5.03.04', '2026-12-09', '新增雙重極限魔法石、挑戰標誌']);
-      assert.deepEqual(allEntries[4], ['v5.02.05', '2026-12-08', '新增制壓稱號功能、修正 DB、MP 被動技能致命傷害計算方式']);
-      const entries = allEntries.slice(5);
+      assert.deepEqual(allEntries.slice(0, 6), [
+        ['v6.02.11', '2026-12-13', '優化UI使畫面更加精簡並優化存檔功能'],
+        ['v6.02.06', '2026-12-13', '優化配置傷害的顯示方式，全頁皆可查看並快捷操作'],
+        ['v6.01.06', '2026-12-13', '新增冷卻減少、冰裝最佳化可設定冷卻需求、優化界面及差異比較明細'],
+        ['v5.04.03', '2026-12-12', '新增冰裝：奇巧幻術'],
+        ['v5.03.04', '2026-12-09', '新增雙重極限魔法石、挑戰標誌'],
+        ['v5.02.05', '2026-12-08', '新增制壓稱號功能、修正 DB、MP 被動技能致命傷害計算方式'],
+      ]);
+      const entries = allEntries.slice(6);
       const versions = entries.map(entry => entry[0]);
       assert.equal(new Set(allEntries.map(entry => entry[0])).size, allEntries.length, 'versions are unique within release history');
       assert.deepEqual(entries[0], ['v5.01.18', '2026-11-27', '擴充隊伍技能轉換設定、記憶技能型態選擇、修正技能參照與隊伍配置介面']);

@@ -58,7 +58,7 @@ export class ProfileDraft {
   }
   /** Detach before replacing the library. Draft and baseline payloads never change. */
   replaceLibrary(replace: () => void): void {
-    if (this.readOnly || this.error || this.conflicted) throw Error(this.error || '草稿已變更，請先匯出本頁配裝，再重新整理。');
+    if (this.readOnly || this.error || this.conflicted) throw Error(this.error || '草稿已變更，請先匯出目前草稿，再重新整理。');
     if (!this.profileId) { replace(); return; }
     const storage = this.storage();
     const previous = this.expected[2];
@@ -78,7 +78,7 @@ export class ProfileDraft {
     const storage = (() => { try { return this.storage(); } catch { return null; } })();
     if (!storage) { this.error = '此瀏覽器無法儲存草稿；目前內容仍保留在畫面。'; return false; }
     try {
-      if (this.error || this.conflicted) throw Error(this.error || '其他分頁已更新工作草稿。請先匯出本頁配裝，再重新整理以讀取最新草稿。');
+      if (this.error || this.conflicted) throw Error(this.error || '其他分頁已更新工作草稿。請先匯出目前草稿，再重新整理以讀取最新草稿。');
       loadout = snapshot(loadout);
       if (baseline !== null) baseline = snapshot(baseline);
       before = this.read();
@@ -102,7 +102,7 @@ export class ProfileDraft {
         } catch { this.error = '保存中斷，草稿復原標記已保留；請勿繼續覆寫，重新整理後再檢查。'; return false; }
       }
       this.error = error instanceof Error && error.name === 'QuotaExceededError'
-        ? '儲存空間不足。請先匯出本頁配裝，釋放空間後重新整理。'
+        ? '儲存空間不足。請先匯出目前草稿，釋放空間後重新整理。'
         : error instanceof Error ? error.message : '無法儲存工作草稿；本頁內容仍保留。';
       return false;
     }

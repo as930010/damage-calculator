@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import { ProfileDraft, recoverProfileDraft, draftAssociationKey, draftJournalKey } from '../dist/frontend/profile-draft.js';
 import { LoadoutProfiles, profilesKey, exportProfileBackup, parseProfileBackup } from '../dist/frontend/loadout-profiles.js';
+import { profileFilename } from '../dist/frontend/loadout-profiles-ui.js';
 import { LoadoutHistory } from '../dist/frontend/history.js';
 import { parseState } from '../dist/frontend/state.js';
 import { uiPage, stateA, enter } from './ui-update-harness.mjs';
@@ -145,7 +146,7 @@ test('library cross-tab conflict is shown and target is not partially applied',a
  const p=await pageFor();try{const store=saved(p);store.profiles=store.profiles.filter(v=>v.id!==p.b.id);p.storage.setItem(profilesKey,JSON.stringify(store));await switchTo(p,p.b.id);assert.equal(working(p).Job,original.Job);assert.match(p.doc.querySelector('#profile-message').textContent,/更新/);}finally{p.close();}
 });
 test('sample mode disables every profile write control and preserves storage',async()=>{
- const p=await pageFor({sample:true});try{assert.ok([...p.doc.querySelectorAll('#profile-manager button')].every(b=>b.disabled));assert.equal(saved(p).profiles.length,2);assert.match(p.doc.querySelector('#profile-message').textContent,/範例/);}finally{p.close();}
+ const p=await pageFor({sample:true});try{assert.deepEqual([...p.doc.querySelectorAll('#profile-manager button:enabled')].map(b=>b.id),['profile-restore']);assert.equal(saved(p).profiles.length,2);assert.match(p.doc.querySelector('#profile-message').textContent,/範例/);}finally{p.close();}
 });
 
 test('numeric picker strings equal existing numeric fields without rewriting stored profile',async()=>{
@@ -335,7 +336,7 @@ test('explicit unrelated appraisals survive legacy decode, restart and a second 
     json.values[FIELD_ID_TO_CODE[keys[1]]] = '非法鑑定值';
     await p.importJson(JSON.stringify(json));
     assert.equal(Object.hasOwn(working(p).values,keys[0]),false);
-    assert.match(p.doc.querySelector('#transfer-status').textContent,/已留空/);
+    assert.match(p.doc.querySelector('#profile-message').textContent,/已留空/);
   } finally { reopened?.close(); p.close(); }
 });
 
@@ -344,19 +345,12 @@ test('import as a new profile preserves existing draft, baseline, history and as
   try {
     const before = [...['dab-loadout-v1','dab-baseline-v1',draftAssociationKey]].map(k=>p.storage.getItem(k));
     const from = {...p.b, name:'匯入的角色', baseline:original};
-    const input=p.doc.querySelector('#loadout-file');
+    const input=p.doc.querySelector('#profile-backup-file');
     Object.defineProperty(input,'files',{value:[{text:async()=>exportNamedProfile(from)}]});
     input.dispatchEvent(new p.dom.window.Event('change'));
-    for (const label of ['新增為正式配置','新增']) {
-      let button;
-      for (let attempt = 0; attempt < 200 && !button; attempt++) {
-        await flush();
-        button = [...p.doc.querySelectorAll('dialog button')].find(b => b.textContent === label);
-      }
-      assert.ok(button, p.doc.querySelector('#transfer-status').textContent);
-      button.click();
-    }
-    await flush();
+    await settle(p);
+    assert.doesNotMatch(p.doc.querySelector('dialog').textContent,/完整取代/);
+    await choose(p,'合併匯入');
     const created = saved(p).profiles.at(-1);
     assert.equal(created.name,from.name); assert.notEqual(created.id,from.id);
     assert.deepEqual(created.loadout,from.loadout); assert.deepEqual(created.baseline,from.baseline);
@@ -392,12 +386,12 @@ test('failed canvas import preserves the workbook, association and history befor
       if (k === draftJournalKey) throw new DOMException('full','QuotaExceededError');
       return set.call(this,k,v);
     };
-    const input = p.doc.querySelector('#loadout-file');
+    const input = p.doc.querySelector('#profile-backup-file');
     Object.defineProperty(input,'files',{value:[{text:async()=>json}]});
     input.dispatchEvent(new p.dom.window.Event('change'));
     for (let i=0;i<200&&!p.doc.querySelector('dialog');i++) await flush();
     await choose(p,'套用至畫布');
-    assert.match(p.doc.querySelector('#transfer-status').textContent,/匯入失敗/);
+    assert.match(p.doc.querySelector('#profile-message').textContent,/匯入失敗/);
     assert.deepEqual([profilesKey,'dab-loadout-v1','dab-baseline-v1',draftAssociationKey].map(k=>p.storage.getItem(k)),before);
     assert.equal(p.doc.querySelector('#undo').disabled,true);
   } finally {p.close();}
@@ -434,8 +428,8 @@ test('profile manager orders actions, plain saved names and the management accor
   const page = await pageFor();
   try {
     const panel = page.doc.querySelector('#profile-manager');
-    const actions = [...panel.querySelectorAll('.profile-actions button')];
-    assert.deepEqual(actions.map(button => button.textContent), ['儲存', '另存為新配置', '上傳配置備份']);
+    const actions = [...panel.querySelectorAll('.profile-actions button:not([hidden])')];
+    assert.deepEqual(actions.map(button => button.textContent), ['儲存', '另存為新配置', '匯入配置']);
     const management = panel.querySelector('#profile-manage');
     assert.equal(management.tagName, 'BUTTON');
     assert.equal(management.textContent, '管理已儲存配置');
@@ -506,6 +500,23 @@ test('management accordion keeps page-local state and restores focus after Escap
   } finally { page.close(); }
 });
 
+test('download filenames use local wall time, retain Unicode and sanitize only the filename', () => {
+  const am = new Date(2026,11,13,6,36);
+  assert.equal(profileFilename('DaB測試',am),'DaB測試 12-13 0636.json');
+  assert.equal(profileFilename('  團本 備份.JSON.json. ',am),'團本 備份 12-13 0636.json');
+  assert.equal(profileFilename('CON',am),'_CON 12-13 0636.json');
+  assert.equal(profileFilename('lpt9.log',am),'_lpt9.log 12-13 0636.json');
+  assert.equal(profileFilename('... ',am),'未命名 12-13 0636.json');
+  assert.doesNotMatch(profileFilename('../測試\\:*?"<>|\0',am),/[<>:"/\\|?*\x00-\x1f]/);
+  assert.ok(Buffer.byteLength(profileFilename('🍀'.repeat(500),am))<=255);
+  assert.equal(profileFilename('甲',new Date(2026,11,31,23,59)),'甲 12-31 2359.json');
+  assert.equal(profileFilename('甲',new Date(2027,0,1,0,1)),'甲 01-01 0001.json');
+  // Local clock at 00:01 in Taipei, regardless of the CI runner's timezone.
+  const local = new Date('2026-12-31T16:01Z');
+  Object.assign(local,{getMonth:()=>0,getDate:()=>1,getHours:()=>0,getMinutes:()=>1});
+  assert.equal(profileFilename('跨年',local),'跨年 01-01 0001.json');
+});
+
 test('opened management accordion exports the selected profile and the complete library', async () => {
   const page = await pageFor();
   try {
@@ -515,10 +526,123 @@ test('opened management accordion exports the selected profile and the complete 
     await click(page, 'profile-export');
     assert.equal(activeChip(page).dataset.profileId, page.a.id);
     await click(page, 'profile-backup');
+    assert.equal(names.length, 1);
+    await choose(page, '匯出');
     assert.equal(names.length, 2);
-    assert.match(names[0], /^damage-calculator-profile-\d{4}-/);
-    assert.match(names[1], /^damage-calculator-profiles-\d{4}-/);
+    assert.match(names[0], /^角色 B \d{2}-\d{2} \d{4}\.json$/);
+    assert.match(names[1], /^全部配置 \d{2}-\d{2} \d{4}\.json$/);
   } finally { page.close(); }
+});
+
+test('whole-library naming protects drafts, cancels without a download and checks for changes at confirmation', async () => {
+  const page = await pageFor({draftState:other});
+  try {
+    const names = [];
+    page.dom.window.HTMLAnchorElement.prototype.click = function () { names.push(this.download); };
+    manage(page,page.b.id);
+    const before = page.storage.getItem(profilesKey);
+    for (const choice of ['取消','匯出']) {
+      await click(page,'profile-backup');
+      assert.match(page.doc.querySelector('dialog').textContent,/未儲存草稿不包含/);
+      assert.equal(page.doc.activeElement.id,'profile-name');
+      name(page,'團本備份');
+      await choose(page,choice);
+      assert.equal(names.length,choice==='取消'?0:1);
+      assert.equal(page.storage.getItem(profilesKey),before);
+    }
+    assert.match(names[0],/^團本備份 \d{2}-\d{2} \d{4}\.json$/);
+    await click(page,'profile-backup');
+    const changed=saved(page);
+    changed.profiles[0].name='另一分頁';
+    page.storage.setItem(profilesKey,JSON.stringify(changed));
+    await choose(page,'匯出');
+    assert.equal(names.length,1);
+    assert.deepEqual(saved(page),changed);
+    assert.equal(page.doc.querySelector('#profile-export-draft').hidden,false);
+  } finally { page.close(); }
+});
+
+test('draft recovery exports the live page after a real conflict without modifying foreign storage', async () => {
+  const page = await pageFor();
+  try {
+    assert.equal(page.doc.querySelector('#profile-export-draft').hidden,true);
+    await enter(page,'Boss防禦','50');
+    const ours=working(page);
+    page.storage.setItem('dab-loadout-v1',JSON.stringify(other));
+    page.dom.window.dispatchEvent(new page.dom.window.StorageEvent('storage',{key:'dab-loadout-v1'}));
+    await settle(page); // Let initial disclosure preference events finish before comparing storage.
+    const before={...page.storage};
+    assert.equal(page.doc.querySelector('#profile-export-draft').hidden,false);
+    assert.deepEqual(decodeSingle(await page.exportJson()),ours);
+    assert.deepEqual({...page.storage},before);
+    assert.equal(page.doc.querySelector('#undo').disabled,false);
+  } finally { page.close(); }
+});
+
+test('a legacy single loadout can be saved separately without inventing a baseline or replacing the draft',async()=>{
+  const page=await pageFor();
+  try {
+    const input=page.doc.querySelector('#profile-backup-file');
+    const before=['dab-loadout-v1','dab-baseline-v1',draftAssociationKey].map(k=>page.storage.getItem(k));
+    Object.defineProperty(input,'files',{value:[{text:async()=>encodeSingle(other)}]});
+    input.dispatchEvent(new page.dom.window.Event('change'));
+    await settle(page);
+    assert.doesNotMatch(page.doc.querySelector('dialog').textContent,/完整取代/);
+    await choose(page,'新增為正式配置');
+    name(page,'同角色實驗');
+    await choose(page,'新增');
+    const savedCopy=saved(page).profiles.at(-1);
+    assert.deepEqual(savedCopy.loadout,other);
+    assert.equal(savedCopy.name,'同角色實驗');
+    assert.equal(Object.hasOwn(savedCopy,'baseline'),false);
+    assert.deepEqual(['dab-loadout-v1','dab-baseline-v1',draftAssociationKey].map(k=>page.storage.getItem(k)),before);
+  } finally {page.close();}
+});
+
+test('unified import rejects invalid formats and oversized files, cancellation and intervening edits win',async()=>{
+  const page=await pageFor();
+  try {
+    const input=page.doc.querySelector('#profile-backup-file');
+    const upload = (text,size=1) => {
+      Object.defineProperty(input,'files',{configurable:true,value:[{text,size}]});
+      input.dispatchEvent(new page.dom.window.Event('change'));
+    };
+    await settle(page); // Let initial disclosure preference events finish before comparing storage.
+    const before={...page.storage};
+    for(const raw of [{format:'unknown'}, {format:'damage-calculator-loadout',formatVersion:99},
+      {format:'damage-calculator-profile',version:99},{format:'damage-calculator-profiles',version:99},null]){
+      upload(async()=>JSON.stringify(raw),raw?1:5*1024*1024+1);
+      await settle(page);
+      assert.match(page.doc.querySelector('#profile-message').textContent,raw?/匯入失敗/:/5 MB/);
+      assert.equal(page.doc.querySelector('dialog'),null);
+      assert.deepEqual({...page.storage},before);
+    }
+    const {gameData} = await import('./loadout-evaluation-harness.mjs');
+    const transfer = await page.runtime.load('frontend/loadout-transfer.ts');
+    const legacy = JSON.parse(transfer.serializeLoadout(original, gameData).json);
+    const code = FIELD_ID_TO_CODE['Right.Ice.Support'];
+    assert.equal(typeof legacy.values[code], 'number');
+    legacy.values[code] = (legacy.values[code] + 1) >>> 0;
+    upload(async()=>JSON.stringify(legacy));
+    await settle(page);
+    assert.match(page.doc.querySelector('#profile-message').textContent,/裝備代碼無法核對.*Right\.Ice\.Support/);
+    assert.equal(page.doc.querySelector('dialog'),null);
+    assert.deepEqual({...page.storage},before);
+    let release;
+    upload(()=>new Promise(resolve=>{release=resolve;}));
+    input.dispatchEvent(new page.dom.window.Event('cancel'));
+    release(encodeSingle(other));
+    await settle(page);
+    assert.equal(page.doc.querySelector('dialog'),null);
+    assert.deepEqual({...page.storage},before);
+    upload(()=>new Promise(resolve=>{release=resolve;}));
+    await enter(page,'Boss防禦','50');
+    release(encodeSingle(other));
+    await settle(page);
+    assert.equal(page.doc.querySelector('dialog'),null);
+    assert.match(page.doc.querySelector('#profile-message').textContent,/草稿已變更/);
+    assert.equal(working(page).values['Stage.BossDEF'],'50');
+  } finally {page.close();}
 });
 
 test('chip navigation renders 30 named profiles in store order with a unique active button', async () => {

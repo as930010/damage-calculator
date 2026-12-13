@@ -2,25 +2,38 @@ import { LoadoutProfiles, isProfileDirty, exportProfileBackup, exportNamedProfil
   type ProfileResult, type SavedLoadoutProfile } from './loadout-profiles.ts';
 import { parseArchiveJson } from './loadout-archive.ts';
 import { ProfileDraft, draftAssociationKey } from './profile-draft.ts';
+import type { ImportedLoadout } from './loadout-transfer.ts';
 import type { LoadoutState } from './state.ts';
 
 type Working = {loadout: LoadoutState; baseline: LoadoutState | null};
-type Options = {root: HTMLElement; draft: ProfileDraft; readOnly: boolean; working: () => Working;
+type Options = {root: HTMLElement; mobileTransferActions: HTMLElement; draft: ProfileDraft; readOnly: boolean; working: () => Working;
+  readLoadout: (archive: Record<string, unknown>) => Promise<ImportedLoadout>;
+  exportDraft: (snapshot: LoadoutState) => Promise<string>;
+  applyImport: (loadout: LoadoutState, baseline: LoadoutState | null) => void;
   validate: (profile: Pick<SavedLoadoutProfile, 'loadout' | 'baseline'>) => void | Promise<void>; apply: (profile: SavedLoadoutProfile) => void};
-function unwrap<T>(result: ProfileResult<T>): T { if (!result.ok) throw result.error; return result.value; }
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node;
 }
 
-function download(json: string, prefix: string) {
+export function profileFilename(name: string, now = new Date()): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const time = pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + ' ' + pad(now.getHours()) + pad(now.getMinutes());
+  // Even four-byte characters leave room for the timestamp and extension.
+  let stem = Array.from(name.trim().replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, '_')).slice(0, 56).join('')
+    .replace(/(?:\.json|[. ])+$/i, '');
+  if (/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(stem)) stem = '_' + stem;
+  return (stem || '未命名') + ' ' + time + '.json';
+}
+
+function download(json: string, name: string) {
   const url = URL.createObjectURL(new Blob([json], {type: 'application/json'}));
   const link = element('a');
-  link.href = url; link.download = prefix + '-' + new Date().toISOString().slice(0,10) + '.json';
+  link.href = url; link.download = profileFilename(name);
   link.click(); URL.revokeObjectURL(url);
 }
 
 export function mountProfileManager(options: Options) {
-  const {root, draft, readOnly, working} = options;
+  const {root, mobileTransferActions, draft, readOnly, working} = options;
   const library = new LoadoutProfiles(undefined, readOnly);
   const panel = element('details', undefined, 'profile-panel'); panel.id = 'profile-manager';
   panel.setAttribute('aria-label', '我的角色與配裝');
@@ -66,12 +79,33 @@ export function mountProfileManager(options: Options) {
   const notify = (text: string) => { message.textContent = text; };
   let loaded = false;
   let busy = false;
+  let pendingImport: AbortController | undefined;
+  function enableRescue() {
+    if (!readOnly) {
+      rescue.hidden = false;
+      rescue.disabled = busy;
+    }
+  }
+  function unwrap<T>(result: ProfileResult<T>): T {
+    if (result.ok) return result.value;
+    if (['read-failed','write-failed','quota-exceeded','conflict'].includes(result.error.code)) enableRescue();
+    throw result.error;
+  }
+  function setBusy(value: boolean) {
+    busy = value;
+    panel.setAttribute('aria-busy', String(value));
+    updateControls(draft.profileId ?? '');
+  }
   let listKey = '';
   let managedId = '';
   const targetActions: HTMLButtonElement[] = [];
   function updateControls(activeId: string) {
     const disabled = busy || readOnly || !loaded;
     panel.querySelectorAll('button').forEach(button => { button.disabled = disabled; });
+    importButton.disabled = (busy && !pendingImport) || (!readOnly && !loaded);
+    mobileImport.disabled = importButton.disabled;
+    mobileExport.disabled = busy;
+    rescue.disabled = busy || !!rescue.hidden;
     for (const button of targetActions) button.disabled = disabled || !managedId;
     for (const button of chips.querySelectorAll('button')) {
       button.setAttribute('aria-pressed', String(button.dataset.profileId === activeId));
@@ -142,7 +176,10 @@ export function mountProfileManager(options: Options) {
     targetHeading.hidden = !listed.length;
     updateControls(p?.id ?? '');
     if (focused && !focused.isConnected) restoreFocus(focused);
-    if (draft.error) notify(draft.error);
+    if (draft.error && rescue.hidden) {
+      enableRescue();
+      notify(draft.error);
+    }
   }
 
   function restoreFocus(previous: HTMLElement) {
@@ -151,23 +188,21 @@ export function mountProfileManager(options: Options) {
     if (!panel.open && replacement && panel.contains(replacement)) {
       heading.focus();
     } else if (replacement && !replacement.matches(':disabled') && !replacement.closest('[hidden]')) {
-      replacement.focus();
+      replacement.focus({preventScroll: true});
     } else {
       (panel.open ? manageToggle : heading).focus();
     }
   }
 
-  const run = (action: () => void | Promise<void>) => async (event: Event) => {
-    if (busy || readOnly || !loaded) return;
+  const run = (action: () => void | Promise<void>, canExportDraft = false) => async (event: Event) => {
+    if (busy || (!canExportDraft && (readOnly || !loaded))) return;
     const focus = event.currentTarget instanceof HTMLElement && event.currentTarget.tagName === 'BUTTON'
       ? event.currentTarget : document.activeElement as HTMLElement | null;
-    busy = true; panel.setAttribute('aria-busy','true');
-    updateControls(draft.profileId ?? '');
+    setBusy(true);
     try { await action(); } catch (error) { notify(error instanceof Error ? error.message : '操作失敗；目前草稿仍保留。'); }
     finally {
-      busy = false; panel.setAttribute('aria-busy','false');
-      syncList();
-      refresh();
+      setBusy(false);
+      if (loaded) { syncList(); refresh(); }
       if (focus) restoreFocus(focus);
     }
   };
@@ -177,15 +212,20 @@ export function mountProfileManager(options: Options) {
   };
   // One native modal, with validation errors kept beside the same input.
   async function ask(title: string, description: string, choices: string[], initial?: string,
-    perform?: (choice: string, name: string) => void): Promise<string | null> {
+    perform?: (choice: string, name: string) => void, filenamePlaceholder?: string): Promise<string | null> {
     const dialog = element('dialog',undefined,'profile-dialog'); dialog.setAttribute('aria-labelledby','profile-dialog-title');
     const h = element('h2',title); h.id='profile-dialog-title';
     const form = element('form'); const error = element('p',undefined,'input-warning'); error.setAttribute('role','alert');
     const name = element('input'); name.id='profile-name'; name.setAttribute('aria-label','配置名稱'); name.value=initial??''; name.autocomplete='off';
+    if (filenamePlaceholder) {
+      name.setAttribute('aria-label','匯出檔名');
+      name.placeholder = filenamePlaceholder;
+    }
     const buttons = element('div',undefined,'profile-dialog-actions');
     form.append(h,element('p',description)); if (initial !== undefined) form.append(name); form.append(error,buttons); dialog.append(form); document.body.append(dialog);
     return new Promise(resolve => {
       const finish = (value: string | null) => { dialog.remove(); resolve(value); };
+      pendingImport?.signal.addEventListener('abort', () => finish(null), {once: true});
       dialog.addEventListener('cancel',event=>{event.preventDefault();finish(null);});
       form.addEventListener('submit',event=>{event.preventDefault(); execute(choices[0]);});
       const execute = (choice: string) => {
@@ -198,7 +238,10 @@ export function mountProfileManager(options: Options) {
     });
   }
   function checkDraftForSave() {
-    if (draft.error || draft.conflicted) throw Error(draft.error || '其他分頁已更新工作草稿。請先匯出本頁配裝，再重新整理。');
+    if (draft.error || draft.conflicted) {
+      enableRescue();
+      throw Error(draft.error || '其他分頁已更新工作草稿。請先匯出目前草稿，再重新整理。');
+    }
   }
   async function save(asNew = false): Promise<boolean> {
     const w = structuredClone(working()), p = active();
@@ -226,7 +269,10 @@ export function mountProfileManager(options: Options) {
     }
     // A dialog can stay open while another tab changes the library.
     const latest=new LoadoutProfiles();const fresh=unwrap(latest.reload()).profiles.find(p=>p.id===id);
-    if (!fresh || JSON.stringify(fresh)!==JSON.stringify(target)) throw Error('切換目標已變更。請先匯出本頁配裝，再重新整理。');
+    if (!fresh || JSON.stringify(fresh)!==JSON.stringify(target)) {
+      enableRescue();
+      throw Error('切換目標已變更。請先匯出目前草稿，再重新整理。');
+    }
     if (!draft.write(target.loadout,target.baseline??null,target.id)) throw Error(draft.error);
     options.apply(target);notify(`已載入「${target.name}」；復原歷史已從此配置重新開始。`);
   }
@@ -263,47 +309,193 @@ export function mountProfileManager(options: Options) {
   }));
   targetActions.push(button(management,'匯出所選配置','profile-export',()=>{
     unwrap(library.checkCurrent());
-    download(exportNamedProfile(selected()), 'damage-calculator-profile');
+    const profile = selected();
+    download(exportNamedProfile(profile), profile.name);
   }));
-  button(management,'備份全部配置','profile-backup',async()=>{
-    if(dirty() && !await ask('備份正式配置庫','目前未儲存的草稿不包含在備份中。',['繼續備份']))return;
+  button(management,'匯出全部配置','profile-backup',async()=>{
+    const notice = dirty() ? '未儲存草稿不包含在匯出中。' : '';
+    const defaultName = '全部配置';
+    let filename = '';
+    if (!await ask('匯出全部配置', notice + '只匯出正式配置，不含全域戰鬥破防及隊伍設定。可自訂檔名，留空使用「全部配置」。',
+      ['匯出'], '', (_, name) => { filename = name.trim() || defaultName; }, defaultName)) return;
     unwrap(library.checkCurrent());
-    const json=exportProfileBackup(unwrap(library.getStore()));
-    download(json, 'damage-calculator-profiles');
-    notify('已備份全部正式配置；不包含工作草稿、全域戰鬥破防及隊伍設定。');
+    download(exportProfileBackup(unwrap(library.getStore())), filename);
+    notify('已匯出全部正式配置。');
   });
-  const file=element('input');file.type='file';file.accept='.json,application/json';file.hidden=true;file.id='profile-backup-file';panel.append(file);
-  button(actions,'上傳配置備份','profile-restore',()=>file.click());
-  file.addEventListener('change',run(async()=>{
+
+  const rescue = element('button', '匯出目前草稿');
+  rescue.id = 'profile-export-draft';
+  rescue.type = 'button';
+  rescue.hidden = true;
+  async function exportCanvas(name: string, report: (text: string) => void) {
     try {
-      const input=file.files?.[0];if(!input)return;if(input.size>profileBackupLimit)throw Error('備份檔案上限為 5 MB。');
-      const archive = parseArchiveJson(await input.text());
-      const singleProfile = archive.format === 'damage-calculator-profile';
-      const store = readProfileArchive(archive);
-      for (const profile of store.profiles) {
-        try { await options.validate(profile); }
-        catch (error) { throw Error('「' + profile.name + '」' + (error instanceof Error ? error.message : '遊戲資料無效。') + ' 尚未匯入任何配置。'); }
+      const json = await options.exportDraft(structuredClone(working().loadout));
+      download(json, name);
+      report(`已匯出${name}，不含比較基準。`);
+    } catch (error) {
+      report('匯出失敗：' + (error instanceof Error ? error.message : '請重試。'));
+    }
+  }
+  rescue.addEventListener('click', run(async () => {
+    if (rescue.hidden || readOnly) return;
+    await exportCanvas('目前草稿', notify);
+  }, true));
+
+  const file = element('input');
+  file.type='file'; file.accept='.json,application/json'; file.hidden=true; file.id='profile-backup-file';
+  panel.append(file);
+  const importButton = element('button', '匯入配置');
+  importButton.id = 'profile-restore';
+  importButton.type = 'button';
+  actions.append(importButton, rescue);
+  const mobileImport = element('button', '匯入配置');
+  mobileImport.type = 'button';
+  mobileImport.id = 'mobile-import-configuration';
+  const mobileExport = element('button', '匯出當前配置');
+  mobileExport.type = 'button';
+  mobileExport.id = 'mobile-export-configuration';
+  mobileExport.title = '匯出目前畫布，包含未儲存修改，不含比較基準';
+  const mobileStatus = element('p', undefined, 'mobile-transfer-status');
+  mobileStatus.setAttribute('role', 'status');
+  mobileTransferActions.append(mobileImport, mobileExport, mobileStatus);
+  let statusTimer: ReturnType<typeof setTimeout> | undefined;
+  const notifyMobile = (text: string) => {
+    if (mobileTransferActions.hidden) return notify(text);
+    window.clearTimeout(statusTimer);
+    mobileStatus.textContent = text;
+    statusTimer = window.setTimeout(() => { mobileStatus.textContent = ''; }, 6000);
+  };
+  mobileExport.addEventListener('click', run(() => exportCanvas('當前配置', notifyMobile), true));
+  let importSource = importButton;
+  const reportImport = (text: string) => (importSource === mobileImport ? notifyMobile : notify)(text);
+  function cancelImport() {
+    if (!pendingImport) return;
+    pendingImport.abort();
+    pendingImport = undefined;
+    setBusy(false);
+    reportImport('已取消匯入。');
+  }
+  for (const button of [importButton, mobileImport]) {
+    button.addEventListener('click', () => {
+      cancelImport();
+      importSource = button;
+      file.click();
+    });
+  }
+
+  async function importArchive(archive: Record<string, unknown>, check: () => void, signal: AbortSignal) {
+    const applied = readOnly ? '配置已匯入畫布，範例模式不會儲存。' : '配置已匯入畫布並儲存為草稿。';
+    if (archive.format === 'damage-calculator-loadout') {
+      const imported = await options.readLoadout(archive);
+      check();
+      const fields = [...new Set(imported.clearedFields)];
+      const partial = fields.length ? fields.length + ' 個無法對應或重複的欄位已留空（' +
+        fields.slice(0,5).join('、') + (fields.length > 5 ? '…' : '') + '）。' : '';
+      const warning = partial + (imported.transformationWarnings?.join(' ') ?? '');
+      const choice = await ask('匯入配置', '套用至畫布會保留目前比較基準。' + warning,
+        readOnly ? ['套用至畫布'] : ['套用至畫布','新增為正式配置']);
+      if (!choice) return;
+      check();
+      if (choice === '新增為正式配置') {
+        if (!imported.exact) {
+          await options.validate({loadout: imported.state});
+          check();
+        }
+        const added = await ask('新增為正式配置', '保留目前畫布。名稱留空會自動命名。', ['新增'], '', (_, name) => {
+          check();
+          unwrap(library.createProfile(name, imported.state));
+        });
+        if (added) return '已匯入為新配置。' + warning;
+        return;
       }
-      const existing = unwrap(library.getStore()).profiles;
-      const conflicts = store.profiles.filter(p => existing.some(e => e.id === p.id || e.name === p.name)).length;
-      await ask('上傳配置備份',`共 ${store.profiles.length} 筆：${store.profiles.map(p=>p.name).join('、')}。${conflicts} 筆名稱或 ID 衝突。合併時會處理名稱與 ID 衝突。${singleProfile ? '' : '完整取代會刪除原正式配置庫。'}目前草稿將保留。`,singleProfile ? ['合併匯入'] : ['合併匯入','完整取代'],undefined,choice=>{
-        if (choice === '完整取代') draft.replaceLibrary(() => unwrap(library.restoreProfiles(store,'replace')));
-        else unwrap(library.restoreProfiles(store,'merge'));
-        notify('配置庫已還原；目前畫布與比較基準保持不變。');
-      });
-    } finally {file.value='';}
-  }));
+      options.applyImport(imported.state, working().baseline);
+      return applied + warning;
+    }
+    const single = archive.format === 'damage-calculator-profile';
+    if (!single && archive.format !== 'damage-calculator-profiles') throw Error('不支援的配置檔案格式。');
+    if (readOnly && !single) throw Error('範例模式無法匯入整個配置庫。');
+    const store = readProfileArchive(archive);
+    for (const profile of store.profiles) {
+      try { await options.validate(profile); }
+      catch (error) { throw Error('「' + profile.name + '」' + (error instanceof Error ? error.message : '遊戲資料無效。') + ' 尚未匯入任何配置。'); }
+      if (signal.aborted) return;
+    }
+    check();
+    const conflicts = store.profiles.filter(p => listed.some(e => e.id === p.id || e.name === p.name)).length;
+    const preview = '共 ' + store.profiles.length + ' 筆：' + store.profiles.map(p => p.name).join('、') + '。';
+    const merge = readOnly ? '' : '合併時會處理 ' + conflicts + ' 筆名稱或 ID 衝突，保留目前草稿。';
+    const action = single
+      ? Object.hasOwn(store.profiles[0], 'baseline') ? '套用至畫布會一併載入檔案的比較基準。' : '套用至畫布會保留目前比較基準。'
+      : '完整取代會刪除原正式配置庫，保留目前草稿。';
+    const choice = await ask('匯入配置', preview + merge + action,
+      readOnly ? ['套用至畫布'] : single ? ['合併匯入','套用至畫布'] : ['合併匯入','完整取代']);
+    if (!choice) return;
+    check();
+    if (choice === '套用至畫布') {
+      const [profile] = store.profiles;
+      options.applyImport(profile.loadout, Object.hasOwn(profile,'baseline') ? profile.baseline ?? null : working().baseline);
+      return applied;
+    }
+    if (choice === '完整取代') draft.replaceLibrary(() => unwrap(library.restoreProfiles(store,'replace')));
+    else unwrap(library.restoreProfiles(store,'merge'));
+    return '已匯入正式配置，畫布與比較基準保持不變。';
+  }
+
+  file.addEventListener('cancel', cancelImport);
+  file.addEventListener('change', async () => {
+    if (busy && !pendingImport) return;
+    cancelImport();
+    const input = file.files?.[0];
+    file.value = '';
+    if (!input) return;
+    const request = new window.AbortController();
+    pendingImport = request;
+    const before = JSON.stringify(working());
+    const check = () => {
+      if (request.signal.aborted) throw Error('已取消匯入。');
+      if (before !== JSON.stringify(working())) throw Error('匯入期間草稿已變更，請重新選取檔案。');
+      if (!readOnly) {
+        checkDraftForSave();
+        unwrap(library.checkCurrent());
+      }
+    };
+    setBusy(true);
+    reportImport('正在載入配置…');
+    try {
+      if (input.size > profileBackupLimit) throw Error('檔案上限為 5 MB。');
+      const json = await input.text();
+      check();
+      const result = await importArchive(parseArchiveJson(json), check, request.signal);
+      if (!request.signal.aborted) reportImport(result ?? '已取消匯入。');
+    } catch (error) {
+      if (request.signal.aborted) return;
+      if (draft.error) enableRescue();
+      reportImport('匯入失敗：' + (error instanceof Error ? error.message : '檔案無法讀取。'));
+    } finally {
+      if (pendingImport === request) {
+        pendingImport = undefined;
+        setBusy(false);
+        if (loaded) { syncList(); refresh(); }
+        if (document.activeElement === document.body) {
+          const source = importSource === mobileImport && mobileTransferActions.hidden ? importButton : importSource;
+          source.focus({preventScroll:true});
+        }
+      }
+    }
+  });
   const initial=library.reload();
   if(initial.ok){loaded=true;syncList();
-    if(draft.profileId&&!active()){const w=working();draft.write(w.loadout,w.baseline,null);draft.profileId=null;notify('原關聯配置已不存在；已保留草稿，顯示為未命名配置。');}
-    else notify(readOnly?'驗算範例模式：配置管理僅供查看，不會保存。':draft.notice||'草稿自動保存；命名配置需手動儲存。');
+    if(!readOnly&&draft.profileId&&!active()){const w=working();draft.write(w.loadout,w.baseline,null);draft.profileId=null;notify('原關聯配置已不存在；已保留草稿，顯示為未命名配置。');}
+    else notify(readOnly?'驗算範例模式：可匯入畫布，不會保存。':draft.notice||'草稿自動保存；命名配置需手動儲存。');
     refresh();
   } else {
+    enableRescue();
     updateControls('');
     empty.hidden = true;
     notify(initial.error.message);
   }
   window.addEventListener('storage',event=>{
+    if (readOnly) return;
     if(event.key===profilesKey || event.key===null) {
       const latest = new LoadoutProfiles().reload();
       const nextActive = latest.ok && latest.value.profiles.find(p => p.id === draft.profileId);
@@ -311,22 +503,15 @@ export function mountProfileManager(options: Options) {
         const result = library.reload();
         if (result.ok) { loaded=true; syncList(); refresh(); notify('已更新其他分頁保存的配置清單。'); }
         else notify(result.error.message);
-      } else notify('配置庫已在其他分頁更新。請先匯出本頁配裝，再重新整理。');
+      } else {
+        enableRescue();
+        notify('配置庫已在其他分頁更新。請先匯出目前草稿，再重新整理。');
+      }
     }
-    if(['dab-loadout-v1','dab-baseline-v1',draftAssociationKey].includes(event.key??'')||event.key===null)notify('其他分頁已更新共用草稿。請先匯出本頁配裝，再重新整理。');
+    if ((['dab-loadout-v1','dab-baseline-v1',draftAssociationKey].includes(event.key??'') || event.key===null) && draft.conflicted) {
+      enableRescue();
+      notify('其他分頁已更新共用草稿。請先匯出目前草稿，再重新整理。');
+    }
   });
-  async function importDestination(loadout: LoadoutState, baseline: LoadoutState | null | undefined, name: string | undefined, warning: string, isCurrent: () => boolean) {
-    const choices = readOnly ? ['套用至畫布'] : ['套用至畫布', '新增為正式配置'];
-    const choice = await ask('匯入配裝', '選擇匯入位置。新增配置會保留目前畫布。' + warning, choices);
-    if (!isCurrent()) return null;
-    if (choice !== '新增為正式配置') return choice;
-    await options.validate({loadout, baseline});
-    const result = await ask('新增為正式配置', '輸入配置名稱，留空會自動命名。', ['新增'], name ?? '', (_choice, entered) => {
-      if (!isCurrent()) throw Error('已選取另一個檔案，請取消此對話框。');
-      unwrap(library.createProfile(entered, loadout, baseline));
-      syncList(); refresh();
-    });
-    return result ? choice : null;
-  }
-  return {refresh, importDestination};
+  return {refresh};
 }

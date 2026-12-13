@@ -392,14 +392,14 @@ test('actual main import/restore retains baseline and reuses the same index', as
     page.runtime.resetCounts(); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     assert.equal(page.runtime.counts.evaluateLoadout, 1);
     assert.equal(page.runtime.counts.createCatalogIndex ?? 0, 0);
-    const file = document.querySelector('#loadout-file');
+    const file = document.querySelector('#profile-backup-file');
     Object.defineProperty(file, 'files', { value: [{ text: async () => fixture.transfers.export.json }] });
     page.runtime.resetCounts(); file.dispatchEvent(new Event('change'));
-    for (let i = 0; i < 200 && document.querySelector('#transfer-status').textContent.includes('正在載入'); i++) {
+    for (let i = 0; i < 200 && document.querySelector('#profile-message').textContent.includes('正在載入'); i++) {
       [...document.querySelectorAll('dialog button')].find(b => b.textContent === '套用至畫布')?.click();
       await new Promise(resolve => setTimeout(resolve, 5));
     }
-    assert.match(document.querySelector('#transfer-status').textContent, /已匯入/);
+    assert.match(document.querySelector('#profile-message').textContent, /已匯入/);
     assert.equal(page.runtime.counts.createCatalogIndex ?? 0, 0);
     assert.equal(page.runtime.counts.evaluateLoadout, 1);
     assert.equal(localStorage.getItem('dab-baseline-v1'), baselineBefore);

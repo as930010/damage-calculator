@@ -76,6 +76,34 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
           expected.startsWith('-') ? [expected] : []);
       }
     });
+    await scenario('冷卻來源只在冷卻欄列出，並列方案依實際穿搭列出明細', active => {
+      const support = 'Right.Ice.Support';
+      const requiredItemIds = { [support]: 'right-ice-88d6408d870b', 'Right.Ice.Arm': 'right-ice-67c0ec54a812' };
+      const allowedSeries = ['ice-series-05', 'ice-series-08', 'ice-series-10', 'ice-series-11', 'ice-series-12', 'ice-series-13'];
+      const requiredSetEffectIds = ['ice-series-11', 'ice-series-12', 'ice-series-13'].map(id =>
+        gameData.rightIceSets.effects.find(effect => effect.seriesId === id && effect.active).id);
+      const [seed] = generateIceSearchStructures(gameData, choices,
+        { allowedSeries, requiredSetEffectIds, requiredItemIds }, 1).seeds;
+      assert.ok(seed, '需要可行的幻影面紗、日冕支援與紫霄手臂配置');
+      const outfit = { ...seed, damage: a.damage };
+      emit(active, [outfit]);
+      const row = label => [...detailAt(0).querySelectorAll('dt')]
+        .find(term => term.textContent === label)?.nextElementSibling.textContent;
+      assert.match(row('啟用套效'), /幻影面紗/);
+      assert.doesNotMatch(row('啟用套效'), /冷卻|3set/);
+      const full = '15%　幻影面紗3set、日冕．灼耀花仙 支援、紫霄花郎 手臂';
+      assert.equal(row('冷卻減少'), full);
+
+      const replacement = gameData.catalogs['equipment/right-ice.json'].items.find(item =>
+        item.active && item.slotId === 'support' && item.seriesId === 'ice-series-05');
+      const tie = { ...outfit, choices: { ...outfit.choices, [support]: replacement.id } };
+      active.send('progress', { progress: {
+        ...progress([outfit]), results: [{ ...outfit, alternatives: [outfit, tie] }],
+      } });
+      assert.doesNotMatch(row('支援'), /冷卻/);
+      const replacementName = catalogLabel(gameData, support, replacement.id);
+      assert.equal(row('冷卻減少'), `日冕．灼耀花仙：${full} / ${replacementName}：10%　幻影面紗3set、紫霄花郎 手臂`);
+    });
     await scenario('Progress retains multiple disclosures and Summary focus without scrolling focus', active => {
       emit(active, [a, b, c]);
       detailAt(0).open = true; detailAt(2).open = true;

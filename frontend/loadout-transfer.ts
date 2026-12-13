@@ -382,7 +382,10 @@ function readFieldPayload(raw: unknown, current: LoadoutState, data: TransferDat
 }
 
 export function parseLoadoutJson(json: string, current: LoadoutState, data: TransferData, suppliedIndex?: CatalogIndex): ImportedLoadout {
-  const raw = parseArchiveJson(json);
+  return readLoadoutArchive(parseArchiveJson(json), current, data, suppliedIndex);
+}
+
+export function readLoadoutArchive(raw: JsonRecord, current: LoadoutState, data: TransferData, suppliedIndex?: CatalogIndex): ImportedLoadout {
   if (raw.format === 'damage-calculator-profile') {
     const [profile] = readProfileArchive(raw).profiles;
     assertCatalogSelections(data, profile.loadout.values);

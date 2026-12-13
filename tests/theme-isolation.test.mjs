@@ -174,22 +174,29 @@ test("activity CSS changes only visual properties on non-decorative selectors", 
 });
 
 test("shared styles and DOM own toolbar grouping and responsive sizing", () => {
-  for (const selector of [".toolbar-settings", ".toolbar-actions", ".class-settings", ".skill-damage-share-number-wrap", "@media(max-width:700px)"]) {
+  for (const selector of [".character-settings", ".toolbar-actions", "#class-picker", ".skill-damage-share-number-wrap", "@media(max-width:700px)"]) {
     assert.ok(sharedStyles.replace(/\s/g, "").includes(selector.replace(/\s/g, "")), "missing shared layout rule: " + selector);
   }
-  assert.match(mainSource, /toolbarSettings\.className\s*=\s*'toolbar-settings'/);
-  assert.match(mainSource, /classSettings\.className\s*=\s*'class-settings'/);
-  assert.match(mainSource, /historyActions\.className\s*=\s*'history-actions'/);
+  assert.doesNotMatch(mainSource, /class="toolbar"|quick-undo|placeToolbarFeedback/);
 });
 
-test("the mobile action bar lays out the six buttons in two aligned rows", () => {
-  const mobileCss = sharedStyles.match(/@media\(max-width:700px\)\{\s*\.app-shell[\s\S]*?\n\}/)?.[0];
-  assert.ok(mobileCss, "homepage phone styles");
-  assert.match(mobileCss, /grid-template-columns:44px repeat\(2,minmax\(0,1fr\)\);grid-template-rows:repeat\(2,1fr\);grid-template-areas:"history restore baseline" "history transfer transfer"/);
-  assert.match(mobileCss, /\.history-actions\{grid-area:history;display:grid;grid-template-rows:repeat\(2,1fr\);gap:inherit/);
-  assert.match(mobileCss, /\.history-actions button\{display:grid;grid-template-columns:minmax\(0,1fr\);place-items:center;width:44px;min-height:44px;padding:0\}/);
-  assert.match(mobileCss, /button>span:not\(\.history-action-glyph\)\{display:none\}/);
-  assert.match(mobileCss, /\.transfer-actions\{grid-area:transfer;display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:var\(--mobile-toolbar-gap\)/);
+test("mobile actions occupy two rows with square history buttons and safe-area clearance", () => {
+  const dom = new JSDOM(`<style>${cssAtWidth([sharedStyles], 320)}</style>
+    <body class="site-page-main"><div class="toolbar-actions">
+      <div class="history-actions"><button id="undo">復原</button></div>
+      <div class="baseline-buttons"><button id="restore-baseline">還原至比較基準</button><button id="baseline">設為比較基準</button></div>
+      <div class="mobile-transfer-actions"><button id="mobile-import-configuration">匯入配置</button><button id="mobile-export-configuration">匯出當前配置</button></div>
+      <button id="redo">重做</button>
+    </div></body>`);
+  const style = s => dom.window.getComputedStyle(dom.window.document.querySelector(s));
+  assert.equal(style('.toolbar-actions').position, 'fixed');
+  for (const [id, area] of [['undo','undo'], ['redo','redo'], ['baseline','baseline'], ['restore-baseline','restore'],
+    ['mobile-import-configuration','import'], ['mobile-export-configuration','export']]) {
+    assert.equal(style('#' + id).gridArea, area);
+    assert.equal(style('#' + id).minHeight, '44px');
+  }
+  assert.match(style('html').getPropertyValue('--mobile-toolbar-clearance'), /env\(safe-area-inset-bottom\)/);
+  dom.window.close();
 });
 
 // Evaluate the actual styles on representative DOM. jsdom does not evaluate
