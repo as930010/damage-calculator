@@ -9,6 +9,7 @@ import { beastSkillParticipates, beastSkills, beastSkillValueChoices, readBeastS
 import { beastAccessoryStatus } from './beast-accessory-status.ts';
 import { mountCircuitBoardEditor } from './circuit-board-editor.ts';
 import { createSkillShareControl } from './skill-share-control.ts';
+import { mountAttributeBenefit } from './attribute-benefit-ui.ts';
 import { createPickerChoices } from './picker-choices.ts';
 import { createEquipmentStatSummary } from './equipment-stat-summary.ts';
 import * as normalization from './loadout-normalization.ts';
@@ -239,6 +240,14 @@ async function start() {
       evaluation.damage?.result);
   });
   app.querySelector<HTMLElement>('.results-panel')!.after(attributeEquivalence.root);
+  const benefitShortcut = document.createElement('button');
+  benefitShortcut.type = 'button';
+  benefitShortcut.className = 'benefit-shortcut';
+  benefitShortcut.textContent = '屬性效益排行';
+  benefitShortcut.setAttribute('aria-controls', 'benefit-panel');
+  app.querySelector('#equipment-config-heading')!.after(benefitShortcut);
+  const benefit = mountAttributeBenefit(data.attributes.attributes, benefitShortcut,
+    () => JSON.stringify([state, battleDefense.rate, battleDefense.defenseIgnoreAdditive]));
   const skillShareControl = createSkillShareControl(
     () => state.transcendenceSkillDamageSharePct,
     value => { state.transcendenceSkillDamageSharePct = value; },
@@ -1525,7 +1534,9 @@ async function start() {
   }
   function renderResults() {
     const target = document.querySelector('#results')!;
-      const currentEvaluation = evaluateLoadout(data, state, true, attributeEquivalence.isOpen());
+      const currentEvaluation = evaluateLoadout(data, state, true, true);
+      benefit.update('comparisonInput' in currentEvaluation ? currentEvaluation.comparisonInput : undefined,
+        currentEvaluation.damage?.result);
       if (attributeEquivalence.isOpen()) attributeEquivalence.update(
         'comparisonInput' in currentEvaluation ? currentEvaluation.comparisonInput : undefined,
         currentEvaluation.damage?.result,

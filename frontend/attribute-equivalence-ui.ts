@@ -27,15 +27,15 @@ const damageFormatter = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 
 const combinedGainFormatter = new Intl.NumberFormat('zh-TW', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** Validate edits before insertion; retain a fallback for autofill and IME commits. */
-function bindDecimalInput(input: HTMLInputElement, allowNegative: boolean, onInput: () => void) {
-  const pattern = allowNegative ? /^-?\d*(?:\.\d*)?$/ : /^\d*(?:\.\d*)?$/;
+export function bindDecimalInput(input: HTMLInputElement, allowNegative: boolean, onInput: () => void, strict = false) {
+  const pattern = strict ? /^\d*(?:\.\d{0,3})?$/ : allowNegative ? /^-?\d*(?:\.\d*)?$/ : /^\d*(?:\.\d*)?$/;
   let accepted = input.value;
   let composing = false;
   const canInsert = (text: string) => pattern.test(input.value.slice(0, input.selectionStart ?? input.value.length)
     + text + input.value.slice(input.selectionEnd ?? input.value.length));
   const apply = () => {
     if (!pattern.test(input.value)) { input.value = accepted; return; }
-    input.value = input.value.replace(/^(-?\d*\.\d{3})\d+$/, '$1');
+    if (!strict) input.value = input.value.replace(/^(-?\d*\.\d{3})\d+$/, '$1');
     accepted = input.value;
     onInput();
     accepted = input.value;
@@ -56,6 +56,10 @@ function bindDecimalInput(input: HTMLInputElement, allowNegative: boolean, onInp
     accepted = input.value;
     const text = event.clipboardData?.getData('text');
     if (text !== undefined && !canInsert(text)) event.preventDefault();
+  });
+  if (strict) input.addEventListener('drop', event => {
+    const text = event.dataTransfer?.getData('text/plain');
+    if (!text || !canInsert(text)) event.preventDefault();
   });
   input.addEventListener('compositionstart', () => { accepted = input.value; composing = true; });
   input.addEventListener('compositionend', () => { composing = false; apply(); });

@@ -1,0 +1,218 @@
+import { benefitAttributes, rankAttributeBenefits, type BenefitMode } from '../calculation/attribute-benefit.ts';
+import type { LoadoutCalculationInput, LoadoutCalculationResult } from '../calculation/loadout-engine.ts';
+import { bindDecimalInput } from './attribute-equivalence-ui.ts';
+import type { AttributeMetadata } from './data.ts';
+
+const preferenceKey = 'damage-calculator.attribute-benefit.v1';
+const panelWidth = 240;
+const panelHeight = 687;
+const wideScreen = `(min-width: 1200px) and (min-height: ${panelHeight}px) and (hover: hover) and (pointer: fine)`;
+type Position = { x: number; y: number };
+type View = 'closed' | 'collapsed' | 'open';
+type Preferences = { bounds: Position; mode: BenefitMode; value: string };
+const defaults: Position = { x: 16, y: 116 };
+
+function readPreferences(): Preferences {
+  const initial: Preferences = { bounds: defaults, mode: 'added', value: '1' };
+  try {
+    const saved = JSON.parse(localStorage.getItem(preferenceKey) ?? '{}');
+    if (saved.mode === 'current') initial.mode = saved.mode;
+    if (typeof saved.value === 'string' && readPoints(saved.value)) initial.value = saved.value;
+    const position = saved.bounds;
+    if (position && Number.isFinite(position.x) && Number.isFinite(position.y)) {
+      initial.bounds = { x: position.x, y: position.y };
+    }
+  } catch { /* Storage is optional. */ }
+  return initial;
+}
+
+function readPoints(text: string) {
+  if (!/^(?:\d+|\d*\.\d{1,3})$/.test(text)) return 0;
+  const value = Number(text);
+  return value > 0 && value <= 1_000 ? value : 0;
+}
+
+function fit(position: Position, viewportWidth: number, height: number): Position {
+  const marginY = Math.min(12, (innerHeight - height) / 2);
+  return {
+    x: Math.max(12, Math.min(position.x, viewportWidth - panelWidth - 12)),
+    y: Math.max(marginY, Math.min(position.y, innerHeight - height - marginY)),
+  };
+}
+
+export function mountAttributeBenefit(metadata: readonly AttributeMetadata[],
+  shortcut: HTMLButtonElement, configurationKey: () => string) {
+  const preferences = readPreferences();
+  const save = () => {
+    try { localStorage.setItem(preferenceKey, JSON.stringify(preferences)); } catch { /* Session only. */ }
+  };
+  const media = window.matchMedia(wideScreen);
+  const defaultView = (): View => media.matches ? 'open' : 'closed';
+  let view = defaultView();
+  const attributes = benefitAttributes(metadata);
+  const panel = document.createElement('section');
+  panel.id = 'benefit-panel';
+  panel.setAttribute('aria-labelledby', 'benefit-title');
+  panel.innerHTML = `
+    <div class="benefit-heading">
+      <h2 id="benefit-title">屬性效益排行</h2>
+      <button type="button" class="benefit-collapse" aria-controls="benefit-body"></button>
+      <button type="button" class="benefit-close" title="關閉" aria-label="關閉屬性效益排行">×</button>
+    </div>
+    <div id="benefit-body">
+      <div class="benefit-controls">
+        <div class="benefit-mode">
+          <select aria-label="效益模式"><option value="current">目前屬性</option><option value="added">新增屬性</option></select>
+        </div>
+        <label><input type="text" inputmode="decimal" autocomplete="off" aria-label="試算百分點" aria-describedby="benefit-status"><span>%</span></label>
+      </div>
+      <p id="benefit-status" role="status"></p>
+      <div class="benefit-scroll" tabindex="0" aria-label="排行明細">
+        <table><thead><tr><th scope="col">屬性名稱</th><th scope="col">傷害增幅</th></tr></thead><tbody></tbody></table>
+      </div>
+    </div>`;
+  shortcut.parentElement!.after(panel);
+  const body = panel.querySelector<HTMLElement>('#benefit-body')!;
+  const heading = panel.querySelector<HTMLElement>('.benefit-heading')!;
+  const title = panel.querySelector<HTMLElement>('h2')!;
+  const collapse = panel.querySelector<HTMLButtonElement>('.benefit-collapse')!;
+  const mode = panel.querySelector('select')!;
+  const field = panel.querySelector('input')!;
+  const status = panel.querySelector<HTMLElement>('#benefit-status')!;
+  const table = panel.querySelector('tbody')!;
+  const rows = new Map(attributes.map(({ key, name }) => {
+    const row = table.insertRow();
+    row.dataset.benefitKey = key;
+    const label = document.createElement('th');
+    label.scope = 'row';
+    label.textContent = name;
+    row.append(label);
+    const cell = row.insertCell();
+    return [key, { row, cell }];
+  }));
+  field.value = preferences.value;
+  mode.value = preferences.mode;
+  let input: LoadoutCalculationInput | undefined;
+  let result: LoadoutCalculationResult | undefined;
+  let lastKey = '';
+
+  function render() {
+    if (view !== 'open') return;
+    const points = readPoints(field.value);
+    const key = preferences.mode + ':' + points + ':' + configurationKey();
+    if (key === lastKey) return;
+    lastKey = key;
+    const valid = Boolean(result && result.finalDamage.finalDamage > 0 && Number.isFinite(result.finalDamage.finalDamage));
+    field.setAttribute('aria-invalid', String(!points));
+    status.textContent = !points ? '請輸入 0 至 1,000 的數值'
+      : !valid ? '請先完成可計算傷害的配裝。'
+      : preferences.mode === 'current' ? '當前數值相對於增加前的增幅' : `當前屬性+${points}%後的增幅`;
+    const ranking = rankAttributeBenefits(attributes, input, result, preferences.mode, points);
+    for (const [index, { key, gainPct }] of ranking.entries()) {
+      const { row, cell } = rows.get(key)!;
+      const shown = gainPct?.toFixed(4);
+      const text = shown === undefined ? '—' : (shown === '-0.0000' ? '0.0000' : shown) + '%';
+      if (cell.textContent !== text) cell.textContent = text;
+      cell.className = !Number(shown) ? '' : Number(shown) > 0 ? 'positive' : 'negative';
+      if (table.rows[index] !== row) table.insertBefore(row, table.rows[index]);
+    }
+  }
+
+  bindDecimalInput(field, false, () => {
+    if (readPoints(field.value)) preferences.value = field.value;
+    render();
+  }, true);
+  field.addEventListener('change', save);
+  mode.addEventListener('change', () => {
+    preferences.mode = mode.value as BenefitMode;
+    render();
+    save();
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(field.value.length, field.value.length);
+  });
+
+  // Exclude the scrollbar without reading layout on every pointer move.
+  const availableWidth = () => document.documentElement.getBoundingClientRect().width;
+  let viewportWidth = availableWidth();
+  let visibleHeight = panelHeight;
+  function place(position: Position) {
+    const point = fit(position, viewportWidth, visibleHeight);
+    panel.style.left = point.x + 'px';
+    panel.style.top = point.y + 'px';
+    return point;
+  }
+
+  const controls = panel.querySelectorAll<HTMLElement>('button, input, select, .benefit-scroll');
+  function layout() {
+    const floating = media.matches;
+    const expanded = view === 'open';
+    panel.hidden = view === 'closed';
+    panel.classList.toggle('floating', floating);
+    body.hidden = !expanded;
+    for (const control of controls) control.tabIndex = floating ? -1 : 0;
+    title.title = floating ? '拖曳移動' : '';
+    collapse.textContent = expanded ? '−' : '+';
+    collapse.title = expanded ? '收合' : '展開';
+    collapse.setAttribute('aria-label', collapse.title + '屬性效益排行');
+    collapse.setAttribute('aria-expanded', String(expanded));
+    shortcut.setAttribute('aria-expanded', String(expanded));
+    if (!floating || panel.hidden) {
+      panel.removeAttribute('style');
+      return;
+    }
+    panel.style.width = panelWidth + 'px';
+    panel.style.height = expanded ? panelHeight + 'px' : 'auto';
+    visibleHeight = expanded ? panelHeight : panel.offsetHeight;
+    place(preferences.bounds);
+  }
+  function setView(next: View) {
+    const wasOpen = view === 'open';
+    view = next;
+    if (view !== 'open') lastKey = '';
+    layout();
+    if (!wasOpen && view === 'open') render();
+  }
+  shortcut.addEventListener('click', () => {
+    setView('open');
+    if (!media.matches) panel.scrollIntoView?.({ block: 'start' });
+  });
+  collapse.addEventListener('click', () => setView(body.hidden ? 'open' : 'collapsed'));
+  panel.querySelector('.benefit-close')!.addEventListener('click', () => {
+    setView('closed');
+    if (!media.matches) shortcut.focus({ preventScroll: true });
+  });
+
+  heading.addEventListener('mousedown', event => {
+    if (media.matches) event.preventDefault();
+  });
+  heading.addEventListener('pointerdown', event => {
+    if (!media.matches || !event.isPrimary || event.button !== 0 || (event.target as Element).closest('button')) return;
+    const start = fit(preferences.bounds, viewportWidth, visibleHeight);
+    heading.setPointerCapture(event.pointerId);
+    const move = (next: PointerEvent) => {
+      if (next.pointerId !== event.pointerId || !media.matches) return;
+      preferences.bounds = place({
+        x: start.x + next.clientX - event.clientX,
+        y: start.y + next.clientY - event.clientY,
+      });
+    };
+    heading.addEventListener('pointermove', move);
+    heading.addEventListener('lostpointercapture', () => {
+      heading.removeEventListener('pointermove', move);
+      save();
+    }, { once: true });
+  });
+  media.addEventListener('change', () => setView(defaultView()));
+  window.addEventListener('resize', () => {
+    viewportWidth = availableWidth();
+    if (media.matches && !panel.hidden) place(preferences.bounds);
+  });
+  layout();
+  return {
+    update(nextInput: typeof input, nextResult: typeof result) {
+      input = nextInput;
+      result = nextResult;
+      render();
+    },
+  };
+}

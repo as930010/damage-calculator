@@ -34,8 +34,8 @@ export interface CombinedAttributeComparison {
   gainPct: number;
 }
 
-const MAX_DELTA_PCT = 1_000_000;
-const isEquivalenceKey = (key: string): key is EquivalenceKey => Object.hasOwn(channels, key);
+export const MAX_DELTA_PCT = 1_000_000;
+export const isEquivalenceKey = (key: string): key is EquivalenceKey => Object.hasOwn(channels, key);
 
 /** Labels and order come from the current game's attribute catalog. */
 export function comparableAttributes(metadata: readonly { key: string; name: string; unit: string; active: boolean }[]): EquivalenceAttribute[] {
@@ -66,11 +66,10 @@ export function calculateCombinedAttributeChange(input: LoadoutCalculationInput,
 }
 
 /** Keep all hypothetical inputs outside the saved loadout and reuse the existing engine stages. */
-export function createAttributeEquivalenceCalculator(input: LoadoutCalculationInput, baseline: LoadoutCalculationResult,
-  attributes: readonly EquivalenceAttribute[]): AttributeEquivalenceCalculator {
+export function createAttributeTrial(input: LoadoutCalculationInput, baseline: LoadoutCalculationResult) {
   const baseDamage = baseline.finalDamage.finalDamage;
   const configurations = baseline.lowerwearConfigurations?.map(({ result }) =>
-    createAttributeEquivalenceCalculator({ ...input, lowerwearBonusSources: undefined }, result, attributes));
+    createAttributeTrial({ ...input, lowerwearBonusSources: undefined }, result));
   const baseFinalInput = finalDamageInputs(input, baseline);
   const attackParameters = resolveAttackParameters(input.attackParameters, input.classId, input.weaponEnhancementLevel, input.weaponAttackLevelOffset);
   const generalFactors = baseline.generalMultiplicativeDamage.factors.map(({ sourceId, valuePct }) => ({ sourceId, valuePct }));
@@ -97,14 +96,27 @@ export function createAttributeEquivalenceCalculator(input: LoadoutCalculationIn
     return MAX_DELTA_PCT;
   };
 
-  const damageWith = (key: EquivalenceKey, delta: number): number | null => {
+  const reducedTotal = (key: EquivalenceKey, delta: number) => {
+    const detail = baseline.attributes.stats[key];
+    const reduce = (value: number) => Math.max(0, value - delta);
+    if (averagesLowerwear && detail?.cap !== undefined) {
+      // Remove effective points on each side before averaging, ignoring existing overflow.
+      const { effectiveA, effectiveB } = capLowerwearTotals(detail, detail.cap);
+      return (reduce(effectiveA) + reduce(effectiveB)) / 2;
+    }
+    return reduce(key === 'strongerPct' || key === 'heatPct' ? baseFinalInput[key] : stat(key));
+  };
+  const trial = (key: EquivalenceKey, delta: number, subtract: boolean): number | null => {
     if (delta === 0) return baseDamage;
     if (!Number.isFinite(delta) || delta < 0 || delta > MAX_DELTA_PCT
-      || (key === 'defenseIgnorePct' && delta > maximumDelta(key))) return null;
+      || (!subtract && key === 'defenseIgnorePct' && delta > maximumDelta(key))) return null;
+    if (subtract && (channels[key] === 'product' || channels[key] === 'critProduct')) return null;
     if (configurations) {
-      const damages = configurations.map(calculator => calculator.damageWith(key, delta));
+      const damages = configurations.map(calculator => subtract
+        ? calculator.damageWithout(key, delta) : calculator.damageWith(key, delta));
       return damages.some(value => value === null) ? null : (damages[0]! + damages[1]!) / 2;
     }
+    const target = subtract ? reducedTotal(key, delta) : undefined;
     const next = { ...baseFinalInput };
     try {
       switch (channels[key]) {
@@ -112,15 +124,15 @@ export function createAttributeEquivalenceCalculator(input: LoadoutCalculationIn
           const attack = calculateAttack({
             attackType: input.attackType,
             physicalAttack: stat('physicalAttack'), magicalAttack: stat('magicalAttack'),
-            doubleAttackPct: key === 'doubleAttackPct' ? effectiveTotal(key, delta) : stat('doubleAttackPct'),
-            skillTypeAttackPct: key === 'skillTypeAttackPct' ? effectiveTotal(key, delta) : stat('skillTypeAttackPct'),
+            doubleAttackPct: key === 'doubleAttackPct' ? target ?? effectiveTotal(key, delta) : stat('doubleAttackPct'),
+            skillTypeAttackPct: key === 'skillTypeAttackPct' ? target ?? effectiveTotal(key, delta) : stat('skillTypeAttackPct'),
             attackLevel: stat('attackLevel'), ...attackParameters,
           });
           next.lowerDamage = attack.lowerDamage; next.upperDamage = attack.upperDamage;
           break;
         }
         case 'conditional':
-          Object.assign(next, { [key]: (key === 'strongerPct' ? baseFinalInput.strongerPct : baseFinalInput.heatPct) + delta });
+          Object.assign(next, { [key]: target ?? ((key === 'strongerPct' ? baseFinalInput.strongerPct : baseFinalInput.heatPct) + delta) });
           break;
         case 'product':
           next.generalMultiplicativeDamage = calculateProductStat([...generalFactors,
@@ -131,7 +143,7 @@ export function createAttributeEquivalenceCalculator(input: LoadoutCalculationIn
             { sourceId: 'attribute-equivalence:temporary', valuePct: delta }], baseline.multiplicativeCritDamage.baselinePct).value;
           break;
         case 'final':
-          Object.assign(next, { [key]: effectiveTotal(key, delta) });
+          Object.assign(next, { [key]: target ?? effectiveTotal(key, delta) });
           break;
       }
       const damage = calculateFinalDamage(next).finalDamage;
@@ -139,6 +151,14 @@ export function createAttributeEquivalenceCalculator(input: LoadoutCalculationIn
     } catch { return null; }
   };
 
+  const damageWith = (key: EquivalenceKey, delta: number) => trial(key, delta, false);
+  const damageWithout = (key: EquivalenceKey, delta: number) => trial(key, delta, true);
+  return { baseDamage, maximumDelta, damageWith, damageWithout };
+}
+
+export function createAttributeEquivalenceCalculator(input: LoadoutCalculationInput, baseline: LoadoutCalculationResult,
+  attributes: readonly EquivalenceAttribute[]): AttributeEquivalenceCalculator {
+  const { baseDamage, maximumDelta, damageWith } = createAttributeTrial(input, baseline);
   const solve = (key: EquivalenceKey, targetDamage: number, startingDelta: number): EquivalenceRow => {
     const max = maximumDelta(key);
     const unavailable = (status: EquivalenceStatus): EquivalenceRow => ({ key, delta: null, gainPct: null, status });

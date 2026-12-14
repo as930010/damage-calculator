@@ -382,3 +382,143 @@ footer{position:relative; isolation:isolate; overflow:hidden; display:flex; flex
 .profile-dialog{width:min(520px,calc(100% - 32px));max-height:calc(100dvh - 40px);overflow:auto;padding:24px;border:1px solid var(--border-control);border-radius:14px;color:var(--text-main);background:var(--panel)}
 .profile-dialog::backdrop{background:rgb(0 0 0 / .6)}.profile-dialog h2{margin:0 0 12px;font-size:18px}.profile-dialog p{font-size:14px;line-height:1.7;overflow-wrap:anywhere}.profile-dialog input{background:var(--field);color:var(--text-input)}.profile-dialog-actions{justify-content:flex-end;margin-top:16px}
 @media(max-width:600px){.profile-panel{padding:14px}.profile-heading{gap:6px;min-height:44px}.profile-content{gap:var(--space-3)}.profile-actions button{flex:1 1 auto}.profile-dialog{padding:18px}.profile-dialog-actions button{flex:1 1 auto}}
+
+/* Attribute benefits share one panel across inline and floating layouts. */
+.benefit-shortcut {
+  margin-inline-start: auto;
+  padding: 6px 10px;
+  font-size: 13px;
+  border-color: var(--site-control-edge);
+  color: var(--site-text);
+  background: var(--site-control-surface);
+}
+#benefit-panel[hidden], #benefit-panel [hidden] { display: none !important; }
+#benefit-panel:not(.floating) { margin: 12px; scroll-margin-block-start: var(--damage-toolbar-clearance); }
+#benefit-panel {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--site-control-edge);
+  border-radius: 12px;
+  color: var(--site-text);
+  background: var(--site-surface);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#benefit-panel.floating {
+  position: fixed;
+  z-index: 10;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 22%);
+}
+/* The sticky damage bar sits at 9. Keep active equipment editors above the ranking. */
+.workbench:has(#benefit-panel.floating:not([hidden])) :is(#inspector, .canvas-title-input):focus-within { z-index: 11; }
+.benefit-heading, .benefit-controls, .benefit-controls label {
+  display: flex;
+  align-items: center;
+}
+.benefit-heading {
+  gap: 3px;
+  padding: 6px 8px 6px 14px;
+  border-bottom: 1px solid var(--site-border);
+}
+.benefit-heading h2 { flex: 1; font-size: 14px; line-height: 1.5; }
+.benefit-heading button {
+  padding: 0;
+  border: 0;
+  color: var(--site-muted);
+  background: transparent;
+}
+.benefit-heading button { width: 44px; height: 44px; font-size: 20px; line-height: 1; }
+.benefit-heading button:hover { color: var(--site-text); background: var(--site-control-hover); }
+.floating .benefit-heading { touch-action: none; user-select: none; cursor: move; }
+.floating .benefit-heading button { width: 30px; height: 30px; min-height: 30px; }
+#benefit-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.benefit-controls { gap: 10px; padding: 12px 12px 6px; }
+.benefit-mode { position: relative; flex: 1; min-width: 0; }
+.benefit-mode select {
+  width: 100%;
+  appearance: none;
+  cursor: pointer;
+}
+.benefit-mode::after {
+  content: '';
+  position: absolute;
+  right: 15px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border: solid var(--site-muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+.benefit-controls select, .benefit-controls label {
+  min-width: 0;
+  height: 44px;
+  border: 1px solid var(--site-control-edge);
+  border-radius: var(--site-control-radius);
+  padding-inline: 8px;
+  background: var(--site-field-surface);
+  color: var(--site-text);
+  font: inherit;
+}
+.floating .benefit-controls { padding-block: 10px 4px; }
+.floating .benefit-controls :is(select, label) { height: 36px; }
+.benefit-controls select { padding-inline: 12px 34px; }
+.benefit-controls label { flex: 0 0 100px; gap: 4px; color: var(--site-muted); }
+.floating .benefit-controls label { flex-basis: 84px; }
+.benefit-controls label span { font-size: 11px; line-height: 1; }
+#benefit-panel .benefit-controls input {
+  font: inherit;
+  color: var(--site-text);
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  text-align: end;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+}
+#benefit-panel:not(.floating) input { font-size: 16px; }
+#benefit-panel :focus-visible, #benefit-panel label:has(input:focus-visible) {
+  outline: 2px solid var(--site-focus-ring);
+  outline-offset: 1px;
+}
+#benefit-panel .benefit-controls input:focus-visible { outline: none; }
+#benefit-panel label:has([aria-invalid=true]) { border-color: var(--site-warning); }
+#benefit-status {
+  color: var(--site-muted);
+  font-size: 12px;
+  padding: 0 12px 8px;
+  line-height: 1.55;
+}
+.benefit-scroll { min-height: 0; overflow: auto; flex: 1 1 auto; overflow-anchor: none; }
+.benefit-scroll table { width: 100%; border-spacing: 0; table-layout: fixed; line-height: 1.45; }
+.benefit-scroll :is(th,td) {
+  text-align: left;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--site-border);
+  font-weight: 500;
+}
+.benefit-scroll tbody tr:last-child > :is(th, td) { border-bottom: 0; }
+.benefit-scroll thead th {
+  position: sticky;
+  top: 0;
+  font-size: 12px;
+  color: var(--site-muted);
+  background: var(--site-control-surface);
+}
+.benefit-scroll :is(td, th:last-child) { text-align: end; font-variant-numeric: tabular-nums; }
+.benefit-scroll tbody tr:hover { background: var(--site-control-hover); }
+.benefit-scroll td.positive { color: var(--positive); }
+.benefit-scroll td.negative { color: var(--negative); }
+@media (max-width: 480px) {
+  .equipment-panel > .panel-heading:has(.benefit-shortcut) { column-gap: 8px; }
+  .benefit-shortcut { padding-inline: 6px; font-size: 12px; }
+}
