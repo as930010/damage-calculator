@@ -1,5 +1,6 @@
 import type { AttackParametersDocument, StatContribution } from "./types.ts";
 import type { SimulatorEquipmentContributionGroups } from "./equipment-catalog.ts";
+import { snapToInteger } from "./precision.ts";
 
 export interface InnerwearSlot {
   id: string;
@@ -74,7 +75,7 @@ export function resolveInnerwearSources(
     const stats: Record<string, number> = {
       ...(nephron ? rules.nephron.baseStats : {}),
       ...enhanceStats,
-      [slot.attackType === "physical" ? "physicalAttack" : "magicalAttack"]: Math.floor(raw) * factor + forgeAttack,
+      [slot.attackType === "physical" ? "physicalAttack" : "magicalAttack"]: Math.floor(snapToInteger(raw)) * factor + forgeAttack,
     };
     if (nephron) {
       for (const milestone of rules.nephron.forgingMilestones) {

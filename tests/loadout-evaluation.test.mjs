@@ -270,6 +270,7 @@ for (const attackType of ['physical', 'magical', undefined]) {
     const rows = [row('physicalAttack', '物攻', 1000, 1200), row('magicalAttack', '魔攻', 2000, 1900),
       row('weaponPhysicalBase', '物理基值', 100, 100), row('weaponMagicalBase', '魔法基值', 200, 200),
       row('critRate', '<測試&"\'>', 0.5, 0.625), row('extremizationRate', '極大化', 0.8, 0.75),
+      { ...row('polarizationPct', '兩極化', 60, 59.9999999999999), matches: true },
       row('finalDamage', '傷害', 1234, 1234.123456)];
     const html = renderCalculationComparisonHtml(rows, attackType, new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 3 }));
     assert.equal(html.includes('物攻'), attackType === 'physical');
@@ -279,6 +280,7 @@ for (const attackType of ['physical', 'magical', undefined]) {
     assert.ok(html.includes('&lt;測試&amp;&quot;&#39;&gt;'));
     assert.ok(html.includes('<td>50%</td><td>62.5%</td><td class="positive">+12.5%</td>'));
     assert.ok(html.includes('<td class="negative">-5%</td>'));
+    assert.ok(html.includes('<th scope="row">兩極化</th><td>60</td><td>60</td><td class="">0</td>'));
     assert.ok(html.includes('<td>1,234</td><td>1,234.123</td><td class="positive">+0.123</td>'));
     assert.ok(html.includes('data-disclosure-key="comparison-all-values"'));
   });
@@ -306,6 +308,10 @@ test('damage summary view retains zero/missing baselines, signed changes and pre
   assert.ok(view.renderDamageRatio(100, 0, number).includes('無法計算'));
   assert.ok(view.renderDamageRatio(110, 100, number).includes('+10%'));
   assert.ok(view.renderDamageRatio(90, 100, number).includes('-10%'));
+  for (const value of [99.99999999999999, 100.00000000000001]) {
+    assert.ok(view.renderEquipmentDamageSummary(value, 100, number, percent).includes('<strong class="">0.00%</strong>'));
+    assert.ok(view.renderDamageRatio(value, 100, number).includes('<strong class="">0%</strong>'));
+  }
 });
 
 test('source labels use current readonly selections and source rows escape and preserve merged order', async () => {

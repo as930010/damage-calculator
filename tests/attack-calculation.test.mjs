@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { calculateAttack, resolveAttackParameters } from '../dist/calculation/attack.js';
 import { calculateFinalDamage } from '../dist/calculation/final-damage.js';
 import { calculateProductStat } from '../dist/calculation/multiplicative.js';
+import { calculateCriticalRate, calculateExtremizationRate } from '../dist/calculation/probability.js';
 import { parseTranscendenceSkillDamageShareInput } from '../dist/frontend/state.js';
 
 const data = async name => JSON.parse(await readFile(new URL(`../data/${name}`, import.meta.url), 'utf8'));
@@ -20,6 +21,26 @@ test('攻擊公式使用角色選擇的物／魔屬性，武器基值不再收�
   assert.equal(result.lowerDamage, Math.floor(1202 - 0.55 * result.weaponMagicalAttack));
   assert.equal(result.upperDamage, Math.floor(1202 + 0.55 * result.weaponMagicalAttack));
 });
+test('整數攻擊邊界僅消除浮點尾差，真正不足一點仍無條件捨去', async () => {
+  const resolved = resolveAttackParameters(await data('attack-parameters.json'), 'DaB', 13);
+  const power = doubleAttackPct => calculateAttack({
+    attackType: 'physical', physicalAttack: 10000, magicalAttack: 0,
+    doubleAttackPct, skillTypeAttackPct: 0, attackLevel: 0, ...resolved,
+  }).attackPower;
+  assert.equal(power(13), 11300);
+  assert.equal(power(12.99999999), 11299);
+});
+
+test('實戰致命與極大化在遞減後保留真正的不足及超限量', () => {
+  for (const [calculate, baseRawStatPct] of [[calculateCriticalRate, 140], [calculateExtremizationRate, 160]]) {
+    const rate = finalAdjustmentPct => calculate({ baseRawStatPct, effects: [], finalAdjustmentPct });
+    assert.equal(rate(0).finalRate, 1);
+    assert.equal(rate(1e-13).valueBeforeUpperCap, 1);
+    assert.ok(rate(-1e-8).finalRate < 1);
+    assert.ok(Math.abs(rate(.1).valueBeforeUpperCap - 1.001) < 1e-14);
+  }
+});
+
 test('最終傷害對倍率、關卡懲罰及 150% 暴傷基準逐因子保留計算', () => {
   const damage = calculateFinalDamage({
     lowerDamage: 10000, upperDamage: 12000, critRate: 0.5, extremizationRate: 0.25,

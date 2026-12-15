@@ -8,6 +8,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { parseCoreCatalog } from '../frontend/data-loader.ts';
 import { calculateBeneficiaryDefenseGain } from '../calculation/defense.ts';
+import { cappedMultiplicativeBonus, rankSupport } from '../calculation/aggregation.ts';
+import { calculateControlTimes } from '../calculation/control-time.ts';
 import { calculateProductStat } from '../../../calculation/multiplicative.ts';
 import { calculateTeam, calculateChallenge } from '../calculation/engine.ts';
 import { boot, fixturesUrl, storageKey } from './dom-harness.mjs';
@@ -51,6 +53,19 @@ function assertReference(h, selectedCodes = []) {
     }
   }
 }
+
+test('team caps and thresholds absorb round-off but keep real differences', () => {
+  assert.equal(cappedMultiplicativeBonus([.4], .4), .4);
+  assert.ok(cappedMultiplicativeBonus([.39999999], .4) < .4);
+  assert.equal(rankSupport(Array(10).fill(.1)), 'has');
+  const seconds = resistance => calculateControlTimes(resistance, { capSeconds: 3, secondsPerResistancePoint: .03,
+    categories: [{ id: 'test', label: 'test', coefficient: 1 }] })[0].seconds;
+  assert.equal(seconds(99.99999999999999), 3);
+  assert.ok(seconds(99.99999) < 3);
+  assert.equal(calculateBeneficiaryDefenseGain(.95 + Number.EPSILON, .05, 0, .8),
+    calculateBeneficiaryDefenseGain(.95 + Number.EPSILON, .05 - Number.EPSILON, 0, .8));
+  assert.throws(() => calculateBeneficiaryDefenseGain(.95000001, .05, 0, .8), RangeError);
+});
 
 async function open(t, options) { const h = await boot(options); t.after(h.close); return h; }
 function work(h, expected) {

@@ -1,4 +1,5 @@
 import { combineDefenseRates, requireDefenseRate } from './battle-defense.ts';
+import { snapToBoundary } from './precision.ts';
 import type { FinalDamageInput, FinalDamageResult } from "./types.ts";
 
 function requireFiniteInputs(input: FinalDamageInput): void {
@@ -64,11 +65,11 @@ export function calculateFinalDamage(input: FinalDamageInput): FinalDamageResult
     conditionalFactor = 1 / conditionalDenominator;
   }
 
-  const adaptationFactor =
+  const adaptationFactor = snapToBoundary(
     1 - ratio(input.stageAdaptabilityPenaltyPct) +
     ratio(input.adaptabilityPct) +
-    ratio(input.superAdaptabilityPct);
-  const equipmentRate = ratio(input.defenseIgnorePct);
+    ratio(input.superAdaptabilityPct), 0);
+  const equipmentRate = snapToBoundary(ratio(input.defenseIgnorePct), 1);
   const externalRate = input.externalDefenseBreakRate ?? 0;
   const defenseIgnoreAdditive = input.defenseIgnoreAdditive ?? 0;
   const effectiveRate = combineDefenseRates(equipmentRate, externalRate, defenseIgnoreAdditive);
@@ -112,7 +113,7 @@ export function calculateFinalDamage(input: FinalDamageInput): FinalDamageResult
     adaptationFactor,
     defenseFactor,
     ...(externalRate === 0 && defenseIgnoreAdditive === 0 ? {} : { defenseContext: { equipmentRate, externalRate, effectiveRate, bossDefenseRate,
-      ...(defenseIgnoreAdditive === 0 ? {} : { defenseIgnoreAdditive, adjustedEquipmentRate: equipmentRate + defenseIgnoreAdditive }) } }),
+      ...(defenseIgnoreAdditive === 0 ? {} : { defenseIgnoreAdditive, adjustedEquipmentRate: snapToBoundary(equipmentRate + defenseIgnoreAdditive, 1) }) } }),
     finalDamage,
   };
 }

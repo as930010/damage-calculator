@@ -5,6 +5,7 @@ import type {
   ClassAttackCoefficients,
   ResolvedAttackParameters,
 } from "./types.ts";
+import { snapToInteger } from "./precision.ts";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -86,7 +87,7 @@ function requireFiniteInputs(input: AttackCalculationInput): void {
 }
 
 function floorMath(value: number): number {
-  return Math.floor(value);
+  return Math.floor(snapToInteger(value));
 }
 
 export type WeaponBaseAttackInput = Pick<AttackCalculationInput,

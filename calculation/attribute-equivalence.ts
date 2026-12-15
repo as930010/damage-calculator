@@ -3,6 +3,7 @@ import { capLowerwearTotals } from './attribute-aggregation.ts';
 import { calculateFinalDamage } from './final-damage.ts';
 import { calculateLoadout, finalDamageInputs, type LoadoutCalculationInput, type LoadoutCalculationResult } from './loadout-engine.ts';
 import { calculateProductStat } from './multiplicative.ts';
+import { relativeGain, snapToBoundary } from './precision.ts';
 
 type Channel = 'attack' | 'final' | 'conditional' | 'product' | 'critProduct';
 
@@ -59,7 +60,7 @@ export function calculateCombinedAttributeChange(input: LoadoutCalculationInput,
     const temporary = { ...input, sources: { ...input.sources, shared: [...input.sources.shared,
       { sourceId: 'attribute-equivalence:combined', stats }] } };
     const simulatedDamage = calculateLoadout(temporary).finalDamage.finalDamage;
-    const gainPct = (simulatedDamage / baseDamage - 1) * 100;
+    const gainPct = relativeGain(simulatedDamage, baseDamage) * 100;
     return Number.isFinite(simulatedDamage) && simulatedDamage >= 0 && Number.isFinite(gainPct)
       ? { baseDamage, simulatedDamage, gainPct } : null;
   } catch { return null; }
@@ -80,14 +81,15 @@ export function createAttributeTrial(input: LoadoutCalculationInput, baseline: L
     const detail = baseline.attributes.stats[key];
     if (!detail) return 0;
     if (averagesLowerwear && detail.cap !== undefined) return capLowerwearTotals(detail, detail.cap, delta).average;
-    return Math.min(detail.cap ?? Infinity, detail.totalBeforeCap + delta);
+    const total = detail.totalBeforeCap + delta;
+    return detail.cap === undefined ? total : Math.min(detail.cap, snapToBoundary(total, detail.cap));
   };
   const maximumDelta = (key: EquivalenceKey) => {
     const detail = baseline.attributes.stats[key];
     if (detail?.cap !== undefined) {
       const lowestRaw = averagesLowerwear
         ? detail.sharedTotal + Math.min(detail.lowerwearA, detail.lowerwearB) : detail.totalBeforeCap;
-      return Math.max(0, Math.min(MAX_DELTA_PCT, detail.cap - lowestRaw));
+      return Math.max(0, Math.min(MAX_DELTA_PCT, detail.cap - snapToBoundary(lowestRaw, detail.cap)));
     }
     if (key === 'defenseIgnorePct' && baseFinalInput.enemyDefensePct > 0) {
       const pole = 10_000 / baseFinalInput.enemyDefensePct - baseFinalInput.defenseIgnorePct;

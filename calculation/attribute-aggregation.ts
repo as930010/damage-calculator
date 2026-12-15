@@ -8,6 +8,7 @@ import type {
   StatContribution,
 } from "./types.ts";
 import type { SimulatorEquipmentContributionGroups } from "./equipment-catalog.ts";
+import { snapToBoundary, snapToInteger } from "./precision.ts";
 
 function requireFinite(value: number, label: string): void {
   if (!Number.isFinite(value)) {
@@ -145,7 +146,7 @@ function aggregateConditionalSources(
     ids.add(source.sourceId);
     requireFinite(source.valuePct, `${label}.${source.sourceId}.valuePct`);
   }
-  return { totalPct: sumDetails(sources), sources: [...sources] };
+  return { totalPct: snapToInteger(sumDetails(sources)), sources: [...sources] };
 }
 
 /**
@@ -189,8 +190,8 @@ export function capLowerwearTotals(
   cap: number,
   delta = 0,
 ) {
-  const rawA = sharedTotal + lowerwearA + delta;
-  const rawB = sharedTotal + lowerwearB + delta;
+  const rawA = snapToBoundary(sharedTotal + lowerwearA + delta, cap);
+  const rawB = snapToBoundary(sharedTotal + lowerwearB + delta, cap);
   const effectiveA = Math.min(cap, rawA);
   const effectiveB = Math.min(cap, rawB);
   return { rawA, rawB, effectiveA, effectiveB, average: (effectiveA + effectiveB) / 2 };
@@ -205,8 +206,9 @@ function aggregateStat(input: CharacterAttributeInput, key: string, rule: Attrib
   const lowerwearB = sumDetails(lowerwearBSources);
   const lowerwearAverage = input.lowerwearAlternativeEnabled === false
     ? lowerwearA : (lowerwearA + lowerwearB) / 2;
-  const totalBeforeCap = sharedTotal + lowerwearAverage;
   const cap = rule.cap?.value;
+  const total = sharedTotal + lowerwearAverage;
+  const totalBeforeCap = cap === undefined ? snapToInteger(total) : snapToBoundary(total, cap);
   const subtotals = { sharedTotal, lowerwearA, lowerwearB };
   const finalTotal = cap === undefined ? totalBeforeCap
     : input.lowerwearAlternativeEnabled === false ? Math.min(cap, totalBeforeCap)

@@ -5,6 +5,7 @@ import type {
   RateCalculationResult,
   ResolvedPercentEffect,
 } from "./types.ts";
+import { snapToInteger } from "./precision.ts";
 
 function requireFinite(value: number, label: string): void {
   if (!Number.isFinite(value)) {
@@ -85,8 +86,9 @@ function calculateRate(
     (sum, source) => sum + source.valuePct,
     0,
   );
-  const valueBeforeUpperCap =
-    tierRate * multiplierProduct + nonDiminishingPct / 100 + finalAdjustmentPct / 100;
+  const valueBeforeUpperCap = snapToInteger(
+    tierRate * multiplierProduct + nonDiminishingPct / 100 + finalAdjustmentPct / 100,
+  );
 
   return {
     baseRawStatPct: input.baseRawStatPct,

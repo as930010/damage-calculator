@@ -1,5 +1,6 @@
 import { createAttributeTrial, isEquivalenceKey, MAX_DELTA_PCT, type EquivalenceKey } from './attribute-equivalence.ts';
 import { calculateLoadout, type LoadoutCalculationInput, type LoadoutCalculationResult } from './loadout-engine.ts';
+import { relativeGain } from './precision.ts';
 
 export type BenefitMode = 'current' | 'added';
 type BenefitKey = Exclude<EquivalenceKey, 'multiplicativeDamagePct'> | 'critRatePct' | 'extremizationPct';
@@ -34,7 +35,7 @@ export function rankAttributeBenefits(attributes: readonly BenefitAttribute[], i
         trial = mode === 'added' ? calculator.damageWith(key, points) : calculator.damageWithout(key, points);
       }
       if (trial === null || !Number.isFinite(trial) || trial < 0 || (mode === 'current' && trial === 0)) return null;
-      const percent = ((mode === 'added' ? trial / current : current / trial) - 1) * 100;
+      const percent = (mode === 'added' ? relativeGain(trial, current) : relativeGain(current, trial)) * 100;
       return Number.isFinite(percent) ? percent : null;
     } catch {
       // A trial can exceed the legal defense range while the other rows remain valid.

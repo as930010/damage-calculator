@@ -42,6 +42,19 @@ test('effective capped reductions and raw additions use independent lowerwear to
   assert.equal(gain(limited, 'bleedDamagePct'), 0);
 });
 
+test('round-off either side of the cap gives no extra damage in single and dual lowerwear trials', () => {
+  for (const b of [undefined, 60.00000000000001]) {
+    const input = loadout(59.9999999999999, b);
+    const result = calculateLoadout(input);
+    const rows = rank(input, 'added');
+    for (const key of ['polarizationPct', 'adaptabilityPct']) {
+      assert.equal(result.attributes.stats[key].finalTotal, 60);
+      assert.equal(gain(rows, key), 0);
+      assert.ok(gain(rank(loadout(59.999999, b), 'added'), key) > 0);
+    }
+  }
+});
+
 test('catalog order breaks exact ties only, invalid results and unspecified products rank last', () => {
   assert.equal(attributes.length, 18);
   assert.ok(!attributes.some(a => a.key === 'multiplicativeDamagePct'));

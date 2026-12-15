@@ -1,3 +1,5 @@
+import { snapToBoundary } from './precision.ts';
+
 export class DefenseRateError extends RangeError {}
 
 /** Rates in this module are fractions: 0.077 means 7.7%. Equipment is summed upstream. */
@@ -10,7 +12,7 @@ export function combineDefenseRates(equipmentRate: number, externalRate = 0, def
   requireDefenseRate(equipmentRate, '裝備無視防禦');
   requireDefenseRate(externalRate, '外部綜合破防');
   requireDefenseRate(defenseIgnoreAdditive, '隊伍無視防禦加算');
-  const adjustedEquipmentRate = requireDefenseRate(equipmentRate + defenseIgnoreAdditive, '裝備與隊伍加算後無視防禦');
+  const adjustedEquipmentRate = requireDefenseRate(snapToBoundary(equipmentRate + defenseIgnoreAdditive, 1), '裝備與隊伍加算後無視防禦');
   // Preserve the original floating-point path when no external effects exist.
   return externalRate === 0 ? adjustedEquipmentRate : 1 - (1 - adjustedEquipmentRate) * (1 - externalRate);
 }

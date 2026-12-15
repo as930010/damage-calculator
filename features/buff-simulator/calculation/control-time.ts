@@ -1,4 +1,5 @@
 import type { ControlTimeParameters, ControlTimeResult } from "./types.ts";
+import { snapToBoundary } from "./aggregation.ts";
 
 /** Estimate control duration from resistance reduction, category coefficients and the configured cap. */
 export function calculateControlTimes(
@@ -21,7 +22,7 @@ export function calculateControlTimes(
       coefficient: category.coefficient,
       seconds: Math.min(
         parameters.capSeconds,
-        resistanceReduction * parameters.secondsPerResistancePoint * category.coefficient,
+        snapToBoundary(resistanceReduction * parameters.secondsPerResistancePoint * category.coefficient, parameters.capSeconds),
       ),
     };
   });

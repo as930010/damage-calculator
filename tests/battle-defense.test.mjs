@@ -213,6 +213,12 @@ test('LA exact additive group uses E+L before external break; core precision and
   assert.equal(after.defenseContext.equipmentRate,.087);close(after.defenseContext.adjustedEquipmentRate,.137);
   assert.equal(calculateFinalDamage({...base,enemyDefensePct:0,defenseIgnoreAdditive:.05}).defenseFactor,1);
   close(combineDefenseRates(0,0,.05),.05);close(combineDefenseRates(.95,0,.05),1);
+  for (const rate of [.95 - Number.EPSILON, .95 + Number.EPSILON]) {
+    assert.equal(combineDefenseRates(rate, 0, .05), 1);
+  }
+  assert.throws(() => combineDefenseRates(.95000001, 0, .05), /加算/);
+  assert.equal(calculateFinalDamage({ ...base, stageAdaptabilityPenaltyPct: 135, adaptabilityPct: 30,
+    superAdaptabilityPct: 5 }).finalDamage, 0);
   for(const v of[-.1,NaN,Infinity,1.1])assert.throws(()=>combineDefenseRates(.087,.915,v));
   assert.throws(()=>calculateFinalDamage({...base,defenseIgnorePct:96,defenseIgnoreAdditive:.05}),/加算/);
   close(calculateFinalDamage({...base,externalDefenseBreakRate:1,defenseIgnoreAdditive:.05}).defenseFactor,calculateFinalDamage({...base,externalDefenseBreakRate:1}).defenseFactor);

@@ -1,10 +1,11 @@
 import { escapeHtml as h } from './data.ts';
+import { relativeGain, snapToBoundary } from '../calculation/precision.ts';
 
 export function renderEquipmentDamageSummary(currentFinalDamage: number | undefined, baselineFinalDamage: number | undefined, numberFormatter: Intl.NumberFormat, percentFormatter: Intl.NumberFormat): string {
   const summaryDamageNumber = (value: number) => renderFinalDamageNumber(value, numberFormatter);
   const summaryPercent = (value: number) => percentFormatter.format(value);
   const damageGainRatio = baselineFinalDamage !== undefined && currentFinalDamage !== undefined && baselineFinalDamage !== 0
-    ? currentFinalDamage / baselineFinalDamage - 1
+    ? relativeGain(currentFinalDamage, baselineFinalDamage)
     : undefined;
   const damageGain = damageGainRatio === undefined ? '—' : summaryPercent(damageGainRatio * 100) + '%';
   const damageGainClass = damageGainRatio === undefined || damageGainRatio === 0 ? '' : damageGainRatio > 0 ? 'gain-positive' : 'gain-negative';
@@ -21,7 +22,7 @@ export function renderFinalDamageNumber(value: number, formatter: Intl.NumberFor
 export function renderDamageRatio(currentFinalDamage: number, previousFinalDamage: number | undefined, formatter: Intl.NumberFormat): string {
   const damageRatio = previousFinalDamage === undefined || previousFinalDamage === 0
     ? null
-    : currentFinalDamage / previousFinalDamage * 100;
+    : snapToBoundary(currentFinalDamage / previousFinalDamage * 100, 100);
   const damageDifference = damageRatio === null ? null : damageRatio - 100;
   const damageDifferenceClass = damageDifference === null || damageDifference === 0 ? '' : damageDifference > 0 ? 'positive' : 'negative';
   const damageRatioClass = damageDifference === null || damageDifference === 0 ? '' : damageDifference > 0 ? 'damage-ratio-positive' : 'damage-ratio-negative';

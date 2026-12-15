@@ -1,12 +1,13 @@
 import { calculateCombinedAttributeChange, comparableAttributes, createAttributeEquivalenceCalculator, type EquivalenceKey } from '../calculation/attribute-equivalence.ts';
 import type { LoadoutCalculationInput, LoadoutCalculationResult } from '../calculation/loadout-engine.ts';
 import type { AttributeMetadata } from './data.ts';
+import { snapToInteger } from '../calculation/precision.ts';
 
 const MAX_INPUT = 1_000_000;
 const shownDelta = (value: number) => value === 0 ? '0' : value.toFixed(3).replace(/\.?0+$/, '');
 const shownEquivalent = (value: number) => {
   if (value === 0) return '0';
-  return (Math.ceil(value * 1000) / 1000).toFixed(3).replace(/\.?0+$/, '');
+  return (Math.ceil(snapToInteger(value * 1000)) / 1000).toFixed(3).replace(/\.?0+$/, '');
 };
 const shownGain = (value: number) => `${value.toFixed(6).replace(/\.?0+$/, '')}%`;
 const readDelta = (value: string) => {

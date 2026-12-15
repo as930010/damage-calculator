@@ -10,6 +10,7 @@ import { capLowerwearTotals } from '../calculation/attribute-aggregation.ts';
 import { getClassEffects } from '../calculation/class-effects.ts';
 import { applyClassSkillVersions } from '../calculation/class-skill-versions.ts';
 import { capOverflowPercentage } from './cap-warnings.ts';
+import { snapToBoundary } from '../calculation/precision.ts';
 import { sourceLabel as resolveSourceLabel, renderSourceRows } from './source-labels.ts';
 
 type Evaluation = ReturnType<typeof evaluateLoadout>;
@@ -182,10 +183,10 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
     };
     const sources: CooldownSource[] = [];
     const supplemental = (evaluation: Evaluation) => evaluation.attributes ? evaluation.cooldownSources ?? [] : [];
-    const totalCooldown = (loadout: Readonly<LoadoutState>, evaluation: Evaluation, iceSources?: CooldownSource[]) =>
-      rightIceCooldown(data, loadout.values, undefined, iceSources)
-      + supplemental(evaluation).reduce((sum, source) => sum + source.valuePct, 0);
     const cooldownCap = 35;
+    const totalCooldown = (loadout: Readonly<LoadoutState>, evaluation: Evaluation, iceSources?: CooldownSource[]) => snapToBoundary(
+      rightIceCooldown(data, loadout.values, undefined, iceSources)
+      + supplemental(evaluation).reduce((sum, source) => sum + source.valuePct, 0), cooldownCap);
     const rawReduction = totalCooldown(state, currentEvaluation, sources);
     const reduction = Math.min(rawReduction, cooldownCap);
     const previous = baseline && before && baselineEvaluation
@@ -196,7 +197,7 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
     const comparison = previous === null ? '' : deltaText
       ? `<p>基準 ${fmt(previous)}% → 目前 ${fmt(reduction)}%，差異 ${deltaText}</p>`
       : '<p>與基準配置相同。</p>';
-    const capBreakdown = rawReduction > cooldownCap
+    const capBreakdown = overflowAmount(rawReduction, cooldownCap, '%')
       ? `<p class="stat-average">來源合計 ${fmt(rawReduction)}%，適用上限後為 ${cooldownCap}%</p>` : '';
     const cooldownRow = (label: string, valuePct: number) =>
       `<p class="stat-source-row"><span>${h(label)}</span><strong>+${fmt(valuePct)}%</strong></p>`;

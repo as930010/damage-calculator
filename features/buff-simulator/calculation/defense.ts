@@ -1,4 +1,4 @@
-import { combineDefenseBreak } from './aggregation.ts';
+import { combineDefenseBreak, snapToBoundary } from './aggregation.ts';
 import type { TeamMode } from "./types.ts";
 
 export function calculateDefenseDamageMultiplier(
@@ -21,11 +21,12 @@ export function calculateDefenseDamageMultiplier(
 
 /** LA is additive to the beneficiary's equipment group, never an independent external break source. */
 export function calculateBeneficiaryDefenseGain(equipmentRate: number, additive: number, externalRate: number, bossDefense: number): number {
-  for (const rate of [equipmentRate, additive, externalRate, bossDefense, equipmentRate + additive]) {
+  const adjusted = snapToBoundary(equipmentRate + additive, 1);
+  for (const rate of [equipmentRate, additive, externalRate, bossDefense, adjusted]) {
     if (!Number.isFinite(rate) || rate < 0 || rate > 1) throw new RangeError('無視防禦加算與破防率須介於 0% 與 100%。');
   }
   const before = calculateDefenseDamageMultiplier('single', combineDefenseBreak([equipmentRate, externalRate]), bossDefense);
-  const after = calculateDefenseDamageMultiplier('single', combineDefenseBreak([equipmentRate + additive, externalRate]), bossDefense);
+  const after = calculateDefenseDamageMultiplier('single', combineDefenseBreak([adjusted, externalRate]), bossDefense);
   const gain = after / before - 1;
   if (!Number.isFinite(gain)) throw new RangeError('無視防禦收益無法計算。');
   return gain;

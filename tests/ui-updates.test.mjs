@@ -5,6 +5,7 @@ import { legacyCatalogId, upgradeCatalogState } from '../dist/frontend/legacy-ca
 import { gameData } from './loadout-evaluation-harness.mjs';
 import { uiPage, stateA, stateB, stageFields, enter, assertStageSync, measureDom, workloadActions } from './ui-update-harness.mjs';
 import { createRuntime } from './loadout-evaluation-harness.mjs';
+import { JSDOM } from 'jsdom';
 
 test('Battle defense editor has its own disclosure key and does not change loadout/history', async () => {
   const page = await uiPage();
@@ -293,6 +294,36 @@ test('polarization hides floating-point overflow at 60% but shows a real 0.1% ex
       document.querySelector('#alternate').click();
       assert.equal(warning(), excess ? '超出上限 0.1%' : null);
     } finally { page.close(); }
+  }
+});
+
+test('adaptability, cooldown and both combat rates only warn about a visible excess', async () => {
+  const runtime = await createRuntime();
+  const { evaluateLoadout } = await runtime.load('frontend/projection.ts');
+  const { rightIceCooldown } = await runtime.load('frontend/right-ice-cooldown.ts');
+  const { createResultCardsView } = await runtime.load('frontend/result-cards-view.ts');
+  const render = createResultCardsView(gameData, new Intl.NumberFormat('zh-TW'),
+    id => gameData.classes.classes.find(entry => entry.id === id), String);
+  const state = upgradeCatalogState({ ...structuredClone(stateA), lowerwearAlternativeEnabled: true });
+  const evaluation = evaluateLoadout(gameData, state);
+  const ice = rightIceCooldown(gameData, state.values);
+  for (const excess of [-1e-13, 0, 1e-13, 0.000001, 0.1]) {
+    const raw = 60 + excess;
+    Object.assign(evaluation.attributes.stats.adaptabilityPct, {
+      sharedTotal: raw, lowerwearA: 0, lowerwearB: 0, totalBeforeCap: raw, finalTotal: Math.min(60, raw),
+    });
+    evaluation.cooldownSources = [{ sourceId: 'resonance-cooldown-reduction', valuePct: 35 - ice + excess }];
+    for (const key of ['critRate', 'extremization']) {
+      Object.assign(evaluation.combatRates[key], { valueBeforeUpperCap: (100 + excess) / 100, finalRate: 1 });
+    }
+    const cards = JSDOM.fragment(render(state, null, evaluation, null));
+    for (const key of ['stat:adaptabilityPct', 'stat:cooldownReductionPct', 'combat:critRate', 'combat:extremization']) {
+      const card = cards.querySelector('[data-disclosure-key="' + key + '"]');
+      const prefix = key === 'stat:adaptabilityPct' ? '兩件皆' : '';
+      assert.equal(card.querySelector('.cap-overflow')?.textContent ?? null,
+        excess === 0.1 ? prefix + '超出上限 0.1%' : null, key + ' ' + excess);
+      if (excess !== 0.1) assert.doesNotMatch(card.textContent, /超出|適用上限後/);
+    }
   }
 });
 

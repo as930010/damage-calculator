@@ -277,6 +277,8 @@ test('Legacy choice values survive reload, distinct enhanced/flat rolls combine,
   assert.throws(() => readRatingLoadout(data,{...saved,values:{'Weapon.ENHC':'Lv.9'}}),/\+10 至 \+13/);
 });
 test('Inclusive rating thresholds and bottom-roll threshold', () => {
+  assert.match(gradeGain(.09, .05, .1), /^大畢業/);
+  assert.match(gradeGain(.09 - 1e-10, .05, .1), /^小畢業/);
   const words = ['陽壽','大畢業','小畢業','優質','堪用','我不是'];
   for (const [i,gain] of [.97,.9,.8,.65,.5,.49999].entries()) {
     assert.ok(gradeGain(gain,.5,1).startsWith(words[i]));

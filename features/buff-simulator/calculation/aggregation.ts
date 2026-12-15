@@ -3,6 +3,12 @@ import type { EffectValues, SupportRank } from "./types.ts";
 const value = (effects: EffectValues, key: keyof EffectValues): number =>
   effects[key] ?? 0;
 
+// The team simulator is built independently. Only absorb round-off at a rule boundary.
+export function snapToBoundary(value: number, boundary: number): number {
+  const tolerance = 16 * Number.EPSILON * Math.max(1, Math.abs(value), Math.abs(boundary));
+  return Number.isFinite(tolerance) && Math.abs(value - boundary) <= tolerance ? boundary : value;
+}
+
 export function multiplyBonuses(values: number[]): number {
   return values.reduce((result, bonus) => result * (1 + bonus), 1);
 }
@@ -16,7 +22,8 @@ export function combineShield(values: number[]): number {
 }
 
 export function sumEffects(values: number[]): number {
-  return values.reduce((sum, amount) => sum + amount, 0);
+  const total = values.reduce((sum, amount) => sum + amount, 0);
+  return snapToBoundary(total, Math.round(total));
 }
 
 export function rankSupport(values: number[]): SupportRank {
@@ -28,7 +35,7 @@ export function rankSupport(values: number[]): SupportRank {
 }
 
 export function cappedMultiplicativeBonus(values: number[], cap: number): number {
-  return Math.min(cap, multiplyBonuses(values) - 1);
+  return Math.min(cap, snapToBoundary(multiplyBonuses(values) - 1, cap));
 }
 
 export function collectValues(
