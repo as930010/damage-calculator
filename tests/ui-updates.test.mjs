@@ -275,6 +275,27 @@ test('capped cards identify which pants exceed the cap and keep the effective av
   }
 });
 
+test('polarization hides floating-point overflow at 60% but shows a real 0.1% excess', async () => {
+  const state = upgradeCatalogState({ ...structuredClone(stateA), lowerwearAlternativeEnabled: true });
+  for (const [extra, excess] of [[0.8, false], [0.9, true]]) {
+    const data = structuredClone(gameData);
+    // The sample totals 59.20000000000001% before this addition.
+    data.parameters.characterBase.polarizationPct = extra;
+    const page = await uiPage(state, null, { data });
+    try {
+      const { document } = page.dom.window;
+      const card = () => document.querySelector('[data-disclosure-key="stat:polarizationPct"]');
+      const warning = () => card().querySelector('.cap-overflow')?.textContent ?? null;
+      assert.equal(card().querySelector('summary strong').textContent, '60%');
+      assert.equal(warning(), excess ? '兩件皆超出上限 0.1%' : null);
+      const details = card().querySelector('.stat-cap-breakdown').textContent;
+      assert.deepEqual(details.match(/超出[\d.]+%/g) ?? [], excess ? ['超出0.1%', '超出0.1%'] : []);
+      document.querySelector('#alternate').click();
+      assert.equal(warning(), excess ? '超出上限 0.1%' : null);
+    } finally { page.close(); }
+  }
+});
+
 test('capped card summaries place the overflow amount before the separate baseline difference', async () => {
   const data = structuredClone(gameData);
   const baseline = upgradeCatalogState({ ...structuredClone(stateA), lowerwearAlternativeEnabled: true });

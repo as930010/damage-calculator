@@ -44,9 +44,15 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
     }
     const percentFormat = (value: number) => visibleNumberFormatter.format(value);
     const signedDelta = (value: number, format: (value: number) => string, suffix = '') => { const magnitude = format(Math.abs(value)); return magnitude === format(0) ? '' : (value > 0 ? '+' : '−') + magnitude + suffix; };
-    const capWarning = (raw: number, cap: number, unit = '%') => {
+    const overflowAmount = (raw: number, cap: number, unit: string) => {
       const overflow = capOverflowPercentage(raw, cap);
-      return overflow === null ? '' : `<small class="cap-overflow" role="status">超出上限 ${fmt(overflow)}${unit}</small>`;
+      if (overflow === null) return '';
+      const amount = fmt(overflow);
+      return amount === fmt(0) ? '' : amount + unit;
+    };
+    const capWarning = (raw: number, cap: number, unit = '%') => {
+      const amount = overflowAmount(raw, cap, unit);
+      return amount ? `<small class="cap-overflow" role="status">超出上限 ${amount}</small>` : '';
     };
     const summaryIndicators = (warning: string, deltaBadge: string) => warning && deltaBadge
       ? `<span class="stat-summary-indicators">${warning}${deltaBadge}</span>` : warning + deltaBadge;
@@ -124,8 +130,8 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
       const capDetails = stat.cap !== undefined && isLowerwearAveraging() ? capLowerwearTotals(stat, stat.cap) : null;
       const unit = isPercent ? '%' : '';
       const capLine = (label: string, raw: number, effective: number) => {
-        const overflow = raw - effective;
-        const excess = overflow > 0 ? `（超出${fmt(overflow)}${unit}）` : '';
+        const amount = overflowAmount(raw, effective, unit);
+        const excess = amount ? `（超出${amount}）` : '';
         return `<p class="stat-source-row"><span>${label}</span><strong>${fmt(raw)}${unit} → ${fmt(effective)}${unit}${excess}</strong></p>`;
       };
       const capBreakdown = capDetails
@@ -133,12 +139,12 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
         : '';
       let attributeCapWarning = '';
       if (capDetails) {
-        const overflowA = capDetails.rawA - capDetails.effectiveA;
-        const overflowB = capDetails.rawB - capDetails.effectiveB;
-        if (overflowA > 0 || overflowB > 0) {
-          const message = overflowA > 0 && overflowB > 0 ? '兩件皆超出上限'
-            : overflowA > 0 ? '下衣超出上限' : '強/排褲超出上限';
-          const amounts = [overflowA, overflowB].filter(value => value > 0).map(value => `${fmt(value)}${unit}`);
+        const overflowA = overflowAmount(capDetails.rawA, capDetails.effectiveA, unit);
+        const overflowB = overflowAmount(capDetails.rawB, capDetails.effectiveB, unit);
+        if (overflowA || overflowB) {
+          const message = overflowA && overflowB ? '兩件皆超出上限'
+            : overflowA ? '下衣超出上限' : '強/排褲超出上限';
+          const amounts = [overflowA, overflowB].filter(Boolean);
           attributeCapWarning = `<small class="cap-overflow" role="status">${message} ${[...new Set(amounts)].join('／')}</small>`;
         }
       } else if (stat.cap !== undefined) {
