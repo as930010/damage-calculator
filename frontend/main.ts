@@ -24,7 +24,7 @@ import { initializeSkillSelections } from '../features/buff-simulator/calculatio
 import { getClassSkillVersionOptions, isClassSkillVersionEnabled, normalizeClassSkillVersions } from '../calculation/class-skill-versions.ts';
 import { type AccessoryEffectOption } from '../calculation/equipment-effects.ts';
 import { loadGameData, readJson, escapeHtml as h, formatNumber as fmt } from './data.ts';
-import { parseState, readState, readBaseline, normalizePortraitAwakeningValues as normalizePortraitValues, normalizeTranscendenceSkillDamageShare, type LoadoutState } from './state.ts';
+import { parseState, readState, readBaseline, resolveBossDefenseInput, normalizePortraitAwakeningValues as normalizePortraitValues, normalizeTranscendenceSkillDamageShare, type LoadoutState } from './state.ts';
 import { codeForFieldId } from './field-ids.ts';
 import { createTransferLoader } from './loadout-transfer-loader.ts';
 import { normalizeOptionalEffectValues, isUnrelatedEffectValue, normalizeNephronMagazineSelections, normalizeBossHealthCondition, DEFAULT_BOSS_HEALTH_CONDITION } from './state.ts';
@@ -1715,17 +1715,24 @@ async function start() {
     }
     for (const [fieldId, label] of [['Stage.Adapt','關卡適應力'],['Stage.CritRatePenalty','關卡扣致命'],['Stage.BossDEF','Boss防禦']] as const) {
       const catalog = catalogIndex.validationCatalog(fieldId);
+      const bossDefense = fieldId === 'Stage.BossDEF';
       const error = document.createElement('span');
       error.className = 'input-hint class-picker-error';
       error.hidden = true;
       error.setAttribute('role', 'alert');
       const picker = createPicker(label, options((catalog?.options ?? []).map(option => String(option.value))), val(fieldId), value => { state.values[fieldId] = value; error.textContent = ''; error.hidden = true; update(); }, {
-        sanitize: sanitizeUnsignedInteger,
-        resolve: resolveUnsignedInteger,
-        onInvalid: () => { error.textContent = '請輸入純數字（非負整數），或從選項中選擇。'; error.hidden = false; },
+        sanitize: bossDefense ? value => value : sanitizeUnsignedInteger,
+        resolve: bossDefense ? resolveBossDefenseInput : resolveUnsignedInteger,
+        onInvalid: () => {
+          error.textContent = bossDefense
+            ? '請輸入 0 至 100 的數值，最多兩位小數。'
+            : '請輸入純數字（非負整數），或從選項中選擇。';
+          error.hidden = false;
+        },
         onInput: () => { error.textContent = ''; error.hidden = true; },
-        allowCharacter: character => /^[0-9]$/.test(character),
+        allowCharacter: character => /^[0-9]$/.test(character) || (bossDefense && character === '.'),
       });
+      if (bossDefense) picker.querySelector('input')!.inputMode = 'decimal';
       battlePickers.set(fieldId, { picker, error });
       const field = document.createElement('div');
       field.append(picker, error);

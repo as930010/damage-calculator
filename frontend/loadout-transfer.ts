@@ -4,7 +4,7 @@ import { createCatalogIndex, type CatalogData, type CatalogIndex } from './catal
 export { equipmentTransferCode } from './catalog-index.ts';
 import { isResonanceInputField, parseResonancePoints } from '../calculation/resonance-input.ts';
 import { codeForFieldId, fieldIdForCode, isFieldId } from './field-ids.ts';
-import { replacementBossDefense, upgradeBossDefense, normalizePortraitAwakeningSplit, normalizeTranscendenceSkillDamageShare, type LoadoutState } from './state.ts';
+import { resolveBossDefenseInput, upgradeBossDefense, normalizePortraitAwakeningSplit, normalizeTranscendenceSkillDamageShare, type LoadoutState } from './state.ts';
 import { resolveUnsignedInteger } from './direct-input.ts';
 import { canonicalizeNumber } from './numeric-input.ts';
 import { normalizeTransformationValues } from '../calculation/transformation-selections.ts';
@@ -57,8 +57,7 @@ const stageFields = ['Stage.Adapt', 'Stage.CritRatePenalty', 'Stage.BossDEF'] as
 function matchesFieldChoice(field: string, value: string | number, choices: readonly (string | number)[], index: CatalogIndex): boolean {
   const circuit = index.circuitAttributes.get(field);
   if (circuit) return circuit.has(String(value));
-  // Accept retired presets before upgrading legacy imports.
-  if (field === 'Stage.BossDEF' && replacementBossDefense(value) !== undefined) return true;
+  if (field === 'Stage.BossDEF') return resolveBossDefenseInput(String(value)) !== null;
   return choices.some(option => String(option) === String(value))
     || (stageFields.some(id => id === field) && Number.isFinite(Number(value)) && resolveUnsignedInteger(String(value)) !== null);
 }

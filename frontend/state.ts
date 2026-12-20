@@ -266,6 +266,12 @@ export function replacementBossDefense(value: string | number | undefined): numb
   return undefined;
 }
 
+// Keep custom percentages in percentage points, including their original precision.
+export function resolveBossDefenseInput(raw: string): string | null {
+  if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(raw) || Number(raw) > 100) return null;
+  return replacementBossDefense(raw)?.toString() ?? raw;
+}
+
 // Upgrade only retired presets, after validating the original saved document.
 export function upgradeBossDefense(values: LoadoutState['values']) {
   const old = values['Stage.BossDEF'];

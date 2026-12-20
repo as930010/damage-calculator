@@ -1887,6 +1887,28 @@ test('sticky shortcuts share one summary, one history and the original baseline 
   } finally { page.close(); }
 });
 
+test('custom Boss defense survives direct entry and JSON restore; only retired presets change', async () => {
+  const page = await uiPage();
+  try {
+    for (const [raw, expected] of [['83.94', '83.91'], ['96.01', '95.86'], ['83.95', '83.95'], ['96.02', '96.02']]) {
+      enter(page, 'Boss防禦', raw);
+      const state = { ...stateA, values: { ...stateA.values, 'Stage.BossDEF': expected } };
+      await assertStageSync(page, state);
+      if (raw === expected) {
+        const json = await page.exportJson();
+        enter(page, 'Boss防禦', '50');
+        await page.importJson(JSON.stringify(json));
+        await assertStageSync(page, state);
+      }
+    }
+    for (const invalid of ['96.021', '83..95', '100.01']) {
+      const input = enter(page, 'Boss防禦', invalid);
+      assert.equal(input.value, '96.02');
+      assert.equal(page.readState().values['Stage.BossDEF'], '96.02');
+    }
+  } finally { page.close(); }
+});
+
 test('invalid stage values keep the last committed value and clear the error on recovery', async () => {
   const page = await uiPage();
   try {
@@ -1901,7 +1923,9 @@ test('invalid stage values keep the last committed value and clear the error on 
       input.blur();
       assert.equal(error.getAttribute('role'), 'alert');
       assert.equal(error.hidden, false);
-      assert.equal(error.textContent, '請輸入純數字（非負整數），或從選項中選擇。');
+      assert.equal(error.textContent, fieldId === 'Stage.BossDEF'
+        ? '請輸入 0 至 100 的數值，最多兩位小數。'
+        : '請輸入純數字（非負整數），或從選項中選擇。');
       assert.equal(page.readState().values[fieldId], previous);
       await enter(page, label, '25');
       assert.equal(error.hidden, true);
