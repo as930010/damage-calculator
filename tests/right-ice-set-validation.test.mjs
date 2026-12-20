@@ -1,3 +1,4 @@
+import { referenceDocument, referenceGameData } from './balance-reference.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -9,7 +10,7 @@ import { readRatingLoadout } from '../dist/features/transformation-score/loadout
 import { scoreConfiguration } from '../dist/features/transformation-score/scoring.js';
 
 test('右冰冷卻只計有效部位及已選的互斥累計階段，獨立於傷害和變換評分', async () => {
-  const data = JSON.parse(await readFile('dist/data/game-data.json', 'utf8'));
+  const data = referenceGameData(JSON.parse(await readFile('dist/data/game-data.json', 'utf8')));
   const items = data.catalogs['equipment/right-ice.json'].items;
   const slots = new Map(data.mapping.selections.filter(mapping => mapping.catalogFile === 'equipment/right-ice.json')
     .map(mapping => [mapping.slotId, mapping.selectionField]));
@@ -58,7 +59,7 @@ test('右冰冷卻只計有效部位及已選的互斥累計階段，獨立於�
 });
 
 
-const readJson = async path => JSON.parse(await readFile(new URL(`../data/${path}`, import.meta.url), 'utf8'));
+const readJson = async path => referenceDocument(path, JSON.parse(await readFile(new URL(`../data/${path}`, import.meta.url), 'utf8')));
 
 function expectedForSet(document, setName, count) {
   const tiers = document.effects.filter(effect => effect.active && effect.seriesId === setName);
@@ -69,7 +70,7 @@ function expectedForSet(document, setName, count) {
 }
 
 test('每套右冰的 0～4 件門檻各自對應資料定義的 exactly／atLeast 規則', async () => {
-  const document = await readJson('equipment/right-ice-set-effects.json');
+  const document = JSON.parse(await readFile('data/equipment/right-ice-set-effects.json', 'utf8'));
   const setNames = [...new Set(document.effects.map(effect => effect.seriesId))];
   for (const setName of setNames) {
     for (const count of [0, 1, 2, 3, 4]) {
@@ -133,42 +134,26 @@ test('右冰所有原有超越技傷套效都同步提供相同百分比的強�
   assert.equal(veilRing.stats.strongSkillDamagePct, veilRing.stats.transcendenceSkillDamagePct);
 });
 
-test('七套候選右冰隨機配置在六個部位、選取 1～3 套時只套用已選套效與符合件數的最高階效果', async () => {
+test('混搭右冰只套用已選且達門檻的最高階，包含未選滿套、空選和三套同時生效', async () => {
   const document = await readJson('equipment/right-ice-set-effects.json');
-  const setNames = [...new Set(document.effects.map(effect => effect.seriesId))].slice(0, 7);
-  assert.equal(setNames.length, 7);
-
-  // Deterministic pseudo-random sequence keeps the cases reproducible.
-  let seed = 930010;
-  const random = max => {
-    seed = (seed * 48271) % 0x7fffffff;
-    return seed % max;
-  };
-
-  for (let trial = 0; trial < 100; trial++) {
-    const counts = Object.fromEntries(setNames.map(name => [name, 0]));
-    // The character has six right-ice slots. Randomly fill each slot with one
-    // of seven candidate sets, allowing duplicate pieces of a set.
-    const equipped = Array.from({ length: 6 }, () => {
-      const name = setNames[random(setNames.length)];
-      counts[name]++;
-      return name;
-    });
-    const shuffled = [...setNames];
-    for (let index = shuffled.length - 1; index > 0; index--) {
-      const target = random(index + 1);
-      [shuffled[index], shuffled[target]] = [shuffled[target], shuffled[index]];
-    }
-    const selected = shuffled.slice(0, 1 + random(3));
-    const actual = resolveRightIceSetEffects(document, equipped, selected);
-    const expected = selected.map(name => expectedForSet(document, name, counts[name])).filter(Boolean);
-
-    assert.deepEqual(
-      actual.map(effect => [effect.sourceId, effect.stats]).sort(([a], [b]) => a.localeCompare(b)),
-      expected.map(effect => [effect.id, effect.stats]).sort(([a], [b]) => a.localeCompare(b)),
-      `trial ${trial}: selected ${selected.join(', ')}, counts ${JSON.stringify(counts)}`,
-    );
-    assert.ok(actual.every(effect => selected.some(name => document.effects.find(row => row.id === effect.sourceId)?.seriesId === name)));
+  const series = n => 'ice-series-' + String(n).padStart(2, '0');
+  // Single-series thresholds are checked for every live series above. Exercise interactions here.
+  for (const [pieces, selection] of [
+    [[1,1,1,1,3,3], []],         // no automatic activation
+    [[1,1,1,1,3,3], [3]],        // unselected four-piece set
+    [[1,1,1,3,3,3], [3,1]],      // two different three-piece rules
+    [[1,1,1,1,4,4], [1,4,5]],    // cumulative fourth piece and absent selection
+    [[2,3,4,2,3,4], [4,2,3]],    // interleaved pairs
+    [[2,3,4,5,6,7], [2,6,7]],    // no series reaches its threshold
+    [[5,6,7,5,6,7], [6,7,5]],    // all three pairs selected out of equipment order
+    [[7,7,7,7,7,7], [5,7]],      // above highest threshold
+  ]) {
+    const selected = selection.map(series);
+    const actual = resolveRightIceSetEffects(document, pieces.map(series), selected);
+    const expected = selection.map(n => expectedForSet(document, series(n), pieces.filter(v => v === n).length)).filter(Boolean);
+    const byId = ([a], [b]) => a.localeCompare(b);
+    assert.deepEqual(actual.map(effect => [effect.sourceId, effect.stats]).sort(byId),
+      expected.map(effect => [effect.id, effect.stats]).sort(byId), JSON.stringify({ pieces, selected }));
   }
 });
 

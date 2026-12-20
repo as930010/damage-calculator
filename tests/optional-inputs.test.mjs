@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createRuntime, gameData } from './loadout-evaluation-harness.mjs';
-import { uiPage, stateA, workloadActions } from './ui-update-harness.mjs';
+import { createRuntime } from './loadout-evaluation-harness.mjs';
+import { publishedData as gameData, publishedPage as uiPage, stateA, workloadActions } from './ui-update-harness.mjs';
 import { upgradeCatalogState } from '../dist/frontend/legacy-catalog.js';
 
 test('屬性卡依閱讀順序排列，冷卻減少可在武器待補時獨立比較', async () => {

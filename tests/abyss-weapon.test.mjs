@@ -9,8 +9,8 @@ import { profilesKey } from '../dist/frontend/loadout-profiles.js';
 import { parseLoadoutJson, serializeLoadout } from '../dist/frontend/loadout-transfer.js';
 import { legacyCatalogName } from '../dist/frontend/legacy-catalog.js';
 import { parseState } from '../dist/frontend/state.js';
-import { gameData, sample } from './loadout-evaluation-harness.mjs';
-import { uiPage } from './ui-update-harness.mjs';
+import { sample } from './loadout-evaluation-harness.mjs';
+import { publishedData as gameData, publishedPage as uiPage } from './ui-update-harness.mjs';
 import { scenarios } from './loadout-evaluation-scenarios.mjs';
 
 const abyssGrowth = gameData.growth.abyss;

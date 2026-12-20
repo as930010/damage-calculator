@@ -1,3 +1,4 @@
+import { referenceGameData } from './balance-reference.mjs';
 import assert from 'node:assert/strict';
 import { createPage, sample, gameData, normalize } from './loadout-evaluation-harness.mjs';
 
@@ -24,6 +25,10 @@ export const stageFields = [
 export const stateA = structuredClone(sample);
 export const stateB = { ...structuredClone(sample), values: { ...sample.values,
   'Stage.Adapt': '80', 'Stage.CritRatePenalty': '10', 'Stage.BossDEF': '83.94' } };
+
+// Only scenarios asserting version-specific values opt into this pair.
+export const publishedData = referenceGameData(gameData);
+export const publishedPage = (state, baseline, options) => uiPage(state, baseline, { data: publishedData, ...options });
 
 export async function uiPage(state = stateA, baseline = stateA, options = {}) {
   const evaluated = [], blobs = [];
@@ -56,11 +61,11 @@ export async function uiPage(state = stateA, baseline = stateA, options = {}) {
   });
   const { document } = page.dom.window;
   document.addEventListener('click', event => { if (event.target.closest('a[download]')) event.preventDefault(); });
-  return { ...page, evaluated,
+  return { ...page, evaluated, data: options.data ?? gameData,
     readState: () => JSON.parse(page.dom.window.localStorage.getItem('dab-loadout-v1')),
     async importState(state) {
       const transfer = await page.runtime.load('frontend/loadout-transfer.ts');
-      return this.importJson(transfer.serializeLoadout(state, gameData).json);
+      return this.importJson(transfer.serializeLoadout(state, options.data ?? gameData).json);
     },
     async importJson(json) {
       const input = document.querySelector('#profile-backup-file');
@@ -146,7 +151,7 @@ export const workloadActions = {
 export async function prepareWorkload(page, name) {
   if (name === 'import') {
     const transfer = await page.runtime.load('frontend/loadout-transfer.ts');
-    page.workloadImportJson = transfer.serializeLoadout(stateB, gameData).json;
+    page.workloadImportJson = transfer.serializeLoadout(stateB, page.data).json;
   }
   if (['undo', 'redo', 'restore'].includes(name)) await workloadActions.stage(page);
   if (name === 'redo') await workloadActions.undo(page);
@@ -170,7 +175,7 @@ export async function assertStageSync(page, expected) {
     assert.equal(document.querySelector(`input[aria-label="${label}"]`).value, String(expected.values[field] ?? ''), 'control ' + field);
   }
   const { evaluateLoadout } = await page.runtime.load('frontend/projection.ts');
-  const evaluation = evaluateLoadout(gameData, current);
+  const evaluation = evaluateLoadout(page.data, current);
   assert.ok(evaluation.damage);
   assert.equal(document.querySelector('#damage-result .final-damage strong').textContent,
     evaluation.damage.result.finalDamage.finalDamage.toLocaleString('en-US', { maximumFractionDigits: 3 }), 'displayed damage');

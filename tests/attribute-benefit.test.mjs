@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRuntime, gameData, sample } from './loadout-evaluation-harness.mjs';
-import { uiPage, enter } from './ui-update-harness.mjs';
+import { publishedData, uiPage, enter } from './ui-update-harness.mjs';
 
 const runtime = await createRuntime();
 const { evaluateLoadout } = await runtime.load('frontend/projection.ts');
@@ -10,7 +10,7 @@ const { benefitAttributes, rankAttributeBenefits } = await runtime.load('calcula
 const attributes = benefitAttributes(gameData.attributes.attributes);
 const base = evaluateLoadout(gameData, sample, true, true).comparisonInput;
 const loadout = (a, b) => ({
-  ...base, lowerwearBonusSources: undefined, stageAdaptabilityPenaltyPct: 60,
+  ...base, classCombatEffects: publishedData.classCombatEffects, lowerwearBonusSources: undefined, stageAdaptabilityPenaltyPct: 60,
   characterBaseStats: { ...base.characterBaseStats, polarizationPct: 0, adaptabilityPct: 0, superAdaptabilityPct: 0 },
   sources: {
     shared: [{ sourceId: 'common', stats: { superAdaptabilityPct: 5, bossDamagePct: 100 } }],

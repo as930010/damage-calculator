@@ -1,3 +1,4 @@
+import { referenceGameData } from '../../../tests/balance-reference.mjs';
 import { upgradeCatalogState, legacyCatalogId } from '../../../dist/frontend/legacy-catalog.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +11,8 @@ import { createIceSearchDomains } from '../../../dist/features/ice-optimizer/fro
 
 const dataFile = readdirSync('site-dist/data').find(name => /^game-data\.[a-f0-9]+\.json$/.test(name));
 if (!dataFile) throw new Error('正式遊戲資料尚未建立。');
-const data = JSON.parse(readFileSync(`site-dist/data/${dataFile}`, 'utf8'));
+const liveData = JSON.parse(readFileSync(`site-dist/data/${dataFile}`, 'utf8'));
+const data = referenceGameData(liveData);
 const base = upgradeCatalogState(JSON.parse(readFileSync('data/examples/public-example-2026-09-28.json', 'utf8')));
 const right = data.mapping.selections.filter(entry => entry.catalogFile === 'equipment/right-ice.json');
 const weapon = right.find(entry => entry.selectionField === 'Ice.Weapon.Set');
@@ -415,6 +417,7 @@ test('DN skill conversion survives the ice search baseline and candidate loadout
 });
 
 test('CeL ice search baseline and candidate damage use the configured Boss passive', async () => {
+  const data = liveData;
   const state = { ...iceScenario(data, base, 6), Job: 'CEL' };
   const oldData = structuredClone(data);
   oldData.classDamagePassives.bossDamagePctByClass.CEL -= 5;

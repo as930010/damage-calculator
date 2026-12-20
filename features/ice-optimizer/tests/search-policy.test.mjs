@@ -1,3 +1,4 @@
+import { referenceGameData } from '../../../tests/balance-reference.mjs';
 import { upgradeCatalogState } from '../../../dist/frontend/legacy-catalog.js';
 import { seriesOf } from './scenarios.mjs';
 import test from 'node:test';
@@ -11,7 +12,8 @@ import { rightIceCooldown } from '../../../dist/frontend/right-ice-cooldown.js';
 import { cooldownUpperBound, minimumCooldown } from '../../../dist/features/ice-optimizer/frontend/search-policy.js';
 import { describeIceSearchStatus } from '../../../dist/features/ice-optimizer/frontend/search.js';
 
-const data = JSON.parse(readFileSync('dist/data/game-data.json', 'utf8'));
+const liveData = JSON.parse(readFileSync('dist/data/game-data.json', 'utf8'));
+const data = referenceGameData(liveData);
 const sample = upgradeCatalogState(JSON.parse(readFileSync('data/examples/public-example-2026-09-28.json', 'utf8')));
 const right = data.mapping.selections.filter(entry => entry.catalogFile === 'equipment/right-ice.json');
 const items = data.catalogs['equipment/right-ice.json'].items;

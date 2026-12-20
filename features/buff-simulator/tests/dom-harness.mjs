@@ -16,7 +16,7 @@ function countFunction(source, name) {
   return source.replace(pattern, `$1 globalThis.__calls.${name}++;`);
 }
 
-export async function boot({ saved = null, savedDisclosures = null, storageThrows = false, compiled = false, production = false, fetchSkill, fetchCore } = {}) {
+export async function boot({ saved = null, savedDisclosures = null, storageThrows = false, compiled = false, production = false, fetchSkill, fetchCore, mapData = (_, value) => value } = {}) {
   // Run the real source without rebuilding during incremental work; compiled verifies release output.
   const root = production ? new URL('../site-dist/', import.meta.url) : compiled ? buildRoot : sourceRoot;
   const failures = [];
@@ -67,7 +67,7 @@ export async function boot({ saved = null, savedDisclosures = null, storageThrow
     fetch: async url => {
       const path = new URL(String(url)).pathname.split('/data/')[1];
       requests.push(path);
-      const response = { ok: true, json: async () => JSON.parse(await readFile(new URL(`data/${path}`, root), 'utf8')) };
+      const response = { ok: true, json: async () => mapData(path, JSON.parse(await readFile(new URL(`data/${path}`, root), 'utf8'))) };
       return /^skill-reference[.-]/.test(path) ? (fetchSkill ? fetchSkill(response) : response) : (fetchCore ? fetchCore(path, response) : response);
     },
   });

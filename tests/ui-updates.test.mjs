@@ -1,12 +1,14 @@
+import { referenceBuff } from './balance-reference.mjs';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { legacyCatalogId, upgradeCatalogState } from '../dist/frontend/legacy-catalog.js';
-import { gameData } from './loadout-evaluation-harness.mjs';
-import { uiPage, stateA, stateB, stageFields, enter, assertStageSync, measureDom, workloadActions } from './ui-update-harness.mjs';
+
+import { publishedData as gameData, publishedPage as uiPage, stateA, stateB, stageFields, enter, assertStageSync, measureDom, workloadActions } from './ui-update-harness.mjs';
 import { createRuntime } from './loadout-evaluation-harness.mjs';
 import { JSDOM } from 'jsdom';
 import publishedPassives from './fixtures/class-damage-passives-v6.03.09.json' with { type: 'json' };
+
 
 test('Battle defense editor has its own disclosure key and does not change loadout/history', async () => {
   const page = await uiPage();
@@ -1016,23 +1018,18 @@ test('expanded result cards remain expanded and formula sources refresh after a 
   } finally { page.close(); }
 });
 
-test('MN second multiplicative crit source is labeled 硝基馬達 without changing either multiplier', async () => {
+test('switching MN to CU refreshes both multiplicative and additive critical damage labels and values', async () => {
   const page = await uiPage(stateA, stateA, { data: { ...gameData, classDamagePassives: publishedPassives } });
   try {
     selectPicker(page, '職業', 'MN');
     const { document } = page.dom.window;
-    const rows = [...document.querySelectorAll('#results .stat-source-row')].map(node => node.textContent);
-    assert.ok(rows.some(text => text.includes('MN 爆發模式') && text.includes('×1.1')));
-    assert.ok(rows.some(text => text.includes('MN 硝基馬達') && text.includes('×1.15')));
-  } finally { page.close(); }
-});
-
-test('CU critical damage shows 解放意志 5% multiplicative and 精神集中 15% additive sources', async () => {
-  const page = await uiPage(stateA, stateA, { data: { ...gameData, classDamagePassives: publishedPassives } });
-  try {
+    const sources = () => [...document.querySelectorAll('#results .stat-source-row')].map(node => node.textContent);
+    const mn = sources();
+    assert.ok(mn.some(text => text.includes('MN 爆發模式') && text.includes('×1.1')));
+    assert.ok(mn.some(text => text.includes('MN 硝基馬達') && text.includes('×1.15')));
     selectPicker(page, '職業', 'CU');
-    const { document } = page.dom.window;
-    const rows = [...document.querySelectorAll('#results .stat-source-row')].map(node => node.textContent);
+    const rows = sources();
+    assert.ok(!rows.some(text => text.includes('MN 硝基馬達')));
     assert.ok(rows.some(text => text.includes('解放意志') && text.includes('×1.05')));
     assert.ok(rows.some(text => text.includes('精神集中') && text.includes('+15%')));
   } finally { page.close(); }
@@ -1535,7 +1532,7 @@ test('canvas completion refreshes stone dependencies while retaining buttons, In
 test('old team-data snapshots warn without changing loadout/history; only explicit re-import updates damage',async()=>{
   const buffRoot=new URL('../features/buff-simulator/data/',import.meta.url),payloads={};
   const names={classes:'classes',classEffects:'class-effects',effectTypes:'effect-types',loadoutOptions:'loadout-options',calculationParameters:'calculation-parameters'};
-  for(const[key,name]of Object.entries(names))payloads[key]=JSON.parse(await readFile(new URL(name+'.json',buffRoot),'utf8'));
+  for(const[key,name]of Object.entries(names))payloads[key]=referenceBuff(name, JSON.parse(await readFile(new URL(name+'.json',buffRoot),'utf8')));
   const raw=JSON.stringify({version:1,mode:'single',membersByTeam:{single:['VI']},optionsByTeam:{single:{}},bossReductions:{single:.7192}});
   const sourceRuntime=await createRuntime(),{teamRevision}=await sourceRuntime.load('frontend/battle-defense-state.ts');
   const snapshot={mode:'single',target:'single',rate:.354,sources:['職業：VI'],sourceRevision:teamRevision(raw),dataRevision:'old-data',importedAt:'2026-11-07'};
@@ -1586,7 +1583,7 @@ test('LA snapshot summary and damage update together; switching away removes add
 
 async function referenceTestPage({savedMode='single',single=['LA'],first=['LA'],second=['IM'],snapshot=null,fetchGate}={}) {
   const names={classes:'classes',classEffects:'class-effects',effectTypes:'effect-types',loadoutOptions:'loadout-options',calculationParameters:'calculation-parameters'};
-  const payloads=Object.fromEntries(await Promise.all(Object.values(names).map(async name=>[name,JSON.parse(await readFile(new URL('../features/buff-simulator/data/'+name+'.json',import.meta.url),'utf8'))])));
+  const payloads=Object.fromEntries(await Promise.all(Object.values(names).map(async name=>[name,referenceBuff(name, JSON.parse(await readFile(new URL('../features/buff-simulator/data/'+name+'.json',import.meta.url),'utf8')))])));
   const options=Object.fromEntries(payloads['loadout-options'].filter(o=>o.userInput?.kind!=='percentage' && o.id!=='incense-defense-break').map(o=>[o.id,false]));
   const saved={version:1,mode:savedMode,membersByTeam:{single,first,second},optionsByTeam:{single:options,first:options,second:{...options,'incense-defense-break':false}},bossReductions:{single:.7192,challenge:.9601}};
   const env={schemaVersion:1,mode:'team',manualPercentage:'0',sources:[],teamSnapshot:snapshot};

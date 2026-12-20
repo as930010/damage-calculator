@@ -1,0 +1,3307 @@
+{
+  "accessory-special-effects.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-09-25",
+    "groups": [
+      {
+        "id": "accessory-upper-clothing",
+        "label": "飾品上衣",
+        "inputFields": ["Accessory.Top.Appraisal.1","Accessory.Top.Appraisal.2","Accessory.Top.Appraisal.3"],
+        "options": [
+          {"name":"攻擊力+1%","stats":{"doubleAttackPct":1},"id":"accessory-upper-clothing-option-1"},
+          {"name":"所有技能傷害+1%","stats":{"allSkillDamagePct":1},"id":"accessory-upper-clothing-option-2"},
+          {"name":"致命一擊+3%","stats":{"critRatePct":3},"id":"accessory-upper-clothing-option-3"},
+          {"name":"極大化+3%","stats":{"extremizationPct":3},"id":"accessory-upper-clothing-option-4"},
+          {"name":"無關傷害","stats":{},"id":"appraisal-neutral"}
+        ],
+        "selectionField": "Accessory.Top",
+        "slotId": "top"
+      },
+      {
+        "id": "accessory-face-middle",
+        "label": "飾品臉中",
+        "inputFields": ["Accessory.FaceMiddle.Appraisal.1","Accessory.FaceMiddle.Appraisal.2","Accessory.FaceMiddle.Appraisal.3"],
+        "options": [
+          {"name":"無視防禦%","stats":{"defenseIgnorePct":1.5},"id":"accessory-face-middle-option-1"},
+          {"name":"所有技能傷害%","stats":{"allSkillDamagePct":1.5},"id":"accessory-face-middle-option-2"},
+          {"name":"Boss傷害%","stats":{"bossDamagePct":1.5},"id":"accessory-face-middle-option-3"},
+          {"name":"致命傷害%","stats":{"critDamagePct":1.5},"id":"accessory-face-middle-option-4"},
+          {"name":"雙攻%","stats":{"doubleAttackPct":1.5},"id":"accessory-face-middle-option-5"},
+          {"name":"兩極化%","stats":{"polarizationPct":1.5},"id":"accessory-face-middle-option-6"},
+          {"name":"適應力%","stats":{"adaptabilityPct":1.5},"id":"accessory-face-middle-option-7"},
+          {"name":"100%血殺%","stats":{"fullHealthKillDamagePct":1.5},"id":"accessory-face-middle-option-8"},
+          {"name":"流血%","stats":{"bleedDamagePct":1.5},"id":"accessory-face-middle-option-9"},
+          {"name":"致命一擊%","stats":{"critRatePct":1},"id":"accessory-face-middle-option-10"},
+          {"name":"極大化%","stats":{"extremizationPct":1},"id":"accessory-face-middle-option-11"},
+          {"name":"無關傷害","stats":{},"id":"appraisal-neutral"}
+        ],
+        "selectionField": "Accessory.FaceMiddle",
+        "slotId": "faceMiddle"
+      },
+      {
+        "id": "accessory-face-bottom",
+        "label": "飾品臉下",
+        "inputFields": ["Accessory.FaceBottom.Appraisal.1","Accessory.FaceBottom.Appraisal.2","Accessory.FaceBottom.Appraisal.3"],
+        "options": [
+          {"name":"無視防禦%","stats":{"defenseIgnorePct":2},"id":"accessory-face-bottom-option-1"},
+          {"name":"所有技能傷害%","stats":{"allSkillDamagePct":2},"id":"accessory-face-bottom-option-2"},
+          {"name":"Boss傷害%","stats":{"bossDamagePct":2},"id":"accessory-face-bottom-option-3"},
+          {"name":"致命傷害%","stats":{"critDamagePct":2},"id":"accessory-face-bottom-option-4"},
+          {"name":"雙攻%","stats":{"doubleAttackPct":2},"id":"accessory-face-bottom-option-5"},
+          {"name":"兩極化%","stats":{"polarizationPct":2},"id":"accessory-face-bottom-option-6"},
+          {"name":"適應力%","stats":{"adaptabilityPct":2},"id":"accessory-face-bottom-option-7"},
+          {"name":"100%血殺%","stats":{"fullHealthKillDamagePct":2},"id":"accessory-face-bottom-option-8"},
+          {"name":"流血%","stats":{"bleedDamagePct":2},"id":"accessory-face-bottom-option-9"},
+          {"name":"致命一擊%","stats":{"critRatePct":2},"id":"accessory-face-bottom-option-10"},
+          {"name":"極大化%","stats":{"extremizationPct":2},"id":"accessory-face-bottom-option-11"},
+          {"name":"無關傷害","stats":{},"id":"appraisal-neutral"}
+        ],
+        "selectionField": "Accessory.FaceBottom",
+        "slotId": "faceBottom"
+      },
+      {
+        "id": "accessory-arm",
+        "label": "飾品手臂",
+        "inputFields": ["Accessory.Arm.Appraisal.1","Accessory.Arm.Appraisal.2","Accessory.Arm.Appraisal.3"],
+        "options": [
+          {"name":"無視防禦%","stats":{"defenseIgnorePct":1},"id":"accessory-arm-option-1"},
+          {"name":"所有技能傷害%","stats":{"allSkillDamagePct":1},"id":"accessory-arm-option-2"},
+          {"name":"Boss傷害%","stats":{"bossDamagePct":1},"id":"accessory-arm-option-3"},
+          {"name":"致命傷害%","stats":{"critDamagePct":1},"id":"accessory-arm-option-4"},
+          {"name":"雙攻%","stats":{"doubleAttackPct":1},"id":"accessory-arm-option-5"},
+          {"name":"兩極化%","stats":{"polarizationPct":1},"id":"accessory-arm-option-6"},
+          {"name":"適應力%","stats":{"adaptabilityPct":1},"id":"accessory-arm-option-7"},
+          {"name":"100%血殺%","stats":{"fullHealthKillDamagePct":1},"id":"accessory-arm-option-8"},
+          {"name":"流血%","stats":{"bleedDamagePct":1},"id":"accessory-arm-option-9"},
+          {"name":"致命一擊%","stats":{"critRatePct":1.5},"id":"accessory-arm-option-10"},
+          {"name":"極大化%","stats":{"extremizationPct":1.5},"id":"accessory-arm-option-11"},
+          {"name":"無關傷害","stats":{},"id":"appraisal-neutral"}
+        ],
+        "selectionField": "Accessory.Arm",
+        "slotId": "arm"
+      },
+      {
+        "id": "accessory-necklace",
+        "label": "飾品項鍊",
+        "inputFields": ["Accessory.Necklace.Appraisal.1","Accessory.Necklace.Appraisal.2","Accessory.Necklace.Appraisal.3"],
+        "options": [
+          {"name":"無視防禦%","stats":{"defenseIgnorePct":1},"id":"accessory-necklace-option-1"},
+          {"name":"所有技能傷害%","stats":{"allSkillDamagePct":1},"id":"accessory-necklace-option-2"},
+          {"name":"Boss傷害%","stats":{"bossDamagePct":1},"id":"accessory-necklace-option-3"},
+          {"name":"致命傷害%","stats":{"critDamagePct":1},"id":"accessory-necklace-option-4"},
+          {"name":"雙攻%","stats":{"doubleAttackPct":1},"id":"accessory-necklace-option-5"},
+          {"name":"兩極化%","stats":{"polarizationPct":1},"id":"accessory-necklace-option-6"},
+          {"name":"適應力%","stats":{"adaptabilityPct":1},"id":"accessory-necklace-option-7"},
+          {"name":"100%血殺%","stats":{"fullHealthKillDamagePct":1},"id":"accessory-necklace-option-8"},
+          {"name":"流血%","stats":{"bleedDamagePct":1},"id":"accessory-necklace-option-9"},
+          {"name":"致命一擊%","stats":{"critRatePct":2},"id":"accessory-necklace-option-10"},
+          {"name":"極大化%","stats":{"extremizationPct":2},"id":"accessory-necklace-option-11"},
+          {"name":"無關傷害","stats":{},"id":"appraisal-neutral"}
+        ],
+        "selectionField": "Accessory.Necklace",
+        "slotId": "necklace",
+        "optionsByEquipmentId": {
+          "accessories-c7472449e875": [{"name":"致命一擊+2%","stats":{"critRatePct":2},"id":"accessory-necklace-option-13"},{"name":"極大化+2%","stats":{"extremizationPct":2},"id":"accessory-necklace-option-14"},{"name":"無關傷害","stats":{},"id":"appraisal-neutral"}]
+        }
+      },
+      {
+        "id": "accessory-ring-one-special",
+        "label": "飾品戒指1",
+        "inputFields": ["Accessory.Ring1.Appraisal.1","Accessory.Ring1.Appraisal.2"],
+        "options": [
+          {"name":"致命一擊+2%","stats":{"critRatePct":2},"id":"accessory-ring-one-special-option-1"},
+          {"name":"極大化+2%","stats":{"extremizationPct":2},"id":"accessory-ring-one-special-option-2"},
+          {"name":"無關傷害","stats":{},"id":"appraisal-neutral"}
+        ],
+        "selectionField": "Accessory.Ring1",
+        "slotId": "ringA"
+      },
+      {
+        "id": "accessory-ring-two-special",
+        "label": "飾品戒指2",
+        "inputFields": ["Accessory.Ring2.Appraisal.1","Accessory.Ring2.Appraisal.2"],
+        "options": [
+          {"name":"致命一擊+2%","stats":{"critRatePct":2},"id":"accessory-ring-two-special-option-1"},
+          {"name":"極大化+2%","stats":{"extremizationPct":2},"id":"accessory-ring-two-special-option-2"},
+          {"name":"無關傷害","stats":{},"id":"appraisal-neutral"}
+        ],
+        "selectionField": "Accessory.Ring2",
+        "slotId": "ringB"
+      }
+    ]
+  },
+  "armor-appraisals.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-09-25",
+    "options": [
+      {"id":"armor-appraisal-crit-1","name":"致命一擊+1%","stats":{"critRatePct":1}},
+      {"id":"armor-appraisal-crit-1-5","name":"致命一擊+1.5%","stats":{"critRatePct":1.5}},
+      {"id":"armor-appraisal-crit-2","name":"致命一擊+2%","stats":{"critRatePct":2}},
+      {"id":"armor-appraisal-extremization-1","name":"極大化+1%","stats":{"extremizationPct":1}},
+      {"id":"armor-appraisal-extremization-1-5","name":"極大化+1.5%","stats":{"extremizationPct":1.5}},
+      {"id":"armor-appraisal-extremization-2","name":"極大化+2%","stats":{"extremizationPct":2}},
+      {"id":"armor-appraisal-all-skill-0-5","name":"所有技能傷害+0.5%","stats":{"allSkillDamagePct":0.5}},
+      {"id":"armor-appraisal-no-effect","name":"無關傷害","stats":{}}
+    ],
+    "slots": [
+      {"id":"upper","inputFields":["Left.Armor.Upper.Appraisal.1","Left.Armor.Upper.Appraisal.2","Left.Armor.Upper.Appraisal.3"],"wearSet":"shared"},
+      {"id":"lowerwear","inputFields":["Left.Armor.Bottom.Appraisal.1","Left.Armor.Bottom.Appraisal.2","Left.Armor.Bottom.Appraisal.3"],"wearSet":"lowerwearA"},
+      {
+        "id": "lowerwearAlternative",
+        "inputFields": ["Left.Armor.SwitchBottom.Appraisal.1","Left.Armor.SwitchBottom.Appraisal.2","Left.Armor.SwitchBottom.Appraisal.3"],
+        "wearSet": "lowerwearB",
+        "enabledBy": "Lowerwear.Alternative.Enabled"
+      },
+      {"id":"gloves","inputFields":["Left.Armor.Gloves.Appraisal.1","Left.Armor.Gloves.Appraisal.2","Left.Armor.Gloves.Appraisal.3"],"wearSet":"shared"},
+      {"id":"shoes","inputFields":["Left.Armor.Shoes.Appraisal.1","Left.Armor.Shoes.Appraisal.2","Left.Armor.Shoes.Appraisal.3"],"wearSet":"shared"}
+    ]
+  },
+  "atma-effects.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-09-25",
+    "activeWhenPieceCountEquals": 4,
+    "rules": [
+      {"id":"atma-wood-crit-rate","when":{"element":"草木","color":"any"},"stats":{"critRatePct":-6}},
+      {
+        "id": "atma-water-fire-multiplicative-damage",
+        "when": {"element":["流水","火焰"],"color":"any"},
+        "statsByColor": {"藍色":{"multiplicativeDamagePct":10},"綠色":{"multiplicativeDamagePct":13},"紫色":{"multiplicativeDamagePct":16},"米色":{"multiplicativeDamagePct":20}}
+      },
+      {
+        "id": "atma-wood-multiplicative-crit-damage",
+        "when": {"element":"草木","color":"any"},
+        "statsByColor": {"藍色":{"multiplicativeCritDamagePct":20},"綠色":{"multiplicativeCritDamagePct":23},"紫色":{"multiplicativeCritDamagePct":26},"米色":{"multiplicativeCritDamagePct":30}}
+      }
+    ]
+  },
+  "circuit-board-rules.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-09-29",
+    "inputs": [
+      {
+        "slot": "upper",
+        "attributeField": "Left.Armor.Upper.Circuit.Attribute",
+        "valueField": "Left.Armor.Upper.Circuit.Value",
+        "wearSet": "shared",
+        "attributeOptions": ["流血%","Boss傷害%","重置機率%","無關傷害"],
+        "statKeyByAttributeName": {"重置機率%":"cooldownResetPct"}
+      },
+      {"slot":"lowerwear","attributeField":"Left.Armor.Bottom.Circuit.Attribute","valueField":"Left.Armor.Bottom.Circuit.Value","wearSet":"lowerwearA","attributeOptions":["強者%","排熱%","兩極化%","Boss傷害%","無關傷害"]},
+      {
+        "slot": "lowerwearAlternative",
+        "attributeField": "Left.Armor.SwitchBottom.Circuit.Attribute",
+        "valueField": "Left.Armor.SwitchBottom.Circuit.Value",
+        "wearSet": "lowerwearB",
+        "attributeOptions": ["強者%","排熱%","兩極化%","Boss傷害%","無關傷害"]
+      },
+      {"slot":"gloves","attributeField":"Left.Armor.Gloves.Circuit.Attribute","valueField":"Left.Armor.Gloves.Circuit.Value","wearSet":"shared","attributeOptions":["單技傷%","Boss傷害%","無關傷害"]},
+      {"slot":"shoes","attributeField":"Left.Armor.Shoes.Circuit.Attribute","valueField":"Left.Armor.Shoes.Circuit.Value","wearSet":"shared","attributeOptions":["Boss傷害%","無關傷害"]}
+    ],
+    "statKeyByAttributeName": {
+      "物攻": "physicalAttack",
+      "魔攻": "magicalAttack",
+      "雙攻%": "doubleAttackPct",
+      "致命一擊%": "critRatePct",
+      "極大化%": "extremizationPct",
+      "致命傷害%": "critDamagePct",
+      "Boss傷害%": "bossDamagePct",
+      "兩極化%": "polarizationPct",
+      "單技傷%": ["strongSkillDamagePct","transcendenceSkillDamagePct"],
+      "超越技傷%": "transcendenceSkillDamagePct",
+      "所有技能傷害%": "allSkillDamagePct",
+      "流血%": "bleedDamagePct",
+      "強者%": "strongerPct",
+      "排熱%": "heatPct",
+      "100%血殺%": "fullHealthKillDamagePct",
+      "適應力%": "adaptabilityPct",
+      "無視防禦%": "defenseIgnorePct"
+    }
+  },
+  "class-combat-effects.json": {
+    "schemaVersion": 2,
+    "classCodeAliases": {"OS":"OZ"},
+    "methods": {"diminishing":"遞減+","nonDiminishing":"非遞減+","multiplicative":"乘算x"},
+    "classes": {
+      "KE": {"critRate":[{"id":"crit-1","method":"multiplicative","valuePct":20}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":20}]},
+      "RM": {"critRate":[{"id":"crit-1","method":"multiplicative","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "IM": {"critRate":[{"id":"crit-1","method":"diminishing","valuePct":23},{"id":"crit-2","method":"nonDiminishing","valuePct":20}],"extremization":[{"id":"ext-1","method":"diminishing","valuePct":23}]},
+      "GE": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "AS": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "OZ": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "MM": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "LA": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "AN": {"critRate":[{"id":"crit-1","method":"diminishing","valuePct":20}],"extremization":[{"id":"ext-1","method":"diminishing","valuePct":20}]},
+      "DaB": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "TW": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "PR": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "FB": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "RH": {"critRate":[{"id":"crit-1","method":"multiplicative","valuePct":20}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":20}]},
+      "NI": {"critRate":[{"id":"crit-1","method":"multiplicative","valuePct":20}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":20}]},
+      "RE": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "CU": {"critRate":[{"id":"crit-1","method":"diminishing","valuePct":20}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":23}]},
+      "CE": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":23}]},
+      "CS": {"critRate":[{"id":"crit-1","method":"diminishing","valuePct":20}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":23}]},
+      "CA": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":23}]},
+      "CC": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "FP": {"critRate":[{"id":"crit-1","method":"diminishing","valuePct":10},{"id":"crit-2","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "CeT": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "DiA": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "VI": {"critRate":[{"id":"crit-1","method":"multiplicative","valuePct":23}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":23}]},
+      "BR": {"critRate":[{"id":"crit-1","method":"multiplicative","valuePct":23}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":23}]},
+      "SH": {"critRate":[{"id":"crit-1","method":"multiplicative","valuePct":23}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":23}]},
+      "SU": {"critRate":[{"id":"crit-1","method":"multiplicative","valuePct":23}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":23}]},
+      "ES": {
+        "critRate": [{"id":"crit-1","method":"diminishing","valuePct":10},{"id":"crit-2","method":"multiplicative","valuePct":15}],
+        "extremization": [{"id":"ext-1","method":"diminishing","valuePct":10},{"id":"ext-2","method":"multiplicative","valuePct":15}]
+      },
+      "FL": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":20}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":12}]},
+      "BQ": {
+        "critRate": [{"id":"crit-1","method":"nonDiminishing","valuePct":18},{"id":"crit-2","method":"multiplicative","valuePct":5}],
+        "extremization": [{"id":"ext-1","method":"nonDiminishing","valuePct":20},{"id":"ext-2","method":"multiplicative","valuePct":5}]
+      },
+      "AD": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "DB": {"critRate":[{"id":"crit-1","method":"multiplicative","valuePct":20}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":20}]},
+      "DN": {"critRate":[{"id":"crit-1","method":"multiplicative","valuePct":21}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "MP": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "OM": {"critRate":[{"id":"crit-1","method":"multiplicative","valuePct":20}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":20}]},
+      "CT": {"critRate":[{"id":"crit-1","method":"diminishing","valuePct":23},{"id":"crit-2","method":"diminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"diminishing","valuePct":15}]},
+      "IN": {"critRate":[{"id":"crit-1","method":"diminishing","valuePct":23},{"id":"crit-2","method":"diminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"diminishing","valuePct":15}]},
+      "DA": {"critRate":[{"id":"crit-1","method":"diminishing","valuePct":23},{"id":"crit-2","method":"diminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "DE": {"critRate":[{"id":"crit-1","method":"diminishing","valuePct":23},{"id":"crit-2","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "TB": {"critRate":[{"id":"crit-1","method":"diminishing","valuePct":21}],"extremization":[{"id":"ext-1","method":"diminishing","valuePct":21}]},
+      "BMa": {"critRate":[{"id":"crit-1","method":"multiplicative","valuePct":24}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":24}]},
+      "MN": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "PO": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "RI": {"critRate":[{"id":"crit-1","method":"multiplicative","valuePct":23}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":23}]},
+      "BL": {"critRate":[{"id":"crit-1","method":"multiplicative","valuePct":23}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":23}]},
+      "HE": {"critRate":[{"id":"crit-1","method":"multiplicative","valuePct":23}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":23}]},
+      "BI": {"critRate":[{"id":"crit-1","method":"multiplicative","valuePct":23}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":23}]},
+      "EW": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "RS": {"critRate":[{"id":"crit-1","method":"diminishing","valuePct":20}],"extremization":[{"id":"ext-1","method":"diminishing","valuePct":20}]},
+      "NL": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "TP": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "LI": {"critRate":[{"id":"crit-1","method":"diminishing","valuePct":20}],"extremization":[{"id":"ext-1","method":"diminishing","valuePct":20}]},
+      "CEL": {"critRate":[{"id":"crit-1","method":"multiplicative","valuePct":20}],"extremization":[{"id":"ext-1","method":"multiplicative","valuePct":20}]},
+      "NP": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "MO": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "GB": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "AV": {
+        "critRate": [{"id":"crit-1","method":"diminishing","valuePct":5},{"id":"crit-2","method":"nonDiminishing","valuePct":15}],
+        "extremization": [{"id":"ext-1","method":"nonDiminishing","valuePct":15},{"id":"ext-2","method":"diminishing","valuePct":5}]
+      },
+      "AC": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]},
+      "MI": {"critRate":[{"id":"crit-1","method":"nonDiminishing","valuePct":15}],"extremization":[{"id":"ext-1","method":"nonDiminishing","valuePct":15}]}
+    }
+  },
+  "color-set-effects.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-11-19",
+    "options": [
+      {"name":"紅","stats":{"multiplicativeDamagePct":20}},
+      {"name":"藍","stats":{"multiplicativeDamagePct":12,"cooldownResetPct":8}},
+      {"name":"綠","calculatedStat":{"outputKey":"multiplicativeDamagePct","requiredAttribute":"單技傷%","baseMultiplier":1.1,"inputMultiplier":0.8,"inputValueToPoints":100,"inputValueLabel":"內裝電路輸入值"}}
+    ],
+    "settingKey": "Left.Armor.SetColor"
+  },
+  "giant-magic-stones.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-09-25",
+    "options": [
+      {"id":"giant-stone-6","name":"攻擊力+5%","stats":{"doubleAttackPct":5}},
+      {"id":"giant-stone-7","name":"攻擊力等級+6","stats":{"attackLevel":6}},
+      {"id":"giant-stone-2","name":"攻擊力+5.5%","stats":{"doubleAttackPct":5.5}},
+      {"id":"giant-stone-3","name":"攻擊力+6%","stats":{"doubleAttackPct":6}},
+      {"id":"giant-stone-4","name":"攻擊力等級+7","stats":{"attackLevel":7}},
+      {"id":"giant-stone-5","name":"攻擊力等級+8","stats":{"attackLevel":8}}
+    ],
+    "settingKeys": ["Weapon.GiantStone.1","Weapon.GiantStone.2","Weapon.GiantStone.3"]
+  },
+  "innerwear-rules.json": {
+    "schemaVersion": 2,
+    "baseLevel": 99,
+    "itemLevelBonus": 20,
+    "baselineCoefficient": 400,
+    "slots": [
+      {
+        "id": "upper",
+        "name": "上衣",
+        "enhancementField": "Left.Armor.Upper.ENHC",
+        "forgingField": "Left.Armor.Upper.FORGE",
+        "attackType": "physical",
+        "attackFraction": 0.03,
+        "wearSet": "shared",
+        "multiplicativeDamageEnhancementBonusPct": 2,
+        "typeField": "Innerwear.Upper.Type"
+      },
+      {
+        "id": "lowerwear",
+        "name": "下衣",
+        "enhancementField": "Left.Armor.Bottom.ENHC",
+        "forgingField": "Left.Armor.Bottom.FORGE",
+        "attackType": "magical",
+        "attackFraction": 0.05,
+        "wearSet": "lowerwearA",
+        "typeField": "Innerwear.Lowerwear.Type"
+      },
+      {
+        "id": "lowerwearAlternative",
+        "name": "強/排褲",
+        "enhancementField": "Left.Armor.SwitchBottom.ENHC",
+        "forgingField": "Left.Armor.SwitchBottom.FORGE",
+        "attackType": "magical",
+        "attackFraction": 0.05,
+        "wearSet": "lowerwearB",
+        "enabledBy": "Lowerwear.Alternative.Enabled",
+        "typeField": "Innerwear.LowerwearAlternative.Type"
+      },
+      {
+        "id": "gloves",
+        "name": "手套",
+        "enhancementField": "Left.Armor.Gloves.ENHC",
+        "forgingField": "Left.Armor.Gloves.FORGE",
+        "attackType": "physical",
+        "attackFraction": 0.05,
+        "wearSet": "shared",
+        "allSkillDamagePerEnhancement": 5,
+        "typeField": "Innerwear.Gloves.Type"
+      },
+      {"id":"shoes","name":"鞋子","enhancementField":"Left.Armor.Shoes.ENHC","forgingField":"Left.Armor.Shoes.FORGE","attackType":"magical","attackFraction":0.03,"wearSet":"shared","typeField":"Innerwear.Shoes.Type"}
+    ],
+    "enhancementStats": {
+      "8": {"bossDamagePct":0,"adaptabilityPct":2},
+      "9": {"bossDamagePct":0,"adaptabilityPct":2},
+      "10": {"bossDamagePct":5,"adaptabilityPct":2},
+      "11": {"bossDamagePct":5,"adaptabilityPct":3},
+      "12": {"bossDamagePct":5,"adaptabilityPct":3},
+      "13": {"bossDamagePct":5,"adaptabilityPct":3}
+    },
+    "forgingAttack": {"0":0,"1":100,"2":198,"3":296,"4":393,"5":490,"6":586,"7":682,"8":778,"9":873,"10":968,"11":1063,"12":1158,"13":1252,"14":1346,"15":1440,"16":1534,"17":1628,"18":1721,"19":1814,"20":1907,"21":2000},
+    "forgingBonuses": [
+      {"statKey":"doubleAttackPct","steps":[{"minimum":15,"value":2}],"otherwise":0},
+      {"statKey":"critDamagePct","steps":[{"minimum":9,"value":6},{"minimum":3,"value":3}],"otherwise":0},
+      {"statKey":"transcendenceSkillDamagePct","steps":[{"minimum":18,"value":10},{"minimum":12,"value":6},{"minimum":6,"value":3}],"otherwise":0},
+      {"statKey":"strongSkillDamagePct","steps":[{"minimum":18,"value":10},{"minimum":12,"value":6},{"minimum":6,"value":3}],"otherwise":0}
+    ],
+    "extraAdaptability": {"forgingEquals":21,"value":2},
+    "nephron": {
+      "baseStats": {"adaptabilityPct":2},
+      "forgingAttack": {"0":0,"1":119,"2":238,"3":357,"4":476,"5":595,"6":714,"7":833,"8":952,"9":1071,"10":1190,"11":1309,"12":1428,"13":1547,"14":1666,"15":1785,"16":1904,"17":2023,"18":2142,"19":2261,"20":2380,"21":2500},
+      "enhancementStats": {"8":{},"9":{},"10":{"bossDamagePct":5},"11":{"bossDamagePct":5,"superAdaptabilityPct":2},"12":{"bossDamagePct":5,"superAdaptabilityPct":2},"13":{"bossDamagePct":5,"superAdaptabilityPct":2}},
+      "forgingMilestones": [
+        {"minimum":3,"stats":{"critDamagePct":3}},
+        {"minimum":6,"stats":{"transcendenceSkillDamagePct":3,"strongSkillDamagePct":3}},
+        {"minimum":9,"stats":{"doubleAttackPct":3}},
+        {"minimum":12,"stats":{"transcendenceSkillDamagePct":3,"strongSkillDamagePct":3}},
+        {"minimum":15,"stats":{"adaptabilityPct":2}},
+        {"minimum":18,"stats":{"transcendenceSkillDamagePct":4,"strongSkillDamagePct":4}},
+        {"minimum":21,"stats":{"superAdaptabilityPct":0.5}}
+      ]
+    }
+  },
+  "master-beast-effects.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-10-02",
+    "armorSpiritStoneSetEffect": {"id":"master-beast:armor-spirit-stone-set","multiplicativeDamagePct":4},
+    "spiritStoneColorSelector": {"defaultColor":"黃","options":["黃","綠"],"yellowRateValuePct":8},
+    "options": [
+      {"id":"master-beast-overall-critical-damage-1","category":"overall","name":"致命傷害+1%","stats":{"critDamagePct":1}},
+      {"id":"master-beast-overall-critical-damage-2","category":"overall","name":"致命傷害+2%","stats":{"critDamagePct":2}},
+      {"id":"master-beast-overall-critical-damage-3","category":"overall","name":"致命傷害+3%","stats":{"critDamagePct":3}},
+      {"id":"master-beast-overall-critical-damage-4","category":"overall","name":"致命傷害+4%","stats":{"critDamagePct":4}},
+      {"id":"master-beast-overall-critical-damage-5","category":"overall","name":"致命傷害+5%","stats":{"critDamagePct":5}},
+      {"id":"master-beast-overall-adaptability-1","category":"overall","name":"適應力+1%","stats":{"adaptabilityPct":1}},
+      {"id":"master-beast-overall-adaptability-2","category":"overall","name":"適應力+2%","stats":{"adaptabilityPct":2}},
+      {"id":"master-beast-overall-adaptability-3","category":"overall","name":"適應力+3%","stats":{"adaptabilityPct":3}},
+      {"id":"master-beast-overall-boss-damage-1","category":"overall","name":"Boss傷害+1%","stats":{"bossDamagePct":1}},
+      {"id":"master-beast-overall-boss-damage-2","category":"overall","name":"Boss傷害+2%","stats":{"bossDamagePct":2}},
+      {"id":"master-beast-overall-boss-damage-3","category":"overall","name":"Boss傷害+3%","stats":{"bossDamagePct":3}},
+      {"id":"master-beast-overall-boss-damage-4","category":"overall","name":"Boss傷害+4%","stats":{"bossDamagePct":4}},
+      {"id":"master-beast-overall-boss-damage-5","category":"overall","name":"Boss傷害+5%","stats":{"bossDamagePct":5}},
+      {"id":"master-beast-overall-boss-damage-6","category":"overall","name":"Boss傷害+6%","stats":{"bossDamagePct":6}},
+      {"id":"master-beast-overall-boss-damage-7","category":"overall","name":"Boss傷害+7%","stats":{"bossDamagePct":7}},
+      {"id":"master-beast-overall-boss-damage-8","category":"overall","name":"Boss傷害+8%","stats":{"bossDamagePct":8}},
+      {"id":"master-beast-overall-boss-damage-9","category":"overall","name":"Boss傷害+9%","stats":{"bossDamagePct":9}},
+      {"id":"master-beast-overall-boss-damage-10","category":"overall","name":"Boss傷害+10%","stats":{"bossDamagePct":10}},
+      {"id":"master-beast-overall-boss-damage-11","category":"overall","name":"Boss傷害+11%","stats":{"bossDamagePct":11}},
+      {"id":"master-beast-overall-boss-damage-12","category":"overall","name":"Boss傷害+12%","stats":{"bossDamagePct":12}},
+      {"id":"master-beast-overall-boss-damage-13","category":"overall","name":"Boss傷害+13%","stats":{"bossDamagePct":13}},
+      {"id":"master-beast-overall-boss-damage-14","category":"overall","name":"Boss傷害+14%","stats":{"bossDamagePct":14}},
+      {"id":"master-beast-overall-boss-damage-15","category":"overall","name":"Boss傷害+15%","stats":{"bossDamagePct":15}},
+      {"id":"master-beast-overall-attack-200","category":"overall","name":"攻擊力+200","stats":{"physicalAttack":200,"magicalAttack":200}},
+      {"id":"master-beast-overall-attack-300","category":"overall","name":"攻擊力+300","stats":{"physicalAttack":300,"magicalAttack":300}},
+      {"id":"master-beast-overall-attack-400","category":"overall","name":"攻擊力+400","stats":{"physicalAttack":400,"magicalAttack":400}},
+      {"id":"master-beast-overall-attack-500","category":"overall","name":"攻擊力+500","stats":{"physicalAttack":500,"magicalAttack":500}},
+      {"id":"master-beast-overall-attack-600","category":"overall","name":"攻擊力+600","stats":{"physicalAttack":600,"magicalAttack":600}},
+      {"id":"master-beast-head-critical-rate-8","category":"head","name":"致命一擊8%","stats":{"critRatePct":8}},
+      {"id":"master-beast-head-critical-rate-9","category":"head","name":"致命一擊9%","stats":{"critRatePct":9}},
+      {"id":"master-beast-head-critical-rate-10","category":"head","name":"致命一擊10%","stats":{"critRatePct":10}},
+      {"id":"master-beast-head-critical-rate-11","category":"head","name":"致命一擊11%","stats":{"critRatePct":11}},
+      {"id":"master-beast-head-critical-rate-12","category":"head","name":"致命一擊12%","stats":{"critRatePct":12}},
+      {"id":"master-beast-head-extremization-8","category":"head","name":"極大化8%","stats":{"extremizationPct":8}},
+      {"id":"master-beast-head-extremization-9","category":"head","name":"極大化9%","stats":{"extremizationPct":9}},
+      {"id":"master-beast-head-extremization-10","category":"head","name":"極大化10%","stats":{"extremizationPct":10}},
+      {"id":"master-beast-head-extremization-11","category":"head","name":"極大化11%","stats":{"extremizationPct":11}},
+      {"id":"master-beast-head-extremization-12","category":"head","name":"極大化12%","stats":{"extremizationPct":12}},
+      {"id":"master-beast-head-unrelated-damage","category":"head","name":"無關傷害","stats":{}},
+      {"id":"master-beast-ring-crit-damage-2","category":"ring","name":"致命傷害+2%","stats":{"critDamagePct":2}},
+      {"id":"master-beast-ring-crit-damage-3","category":"ring","name":"致命傷害+3%","stats":{"critDamagePct":3}},
+      {"id":"master-beast-ring-crit-damage-4","category":"ring","name":"致命傷害+4%","stats":{"critDamagePct":4}},
+      {"id":"master-beast-ring-crit-damage-5","category":"ring","name":"致命傷害+5%","stats":{"critDamagePct":5}},
+      {"id":"master-beast-ring-adaptability-1","category":"ring","name":"適應力+1%","stats":{"adaptabilityPct":1}},
+      {"id":"master-beast-ring-unrelated-damage","category":"ring","name":"無關傷害","stats":{}}
+    ],
+    "customAttributeOptions": {
+      "head": ["致命一擊","極大化","所有技能冷卻","無關傷害"],
+      "necklace": ["強烈技傷%","超越技傷%","其他"],
+      "ring": ["雙攻%","兩極化%","致命傷害%","所有技能傷害%","無視防禦%","其他"],
+      "mirror": ["雙攻%","兩極化%","致命傷害%","Boss傷害%","強烈技傷%","超越技傷%","所有技能傷害%","無視防禦%","致命一擊%","極大化%","無關傷害"]
+    },
+    "mirrorValueRules": {
+      "default": {"minPct":0.1,"maxPct":1,"stepPct":0.1},
+      "byAttribute": {"致命一擊":{"minPct":0.3,"maxPct":3,"stepPct":0.3},"致命一擊%":{"minPct":0.3,"maxPct":3,"stepPct":0.3},"極大化":{"minPct":0.3,"maxPct":3,"stepPct":0.3},"極大化%":{"minPct":0.3,"maxPct":3,"stepPct":0.3}}
+    },
+    "statKeyByAttributeName": {
+      "所有技能冷卻": "cooldownReductionPct",
+      "致命一擊": "critRatePct",
+      "致命一擊%": "critRatePct",
+      "極大化": "extremizationPct",
+      "極大化%": "extremizationPct",
+      "雙攻%": "doubleAttackPct",
+      "兩極化%": "polarizationPct",
+      "致命傷害%": "critDamagePct",
+      "Boss傷害%": "bossDamagePct",
+      "強烈技傷%": "strongSkillDamagePct",
+      "超越技傷%": "transcendenceSkillDamagePct",
+      "所有技能傷害%": "allSkillDamagePct",
+      "無視防禦%": "defenseIgnorePct"
+    }
+  },
+  "nephron-armor-rules.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-10-02",
+    "transformations": [
+      {"id":"enhancement-double-attack","name":"雙攻%（依強化等級）","statKey":"doubleAttackPct","tierValuesPct":[0.02,0.04,0.06,0.08,0.1,0.12,0.14,0.16,0.18,0.2],"multipliesByEnhancementLevel":true},
+      {"id":"enhancement-crit-damage","name":"致命傷害%（依強化等級）","statKey":"critDamagePct","tierValuesPct":[0.02,0.04,0.06,0.08,0.1,0.12,0.14,0.16,0.18,0.2],"multipliesByEnhancementLevel":true},
+      {"id":"enhancement-all-skill","name":"所有技能傷害%（依強化等級）","statKey":"allSkillDamagePct","tierValuesPct":[0.02,0.04,0.06,0.08,0.1,0.12,0.14,0.16,0.18,0.2],"multipliesByEnhancementLevel":true},
+      {"id":"bleed-damage","name":"流血%","statKey":"bleedDamagePct","tierValuesPct":[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1],"multipliesByEnhancementLevel":false},
+      {"id":"double-attack","name":"雙攻%","statKey":"doubleAttackPct","tierValuesPct":[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1],"multipliesByEnhancementLevel":false},
+      {"id":"full-health-kill","name":"100%血殺%","statKey":"fullHealthKillDamagePct","tierValuesPct":[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1],"multipliesByEnhancementLevel":false},
+      {"id":"polarization","name":"兩極化%","statKey":"polarizationPct","tierValuesPct":[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1],"multipliesByEnhancementLevel":false},
+      {"id":"crit-damage","name":"致命傷害%","statKey":"critDamagePct","tierValuesPct":[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1],"multipliesByEnhancementLevel":false},
+      {"id":"boss-damage","name":"Boss傷害%","statKey":"bossDamagePct","tierValuesPct":[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1],"multipliesByEnhancementLevel":false},
+      {"id":"transcendence-skill-damage","name":"超越技傷%","statKey":"transcendenceSkillDamagePct","tierValuesPct":[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1],"multipliesByEnhancementLevel":false},
+      {"id":"strong-skill-damage","name":"強烈技傷%","statKey":"strongSkillDamagePct","tierValuesPct":[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1],"multipliesByEnhancementLevel":false},
+      {"id":"all-skill-damage","name":"所有技能傷害%","statKey":"allSkillDamagePct","tierValuesPct":[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1],"multipliesByEnhancementLevel":false},
+      {"id":"defense-ignore","name":"無視防禦%","statKey":"defenseIgnorePct","tierValuesPct":[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1],"multipliesByEnhancementLevel":false},
+      {"id":"crit-rate","name":"致命一擊機率%","statKey":"critRatePct","tierValuesPct":[0.3,0.4,0.5,0.6,0.7,0.8,0.9,1,1.1,1.2],"multipliesByEnhancementLevel":false},
+      {"id":"extremization","name":"極大化%","statKey":"extremizationPct","tierValuesPct":[0.3,0.4,0.5,0.6,0.7,0.8,0.9,1,1.1,1.2],"multipliesByEnhancementLevel":false},
+      {"id":"unrelated-damage","name":"無關傷害","tierValuesPct":[],"multipliesByEnhancementLevel":false}
+    ],
+    "magazines": [
+      {
+        "id": "super-extreme-slow",
+        "name": "超級彈匣[極度緩慢]",
+        "statKey": "multiplicativeDamagePct",
+        "levelValuesPct": [0.5,1,1.5,2,2.5,3],
+        "otherEffects": ["使用石頭蘋果或巨人石頭蘋果時，受到的傷害降低0.5%～3%","使用疾風蘋果或疾風仙女座蘋果時，動作速度增加0.5%～3%"],
+        "medalGroup": "super"
+      },
+      {"id":"super-booster","name":"超級彈匣[推進器]","baseStats":{"polarizationPct":-10},"levelStatKey":"superAdaptabilityPct","levelValuesPct":[0.5,1,1.5,2,3,4],"otherEffects":["兩極化-10%，增加超適應力"],"medalGroup":"super"},
+      {"id":"combat-type-i","name":"戰鬥彈匣Type - I","statKey":"bleedDamagePct","levelValuesPct":[0.5,1,1.5,2,2.5,3],"otherEffects":["流血%"],"medalGroup":"classic-combat"},
+      {"id":"combat-type-ii","name":"戰鬥彈匣Type - II","statKey":"allSkillDamagePct","levelValuesPct":[0.5,1,1.5,2,2.5,3],"otherEffects":["所有技能傷害%"],"medalGroup":"classic-combat"},
+      {
+        "id": "combat-type-iii",
+        "name": "戰鬥彈匣Type - III",
+        "statKey": "transcendenceSkillDamagePct",
+        "additionalLevelStatKeys": ["strongSkillDamagePct"],
+        "levelValuesPct": [0.5,1,1.5,2,2.5,3],
+        "otherEffects": ["強烈技傷%","超越技傷%"],
+        "medalGroup": "classic-combat"
+      },
+      {"id":"combat-type-iv","name":"戰鬥彈匣Type - IV","statKey":"critDamagePct","levelValuesPct":[0.5,1,1.5,2,2.5,3],"otherEffects":["致命傷害%"],"medalGroup":"classic-combat"},
+      {"id":"combat-type-v","name":"戰鬥彈匣Type - V","statKey":"bossDamagePct","levelValuesPct":[0.5,1,1.5,2,2.5,3],"otherEffects":["Boss傷害%"],"medalGroup":"classic-combat"},
+      {"id":"classic-type-i","name":"經典彈匣Type - I","statKey":"polarizationPct","levelValuesPct":[0.5,1,1.5,2,2.5,3],"otherEffects":["兩極化%"],"medalGroup":"classic-combat"},
+      {"id":"support-type-i","name":"支援彈匣I","fixedLevel":1,"levelValuesPct":[0,0,0,0,0,0],"otherEffects":["僅供格雷特的勳章效果計數，本身不提供傷害屬性"],"medalGroup":"support"},
+      {"id":"support-type-ii","name":"支援彈匣II","fixedLevel":1,"levelValuesPct":[0,0,0,0,0,0],"otherEffects":["僅供格雷特的勳章效果計數，本身不提供傷害屬性"],"medalGroup":"support"},
+      {"id":"super-type-i","name":"超級彈匣I","fixedLevel":1,"levelValuesPct":[0,0,0,0,0,0],"otherEffects":["僅供格雷特的勳章效果計數，本身不提供傷害屬性"],"medalGroup":"super"},
+      {"id":"super-type-ii","name":"超級彈匣II","fixedLevel":1,"levelValuesPct":[0,0,0,0,0,0],"otherEffects":["僅供格雷特的勳章效果計數，本身不提供傷害屬性"],"medalGroup":"super"}
+    ],
+    "levelLabels": ["Lv.1","Lv.2","Lv.3","Lv.4","Lv.5","Lv.6"],
+    "fields": [
+      {
+        "part": "Upper",
+        "transformFields": [
+          {"attributeField":"Innerwear.Upper.Transform.1.Attribute","valueField":"Innerwear.Upper.Transform.1.Value"},
+          {"attributeField":"Innerwear.Upper.Transform.2.Attribute","valueField":"Innerwear.Upper.Transform.2.Value"},
+          {"attributeField":"Innerwear.Upper.Transform.3.Attribute","valueField":"Innerwear.Upper.Transform.3.Value"}
+        ],
+        "magazineField": "Innerwear.Upper.Magazine.Type",
+        "magazineLevelField": "Innerwear.Upper.Magazine.Level",
+        "wearSet": "shared",
+        "slotId": "upper"
+      },
+      {
+        "part": "Lowerwear",
+        "transformFields": [
+          {"attributeField":"Innerwear.Lowerwear.Transform.1.Attribute","valueField":"Innerwear.Lowerwear.Transform.1.Value"},
+          {"attributeField":"Innerwear.Lowerwear.Transform.2.Attribute","valueField":"Innerwear.Lowerwear.Transform.2.Value"},
+          {"attributeField":"Innerwear.Lowerwear.Transform.3.Attribute","valueField":"Innerwear.Lowerwear.Transform.3.Value"}
+        ],
+        "magazineField": "Innerwear.Lowerwear.Magazine.Type",
+        "magazineLevelField": "Innerwear.Lowerwear.Magazine.Level",
+        "wearSet": "lowerwearA",
+        "slotId": "lowerwear"
+      },
+      {
+        "part": "LowerwearAlternative",
+        "transformFields": [
+          {"attributeField":"Innerwear.LowerwearAlternative.Transform.1.Attribute","valueField":"Innerwear.LowerwearAlternative.Transform.1.Value"},
+          {"attributeField":"Innerwear.LowerwearAlternative.Transform.2.Attribute","valueField":"Innerwear.LowerwearAlternative.Transform.2.Value"},
+          {"attributeField":"Innerwear.LowerwearAlternative.Transform.3.Attribute","valueField":"Innerwear.LowerwearAlternative.Transform.3.Value"}
+        ],
+        "magazineField": "Innerwear.LowerwearAlternative.Magazine.Type",
+        "magazineLevelField": "Innerwear.LowerwearAlternative.Magazine.Level",
+        "wearSet": "lowerwearB",
+        "enabledBy": "Lowerwear.Alternative.Enabled",
+        "slotId": "lowerwearAlternative"
+      },
+      {
+        "part": "Gloves",
+        "transformFields": [
+          {"attributeField":"Innerwear.Gloves.Transform.1.Attribute","valueField":"Innerwear.Gloves.Transform.1.Value"},
+          {"attributeField":"Innerwear.Gloves.Transform.2.Attribute","valueField":"Innerwear.Gloves.Transform.2.Value"},
+          {"attributeField":"Innerwear.Gloves.Transform.3.Attribute","valueField":"Innerwear.Gloves.Transform.3.Value"}
+        ],
+        "magazineField": "Innerwear.Gloves.Magazine.Type",
+        "magazineLevelField": "Innerwear.Gloves.Magazine.Level",
+        "wearSet": "shared",
+        "slotId": "gloves"
+      },
+      {
+        "part": "Shoes",
+        "transformFields": [
+          {"attributeField":"Innerwear.Shoes.Transform.1.Attribute","valueField":"Innerwear.Shoes.Transform.1.Value"},
+          {"attributeField":"Innerwear.Shoes.Transform.2.Attribute","valueField":"Innerwear.Shoes.Transform.2.Value"},
+          {"attributeField":"Innerwear.Shoes.Transform.3.Attribute","valueField":"Innerwear.Shoes.Transform.3.Value"}
+        ],
+        "magazineField": "Innerwear.Shoes.Magazine.Type",
+        "magazineLevelField": "Innerwear.Shoes.Magazine.Level",
+        "wearSet": "shared",
+        "slotId": "shoes"
+      }
+    ]
+  },
+  "other-effect-options.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-09-25",
+    "consumables": [
+      {"id":"consumable-2","name":"適應靈藥","stats":{"adaptabilityPct":3},"status":"mapped"},
+      {"id":"consumable-3","name":"天上甜點","stats":{"multiplicativeDamagePct":5},"status":"mapped"},
+      {"id":"consumable-4","name":"巨人靈藥","stats":{"critRatePct":30},"status":"mapped"},
+      {"id":"consumable-5","name":"其他","stats":{},"status":"mapped"}
+    ],
+    "environments": [
+      {"id":"location-2","name":"小屋/溫泉","stats":{"critRatePct":5,"extremizationPct":5}},
+      {"id":"location-3","name":"強化小屋","stats":{"critRatePct":5,"extremizationPct":5,"bossDamagePct":2}},
+      {"id":"location-4","name":"集合地","stats":{"bossDamagePct":2,"adaptabilityPct":2}},
+      {"id":"location-coexistence-festival","name":"共存節","stats":{"multiplicativeDamagePct":5,"adaptabilityPct":3}}
+    ],
+    "titles": [{"id":"title-pure","name":"純淨","stats":{"multiplicativeDamagePct":18,"superAdaptabilityPct":0}},{"id":"title-dogma","name":"Dogma","stats":{"multiplicativeDamagePct":25,"superAdaptabilityPct":5}}],
+    "guildFountain": [
+      {
+        "stage": 2,
+        "options": [
+          {"id":"guild-fountain-2-2","name":"致命一擊+1%","stats":{"critRatePct":1}},
+          {"id":"guild-fountain-2-3","name":"致命一擊+2%","stats":{"critRatePct":2}},
+          {"id":"guild-fountain-2-4","name":"致命一擊+3%","stats":{"critRatePct":3}},
+          {"id":"guild-fountain-2-5","name":"致命一擊+4%","stats":{"critRatePct":4}},
+          {"id":"guild-fountain-2-6","name":"致命一擊+5%","stats":{"critRatePct":5}},
+          {"id":"guild-fountain-2-7","name":"極大化+1%","stats":{"extremizationPct":1}},
+          {"id":"guild-fountain-2-8","name":"極大化+2%","stats":{"extremizationPct":2}},
+          {"id":"guild-fountain-2-9","name":"極大化+3%","stats":{"extremizationPct":3}},
+          {"id":"guild-fountain-2-10","name":"極大化+4%","stats":{"extremizationPct":4}},
+          {"id":"guild-fountain-2-11","name":"極大化+5%","stats":{"extremizationPct":5}},
+          {"id":"guild-fountain-2-12","name":"無關傷害","stats":{}}
+        ],
+        "settingKey": "GuildFountain.Stage2"
+      },
+      {
+        "stage": 3,
+        "options": [
+          {"id":"guild-fountain-3-2","name":"攻擊力+40","stats":{"physicalAttack":40,"magicalAttack":40}},
+          {"id":"guild-fountain-3-3","name":"攻擊力+80","stats":{"physicalAttack":80,"magicalAttack":80}},
+          {"id":"guild-fountain-3-4","name":"攻擊力+120","stats":{"physicalAttack":120,"magicalAttack":120}},
+          {"id":"guild-fountain-3-5","name":"攻擊力+160","stats":{"physicalAttack":160,"magicalAttack":160}},
+          {"id":"guild-fountain-3-6","name":"攻擊力+200","stats":{"physicalAttack":200,"magicalAttack":200}},
+          {"id":"guild-fountain-3-7","name":"雙攻+0.6%","stats":{"doubleAttackPct":0.6}},
+          {"id":"guild-fountain-3-8","name":"雙攻+1.2%","stats":{"doubleAttackPct":1.2}},
+          {"id":"guild-fountain-3-9","name":"雙攻+1.8%","stats":{"doubleAttackPct":1.8}},
+          {"id":"guild-fountain-3-10","name":"雙攻+2.4%","stats":{"doubleAttackPct":2.4}},
+          {"id":"guild-fountain-3-11","name":"雙攻+3%","stats":{"doubleAttackPct":3}},
+          {"id":"guild-fountain-3-12","name":"Boss傷害+1%","stats":{"bossDamagePct":1}},
+          {"id":"guild-fountain-3-13","name":"Boss傷害+2%","stats":{"bossDamagePct":2}},
+          {"id":"guild-fountain-3-14","name":"Boss傷害+3%","stats":{"bossDamagePct":3}},
+          {"id":"guild-fountain-3-15","name":"Boss傷害+4%","stats":{"bossDamagePct":4}},
+          {"id":"guild-fountain-3-16","name":"Boss傷害+5%","stats":{"bossDamagePct":5}},
+          {"id":"guild-fountain-3-17","name":"無關傷害","stats":{}}
+        ],
+        "settingKey": "GuildFountain.Stage3"
+      },
+      {
+        "stage": 4,
+        "options": [
+          {"id":"guild-fountain-4-2","name":"所有技能傷害+0.6%","stats":{"allSkillDamagePct":0.6}},
+          {"id":"guild-fountain-4-3","name":"所有技能傷害+1.2%","stats":{"allSkillDamagePct":1.2}},
+          {"id":"guild-fountain-4-4","name":"所有技能傷害+1.8%","stats":{"allSkillDamagePct":1.8}},
+          {"id":"guild-fountain-4-5","name":"所有技能傷害+2.4%","stats":{"allSkillDamagePct":2.4}},
+          {"id":"guild-fountain-4-6","name":"所有技能傷害+3%","stats":{"allSkillDamagePct":3}},
+          {"id":"guild-fountain-4-7","name":"致命傷害+0.6%","stats":{"critDamagePct":0.6}},
+          {"id":"guild-fountain-4-8","name":"致命傷害+1.2%","stats":{"critDamagePct":1.2}},
+          {"id":"guild-fountain-4-9","name":"致命傷害+1.8%","stats":{"critDamagePct":1.8}},
+          {"id":"guild-fountain-4-10","name":"致命傷害+2.4%","stats":{"critDamagePct":2.4}},
+          {"id":"guild-fountain-4-11","name":"致命傷害+3%","stats":{"critDamagePct":3}},
+          {"id":"guild-fountain-4-12","name":"強者+0.6%","stats":{"strongerPct":0.6}},
+          {"id":"guild-fountain-4-13","name":"強者+1.2%","stats":{"strongerPct":1.2}},
+          {"id":"guild-fountain-4-14","name":"強者+1.8%","stats":{"strongerPct":1.8}},
+          {"id":"guild-fountain-4-15","name":"強者+2.4%","stats":{"strongerPct":2.4}},
+          {"id":"guild-fountain-4-16","name":"強者+3%","stats":{"strongerPct":3}},
+          {"id":"guild-fountain-4-17","name":"排熱+0.6%","stats":{"heatPct":0.6}},
+          {"id":"guild-fountain-4-18","name":"排熱+1.2%","stats":{"heatPct":1.2}},
+          {"id":"guild-fountain-4-19","name":"排熱+1.8%","stats":{"heatPct":1.8}},
+          {"id":"guild-fountain-4-20","name":"排熱+2.4%","stats":{"heatPct":2.4}},
+          {"id":"guild-fountain-4-21","name":"排熱+3%","stats":{"heatPct":3}},
+          {"id":"guild-fountain-4-22","name":"無關傷害","stats":{}}
+        ],
+        "settingKey": "GuildFountain.Stage4"
+      }
+    ],
+    "binaryEffects": [
+      {
+        "name": "標誌",
+        "options": [{"id":"mark-present","name":"阿利爾的特別禮物標誌","stats":{"superAdaptabilityPct":3}},{"id":"mark-challenge-mode","name":"挑戰模式標誌","stats":{"adaptabilityPct":1}},{"id":"mark-absent","name":"沒有","stats":{}}],
+        "settingKey": "Effect.Emblem"
+      }
+    ],
+    "portraitAwakening": {
+      "strongStatKey": "strongSkillDamagePct",
+      "transcendenceStatKey": "transcendenceSkillDamagePct",
+      "minPct": 1,
+      "maxPct": 5,
+      "maxTotalPct": 5,
+      "legacySettingKey": "Effect.PortraitAwakening",
+      "strongSettingKey": "Effect.PortraitAwakening.StrongSkillDamagePct",
+      "transcendenceSettingKey": "Effect.PortraitAwakening.TranscendenceSkillDamagePct"
+    },
+    "peakOptions": [{"id":"peak-option-meatbone","name":"嗜肉骨斷","stats":{"bossDamagePct":80,"skillTypeAttackPct":-24}},{"id":"peak-option-spirit-challenger","name":"精神挑戰者","stats":{"bossDamagePct":45,"skillTypeAttackPct":0}}]
+  },
+  "parameters.json": {
+    "fixedEffects": [
+      {"sourceId":"fixed-effect:master-beast","stats":{"doubleAttackPct":3}},
+      {"sourceId":"fixed-effect:raid-set","stats":{"adaptabilityPct":2}},
+      {"sourceId":"fixed-effect:weapon","stats":{"adaptabilityPct":5}},
+      {"sourceId":"fixed-effect:title-adaptability","stats":{"adaptabilityPct":5}},
+      {"sourceId":"fixed-effect:title-defense-ignore","stats":{"defenseIgnorePct":5}},
+      {"sourceId":"fixed-effect:red-upper-crit-damage","stats":{"multiplicativeCritDamagePct":10}},
+      {"sourceId":"hunter-instinct","stats":{"bossDamagePct":2.5}}
+    ],
+    "optionalEffects": [
+      {"sourceId":"stage-title:suppression","stateKey":"suppressionTitleEnabled","defaultEnabled":false,"stats":{"superAdaptabilityPct":3}},
+      {"sourceId":"fixed-effect:pet-skill","stateKey":"petSkillAttackEnabled","defaultEnabled":true,"stats":{"doubleAttackPct":2}},
+      {"sourceId":"special-potion:nut-protection","stateKey":"nutProtectionPotionEnabled","defaultEnabled":false,"stats":{"multiplicativeCritDamagePct":33.33}},
+      {
+        "sourceId": "nephron-raid:grett-medal",
+        "stateKey": "nephronRaidEnabled",
+        "defaultEnabled": false,
+        "requiredSelection": {"settingKey":"Accessory.Earring","value":"accessories-grett-medal"},
+        "stats": {"multiplicativeDamagePct":3}
+      }
+    ],
+    "conditionalEffects": [{"sourceId":"fixed-effect:maestro-aura","selectorValue":"accessories-52b0a3f7e43a","stats":{"multiplicativeCritDamagePct":2},"settingKey":"Accessory.FaceTop"}],
+    "yellowBeastSpiritStoneRatePct": 8
+  },
+  "pet-effects.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-09-25",
+    "options": [
+      {"id":"pet-crit-4","name":"致命一擊+4%","stats":{"critRatePct":4}},
+      {"id":"pet-extremization-4","name":"極大化+4%","stats":{"extremizationPct":4}},
+      {"id":"pet-crit-2","name":"致命一擊+2%","stats":{"critRatePct":2}},
+      {"id":"pet-extremization-2","name":"極大化+2%","stats":{"extremizationPct":2}},
+      {"id":"pet-crit-extremization-2","name":"致命一擊+2%、極大化+2%","stats":{"critRatePct":2,"extremizationPct":2}},
+      {"id":"pet-no-effect","name":"無關傷害","stats":{}}
+    ]
+  },
+  "raid-set-effects.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-09-25",
+    "sets": [
+      {
+        "id": "raid-set-21",
+        "name": "空中要塞的遺產",
+        "implicitPieces": 0,
+        "pieceCountCap": 3,
+        "tiers": [{"requiredPieces":2,"stats":{"critRatePct":5,"bossDamagePct":7}},{"requiredPieces":3,"stats":{"polarizationPct":5,"bleedDamagePct":5}}],
+        "memberGroups": [["weapon-dragon"],["accessories-55f06471666f"],["accessories-7c03d2195006"],["accessories-9fda9b758b7f"]]
+      },
+      {
+        "id": "raid-set-18",
+        "name": "銳利的深淵",
+        "implicitPieces": 0,
+        "pieceCountCap": 3,
+        "tiers": [{"requiredPieces":2,"stats":{"bossDamagePct":5}},{"requiredPieces":3,"stats":{"polarizationPct":3,"bleedDamagePct":3}}],
+        "memberGroups": [["weapon-abyss"],["accessories-c26cb94abffc"],["accessories-4d58c9af9855"],["accessories-dream-wrapped-breath"]]
+      },
+      {
+        "id": "raid-set-12",
+        "name": "12襲擊套效",
+        "implicitPieces": 0,
+        "pieceCountCap": 3,
+        "tiers": [{"requiredPieces":2,"stats":{"bossDamagePct":5}},{"requiredPieces":3,"stats":{"polarizationPct":5}}],
+        "memberGroups": [["accessories-6903afb73192"],["accessories-5267ea0433a4"]]
+      }
+    ]
+  },
+  "resonance-effects.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-09-25",
+    "effects": [
+      {"id":"resonance-double-attack","name":"雙攻","multiplier":10,"stats":{"physicalAttack":1,"magicalAttack":1},"settingKey":"Resonance.AllATK.Points"},
+      {"id":"resonance-skill-damage","name":"技傷","multiplier":0.35,"stats":{"transcendenceSkillDamagePct":1,"strongSkillDamagePct":1},"settingKey":"Resonance.TranscendenceSkillDMG.Points"},
+      {"id":"resonance-polarization","name":"兩極","multiplier":0.15,"stats":{"polarizationPct":1},"settingKey":"Resonance.Polarization.Points"},
+      {"id":"resonance-boss-damage","name":"B傷","multiplier":0.3,"stats":{"bossDamagePct":1},"settingKey":"Resonance.BossDMG.Points"},
+      {"id":"resonance-adaptability","name":"適應","multiplier":0.07,"stats":{"adaptabilityPct":1},"settingKey":"Resonance.Adapt.Points"},
+      {"id":"resonance-cooldown-reduction","name":"冷卻減少","multiplier":0.2,"stats":{"cooldownReductionPct":1},"settingKey":"Resonance.CooldownReduction.Points"}
+    ]
+  },
+  "spirit-record-effects.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-09-25",
+    "defaultMaxedStats": {
+      "physicalAttack": 400,
+      "magicalAttack": 400,
+      "doubleAttackPct": 3.75,
+      "critRatePct": 5,
+      "extremizationPct": 5,
+      "critDamagePct": 1.5,
+      "bossDamagePct": 5,
+      "polarizationPct": 1.2,
+      "transcendenceSkillDamagePct": 3,
+      "strongSkillDamagePct": 3,
+      "allSkillDamagePct": 1,
+      "adaptabilityPct": 1,
+      "defenseIgnorePct": 1.2,
+      "cooldownReductionPct": 2
+    },
+    "branchBonuses": [
+      {
+        "name": "1支線",
+        "eligibleClasses": ["KE","AS","AN","FB","CU","CC","VI","ES","DB","CT","TB","RI","EW","LI","GB"],
+        "statKey": "allSkillDamagePct",
+        "thresholds": [{"minimumCount":6,"value":5},{"minimumCount":3,"value":3}],
+        "otherwiseValue": "count"
+      },
+      {
+        "name": "2支線",
+        "eligibleClasses": ["RM","OZ","DaB","RH","CE","FP","BR","FL","DN","IN","BMa","BL","RS","CEL","AV"],
+        "statKey": "allSkillDamagePct",
+        "thresholds": [{"minimumCount":6,"value":5},{"minimumCount":3,"value":3}],
+        "otherwiseValue": "count"
+      },
+      {
+        "name": "3支線",
+        "eligibleClasses": ["IM","MM","TW","NI","CS","CeT","SH","BQ","MP","DA","MN","HE","NL","NP","AC"],
+        "statKey": "allSkillDamagePct",
+        "thresholds": [{"minimumCount":6,"value":5},{"minimumCount":3,"value":3}],
+        "otherwiseValue": "count"
+      },
+      {
+        "name": "4支線",
+        "eligibleClasses": ["GE","LA","PR","RE","CA","DiA","SU","AD","DE","OM","PO","BI","TP","MO","MI"],
+        "statKey": "allSkillDamagePct",
+        "thresholds": [{"minimumCount":6,"value":5},{"minimumCount":3,"value":3}],
+        "otherwiseValue": "count"
+      }
+    ],
+    "traits": [
+      {"name":"納斯德研究","statKey":"cooldownReductionPct","countValues":[{"minimumCount":4,"value":4},{"minimumCount":2,"value":2}],"otherwiseValue":0},
+      {"name":"敏銳","statKey":"polarizationPct","countValues":[{"count":6,"value":5},{"minimumCount":3,"value":3}],"otherwiseValue":0},
+      {"name":"巨人審判者","statKey":"strongerPct","countValues":[{"count":5,"value":5},{"minimumCount":4,"value":3},{"minimumCount":2,"value":2}],"otherwiseValue":0},
+      {"name":"動武","statKey":"heatPct","countValues":[{"count":5,"value":5},{"minimumCount":4,"value":3},{"minimumCount":2,"value":2}],"otherwiseValue":0},
+      {"name":"扭曲的視線","statKey":"bleedDamagePct","countValues":[{"minimumCount":2,"value":2}],"otherwiseValue":0},
+      {"name":"物理特化","statKey":"doubleAttackPct","attackType":"physical","countValues":[{"minimumCount":4,"value":3},{"minimumCount":2,"value":1}],"otherwiseValue":0},
+      {"name":"魔法特化","statKey":"doubleAttackPct","attackType":"magical","countValues":[{"minimumCount":4,"value":3},{"minimumCount":2,"value":1}],"otherwiseValue":0},
+      {"name":"時空","statKey":"defenseIgnorePct","countValues":[{"minimumCount":2,"value":2}],"otherwiseValue":0},
+      {"name":"魔族","statKey":"adaptabilityPct","countValues":[{"minimumCount":2,"value":2}],"otherwiseValue":0}
+    ],
+    "classSelectors": {
+      "classes": [
+        {"classCode":"KE","branch":"1支線","traits":["原始行動","貫徹正義的人"]},
+        {"classCode":"RM","branch":"2支線","traits":["屬性鍛鍊者","魔法特化"]},
+        {"classCode":"IM","branch":"3支線","traits":["警覺","巨人審判者"]},
+        {"classCode":"GE","branch":"4支線","traits":["敏銳","貫徹正義的人"]},
+        {"classCode":"AS","branch":"1支線","traits":["探索之人","屬性鍛鍊者"]},
+        {"classCode":"OZ","branch":"2支線","traits":["魔力守護","渴求"]},
+        {"classCode":"MM","branch":"3支線","traits":["物理特化","時空"]},
+        {"classCode":"LA","branch":"4支線","traits":["探索之人","渴求"]},
+        {"classCode":"AN","branch":"1支線","traits":["精靈的守護","警覺"]},
+        {"classCode":"DaB","branch":"2支線","traits":["精靈的守護","敏銳"]},
+        {"classCode":"TW","branch":"3支線","traits":["精靈的守護","物理特化"]},
+        {"classCode":"PR","branch":"4支線","traits":["精靈的守護","魔法特化"]},
+        {"classCode":"FB","branch":"1支線","traits":["原始行動","警覺"]},
+        {"classCode":"RH","branch":"2支線","traits":["魔法特化","動武"]},
+        {"classCode":"NI","branch":"3支線","traits":["痛也沒關係","巨人審判者"]},
+        {"classCode":"RE","branch":"4支線","traits":["渴求","物理特化"]},
+        {"classCode":"CU","branch":"1支線","traits":["納斯德研究","敏銳"]},
+        {"classCode":"CE","branch":"2支線","traits":["納斯德研究","探索之人"]},
+        {"classCode":"CS","branch":"3支線","traits":["納斯德研究","戰場的天使"]},
+        {"classCode":"CA","branch":"4支線","traits":["敏銳","扭曲的視線"]},
+        {"classCode":"CC","branch":"1支線","traits":["貫徹正義的人","屬性鍛鍊者"]},
+        {"classCode":"FP","branch":"2支線","traits":["警覺","魔法特化"]},
+        {"classCode":"CeT","branch":"3支線","traits":["探索之人","巨人審判者"]},
+        {"classCode":"DiA","branch":"4支線","traits":["痛也沒關係","戰場的天使"]},
+        {"classCode":"VI","branch":"1支線","traits":["貫徹正義的人","貫徹的腳步"]},
+        {"classCode":"BR","branch":"2支線","traits":["渴求","富足的腳步"]},
+        {"classCode":"SH","branch":"3支線","traits":["魔力守護","熟練的腳步"]},
+        {"classCode":"SU","branch":"4支線","traits":["痛也沒關係","交流的腳步"]},
+        {"classCode":"ES","branch":"1支線","traits":["原始行動","貫徹正義的人"]},
+        {"classCode":"FL","branch":"2支線","traits":["屬性鍛鍊者","敏銳"]},
+        {"classCode":"BQ","branch":"3支線","traits":["痛也沒關係","渴求"]},
+        {"classCode":"AD","branch":"4支線","traits":["警覺","敏銳"]},
+        {"classCode":"DB","branch":"1支線","traits":["魔法特化","動武"]},
+        {"classCode":"DN","branch":"2支線","traits":["探索之人","納斯德研究"]},
+        {"classCode":"MP","branch":"3支線","traits":["時空","渴求"]},
+        {"classCode":"OM","branch":"4支線","traits":["探索之人","物理特化"]},
+        {"classCode":"CT","branch":"1支線","traits":["魔族","物理特化"]},
+        {"classCode":"IN","branch":"2支線","traits":["魔族","敏銳"]},
+        {"classCode":"DA","branch":"3支線","traits":["魔族","渴求"]},
+        {"classCode":"DE","branch":"4支線","traits":["魔族","痛也沒關係"]},
+        {"classCode":"TB","branch":"1支線","traits":["敏銳","巨人審判者"]},
+        {"classCode":"BMa","branch":"2支線","traits":["物理特化","渴求"]},
+        {"classCode":"MN","branch":"3支線","traits":["警覺","戰場的天使"]},
+        {"classCode":"PO","branch":"4支線","traits":["機械工學","探索之人"]},
+        {"classCode":"RI","branch":"1支線","traits":["貫徹正義的人","巨人審判者"]},
+        {"classCode":"BL","branch":"2支線","traits":["魔法特化","痛也沒關係"]},
+        {"classCode":"HE","branch":"3支線","traits":["時空","渴求"]},
+        {"classCode":"BI","branch":"4支線","traits":["渴求","扭曲的視線"]},
+        {"classCode":"EW","branch":"1支線","traits":["動武","敏銳"]},
+        {"classCode":"RS","branch":"2支線","traits":["魔力守護","痛也沒關係"]},
+        {"classCode":"NL","branch":"3支線","traits":["物理特化","菈比的朋友"]},
+        {"classCode":"TP","branch":"4支線","traits":["魔法特化","調皮王"]},
+        {"classCode":"LI","branch":"1支線","traits":["警覺","物理特化"]},
+        {"classCode":"CEL","branch":"2支線","traits":["探索之人","巨人審判者"]},
+        {"classCode":"NP","branch":"3支線","traits":["痛也沒關係","敏銳"]},
+        {"classCode":"MO","branch":"4支線","traits":["巨人審判者","扭曲的視線"]},
+        {"classCode":"GB","branch":"1支線","traits":["納斯德研究","巨人審判者"]},
+        {"classCode":"AV","branch":"2支線","traits":["物理特化","痛也沒關係"]},
+        {"classCode":"AC","branch":"3支線","traits":["魔法特化","敏銳"]},
+        {"classCode":"MI","branch":"4支線","traits":["渴求","扭曲的視線"]}
+      ],
+      "settingKeys": ["SpiritRecord.Class.1","SpiritRecord.Class.2","SpiritRecord.Class.3","SpiritRecord.Class.4","SpiritRecord.Class.5","SpiritRecord.Class.6"]
+    }
+  },
+  "weapon-appraisals.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-09-25",
+    "groups": {
+      "primary": {
+        "options": [
+          {"id":"weapon-appraisal-a-2","name":"攻擊力等級+4","stats":{"attackLevel":4}},
+          {"id":"weapon-appraisal-a-3","name":"攻擊力等級+3.5","stats":{"attackLevel":3.5}},
+          {"id":"weapon-appraisal-a-4","name":"攻擊力等級+3","stats":{"attackLevel":3}},
+          {"id":"weapon-appraisal-a-5","name":"致命一擊+8%","stats":{"critRatePct":8}},
+          {"id":"weapon-appraisal-a-6","name":"致命一擊+7%","stats":{"critRatePct":7}},
+          {"id":"weapon-appraisal-a-7","name":"致命一擊+6%","stats":{"critRatePct":6}},
+          {"id":"weapon-appraisal-a-8","name":"極大化+8%","stats":{"extremizationPct":8}},
+          {"id":"weapon-appraisal-a-9","name":"極大化+7%","stats":{"extremizationPct":7}},
+          {"id":"weapon-appraisal-a-10","name":"極大化+6%","stats":{"extremizationPct":6}},
+          {"id":"weapon-appraisal-a-11","name":"無關傷害","stats":{}}
+        ],
+        "settingKey": "Weapon.Appraisal.Primary"
+      },
+      "additionalA": {
+        "options": [
+          {"id":"weapon-appraisal-b-2","name":"攻擊力等級+3.25","stats":{"attackLevel":3.25}},
+          {"id":"weapon-appraisal-b-3","name":"攻擊力等級+2.75","stats":{"attackLevel":2.75}},
+          {"id":"weapon-appraisal-b-4","name":"攻擊力等級+2.25","stats":{"attackLevel":2.25}},
+          {"id":"weapon-appraisal-b-5","name":"致命一擊+6.5%","stats":{"critRatePct":6.5}},
+          {"id":"weapon-appraisal-b-6","name":"致命一擊+5.5%","stats":{"critRatePct":5.5}},
+          {"id":"weapon-appraisal-b-7","name":"致命一擊+4.5%","stats":{"critRatePct":4.5}},
+          {"id":"weapon-appraisal-b-8","name":"極大化+6.5%","stats":{"extremizationPct":6.5}},
+          {"id":"weapon-appraisal-b-9","name":"極大化+5.5%","stats":{"extremizationPct":5.5}},
+          {"id":"weapon-appraisal-b-10","name":"極大化+4.5%","stats":{"extremizationPct":4.5}},
+          {"id":"weapon-appraisal-b-11","name":"無關傷害","stats":{}}
+        ],
+        "settingKey": "Weapon.Appraisal.Additional1"
+      },
+      "additionalB": {
+        "options": [
+          {"id":"weapon-appraisal-b-2","name":"攻擊力等級+3.25","stats":{"attackLevel":3.25}},
+          {"id":"weapon-appraisal-b-3","name":"攻擊力等級+2.75","stats":{"attackLevel":2.75}},
+          {"id":"weapon-appraisal-b-4","name":"攻擊力等級+2.25","stats":{"attackLevel":2.25}},
+          {"id":"weapon-appraisal-b-5","name":"致命一擊+6.5%","stats":{"critRatePct":6.5}},
+          {"id":"weapon-appraisal-b-6","name":"致命一擊+5.5%","stats":{"critRatePct":5.5}},
+          {"id":"weapon-appraisal-b-7","name":"致命一擊+4.5%","stats":{"critRatePct":4.5}},
+          {"id":"weapon-appraisal-b-8","name":"極大化+6.5%","stats":{"extremizationPct":6.5}},
+          {"id":"weapon-appraisal-b-9","name":"極大化+5.5%","stats":{"extremizationPct":5.5}},
+          {"id":"weapon-appraisal-b-10","name":"極大化+4.5%","stats":{"extremizationPct":4.5}},
+          {"id":"weapon-appraisal-b-11","name":"無關傷害","stats":{}}
+        ],
+        "settingKey": "Weapon.Appraisal.Additional2"
+      }
+    }
+  },
+  "weapon-grade-options.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-09-25",
+    "options": [{"id":"weapon-grade-brilliant","name":"燦爛","stats":{"doubleAttackPct":22.5,"attackLevel":13.5}},{"id":"weapon-grade-abyss","name":"深淵","stats":{"doubleAttackPct":31.5,"attackLevel":18}}],
+    "colorGroups": [
+      {
+        "id": "red",
+        "name": "紅色魔力石",
+        "options": [
+          {"id":"red-attack-level-1-5","name":"攻擊力等級+1.5","stats":{"attackLevel":1.5}},
+          {"id":"red-attack-level-1-75","name":"攻擊力等級+1.75","stats":{"attackLevel":1.75}},
+          {"id":"red-attack-level-2","name":"攻擊力等級+2","stats":{"attackLevel":2}}
+        ],
+        "presetByGrade": {"weapon-grade-brilliant":"red-attack-level-1-5","weapon-grade-abyss":"red-attack-level-2"},
+        "settingKeys": [
+          "Weapon.MagicStone.Red.1",
+          "Weapon.MagicStone.Red.2",
+          "Weapon.MagicStone.Red.3",
+          "Weapon.MagicStone.Red.4",
+          "Weapon.MagicStone.Red.5",
+          "Weapon.MagicStone.Red.6",
+          "Weapon.MagicStone.Red.7",
+          "Weapon.MagicStone.Red.8",
+          "Weapon.MagicStone.Red.9"
+        ]
+      },
+      {
+        "id": "blue",
+        "name": "藍色魔力石",
+        "options": [
+          {"id":"blue-double-attack-1-5","name":"攻擊力+1.5%","stats":{"doubleAttackPct":1.5}},
+          {"id":"blue-double-attack-1-75","name":"攻擊力+1.75%","stats":{"doubleAttackPct":1.75}},
+          {"id":"blue-double-attack-2","name":"攻擊力+2%","stats":{"doubleAttackPct":2}}
+        ],
+        "presetByGrade": {"weapon-grade-brilliant":"blue-double-attack-1-5","weapon-grade-abyss":"blue-double-attack-2"},
+        "settingKeys": [
+          "Weapon.MagicStone.Blue.1",
+          "Weapon.MagicStone.Blue.2",
+          "Weapon.MagicStone.Blue.3",
+          "Weapon.MagicStone.Blue.4",
+          "Weapon.MagicStone.Blue.5",
+          "Weapon.MagicStone.Blue.6",
+          "Weapon.MagicStone.Blue.7",
+          "Weapon.MagicStone.Blue.8",
+          "Weapon.MagicStone.Blue.9"
+        ]
+      },
+      {
+        "id": "yellow",
+        "name": "黃色魔力石",
+        "options": [
+          {"id":"yellow-attack-level-1","name":"攻擊力等級+1","stats":{"attackLevel":1}},
+          {"id":"yellow-double-attack-1","name":"攻擊力+1%","stats":{"doubleAttackPct":1}},
+          {"id":"yellow-crit-damage-1-5","name":"致命一擊傷害+1.5%","stats":{"critDamagePct":1.5}},
+          {"id":"yellow-attack-level-1-25","name":"攻擊力等級+1.25","stats":{"attackLevel":1.25}},
+          {"id":"yellow-double-attack-1-25","name":"攻擊力+1.25%","stats":{"doubleAttackPct":1.25}},
+          {"id":"yellow-attack-level-1-5","name":"攻擊力等級+1.5","stats":{"attackLevel":1.5}},
+          {"id":"yellow-double-attack-1-5","name":"攻擊力+1.5%","stats":{"doubleAttackPct":1.5}},
+          {"id":"yellow-crit-damage-1-6","name":"致命一擊傷害+1.6%","stats":{"critDamagePct":1.6}},
+          {"id":"yellow-crit-damage-1-7","name":"致命一擊傷害+1.7%","stats":{"critDamagePct":1.7}}
+        ],
+        "presetByGrade": {"weapon-grade-brilliant":"yellow-double-attack-1","weapon-grade-abyss":"yellow-double-attack-1-5"},
+        "settingKeys": [
+          "Weapon.MagicStone.Yellow.1",
+          "Weapon.MagicStone.Yellow.2",
+          "Weapon.MagicStone.Yellow.3",
+          "Weapon.MagicStone.Yellow.4",
+          "Weapon.MagicStone.Yellow.5",
+          "Weapon.MagicStone.Yellow.6",
+          "Weapon.MagicStone.Yellow.7",
+          "Weapon.MagicStone.Yellow.8",
+          "Weapon.MagicStone.Yellow.9"
+        ]
+      }
+    ],
+    "settingKey": "Weapon.MagicStone.Grade"
+  },
+  "weapon-growth.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-09-25",
+    "weapons": [{"id":"weapon-abyss","name":"深淵暗鬼"},{"id":"weapon-dragon","name":"死龍遺言"}],
+    "levels": [
+      {"id":"weapon-growth-0","name":"Lv.0","stats":{}},
+      {"id":"weapon-growth-1","name":"Lv.1","stats":{"allSkillDamagePct":15}},
+      {"id":"weapon-growth-2","name":"Lv.2","stats":{"allSkillDamagePct":15,"attackLevel":15}},
+      {"id":"weapon-growth-3","name":"Lv.3","stats":{"allSkillDamagePct":15,"attackLevel":20}},
+      {"id":"weapon-growth-4","name":"Lv.4","stats":{"allSkillDamagePct":20,"attackLevel":20}},
+      {"id":"weapon-growth-5","name":"Lv.5","stats":{"allSkillDamagePct":20,"attackLevel":25}},
+      {"id":"weapon-growth-6","name":"Lv.6","stats":{"allSkillDamagePct":20,"attackLevel":25}}
+    ],
+    "settingKey": "Weapon.Growth",
+    "abyss": {
+      "schemaVersion": 2,
+      "settingKey": "Weapon.AbyssGrowth",
+      "attackLevelOffset": 35,
+      "levels": [
+        {"id":"abyss-weapon-growth-0","name":"Lv.0","stats":{}},
+        {"id":"abyss-weapon-growth-1","name":"Lv.1","stats":{"allSkillDamagePct":10}},
+        {"id":"abyss-weapon-growth-2","name":"Lv.2","stats":{"allSkillDamagePct":10,"attackLevel":10}},
+        {"id":"abyss-weapon-growth-3","name":"Lv.3","stats":{"allSkillDamagePct":15,"attackLevel":10}},
+        {"id":"abyss-weapon-growth-4","name":"Lv.4","stats":{"allSkillDamagePct":15,"attackLevel":15}},
+        {"id":"abyss-weapon-growth-5","name":"Lv.5","stats":{"allSkillDamagePct":20,"attackLevel":20}}
+      ],
+      "enhancementMilestones": [{"level":10,"stats":{"doubleAttackPct":12}},{"level":11,"stats":{"polarizationPct":10}},{"level":12,"stats":{"attackLevel":12}},{"level":13,"stats":{"critDamagePct":10}}]
+    }
+  },
+  "weapon-transformations.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-09-25",
+    "options": ["雙攻%","雙攻% × 強化","攻擊力等級 × 強化","技能傷害% × 強化","致命傷害% × 強化","致命傷害%","Boss傷害%","兩極化%","強烈技傷%","超越技傷%","技能傷害%","流血%","攻擊力等級","無視防禦%"],
+    "slots": [
+      {"choiceField":"Weapon.Transform.1.Stat","valueField":"Weapon.Transform.1.Value"},
+      {"choiceField":"Weapon.Transform.2.Stat","valueField":"Weapon.Transform.2.Value"},
+      {"choiceField":"Weapon.Transform.3.Stat","valueField":"Weapon.Transform.3.Value"},
+      {"choiceField":"Weapon.Transform.4.Stat","valueField":"Weapon.Transform.4.Value"}
+    ],
+    "rules": [
+      {"choice":"雙攻% × 強化","statKey":"doubleAttackPct","valueMultiplier":100,"scaleByEnhancement":true,"label":"攻擊力% × 強化","minRoll":0.8,"maxRoll":1.5,"step":0.1},
+      {"choice":"攻擊力等級 × 強化","statKey":"attackLevel","valueMultiplier":1,"scaleByEnhancement":true,"label":"攻擊力等級 × 強化","minRoll":0.8,"maxRoll":1.5,"step":0.1},
+      {"choice":"技能傷害% × 強化","statKey":"allSkillDamagePct","valueMultiplier":100,"scaleByEnhancement":true,"label":"所有技能傷害 × 強化","minRoll":0.8,"maxRoll":1.5,"step":0.1},
+      {"choice":"致命傷害% × 強化","statKey":"critDamagePct","valueMultiplier":100,"scaleByEnhancement":true,"label":"致命一擊傷害 × 強化","minRoll":0.8,"maxRoll":1.5,"step":0.1},
+      {"choice":"雙攻%","statKey":"doubleAttackPct","valueMultiplier":100,"label":"攻擊力%","minRoll":6,"maxRoll":13,"step":1},
+      {"choice":"攻擊力等級","statKey":"attackLevel","valueMultiplier":1,"label":"攻擊力等級","minRoll":6,"maxRoll":13,"step":1},
+      {"choice":"技能傷害%","statKey":"allSkillDamagePct","valueMultiplier":100,"label":"所有技能傷害","minRoll":6,"maxRoll":13,"step":1},
+      {"choice":"致命傷害%","statKey":"critDamagePct","valueMultiplier":100,"label":"致命一擊傷害","minRoll":6,"maxRoll":13,"step":1},
+      {"choice":"兩極化%","statKey":"polarizationPct","valueMultiplier":100,"label":"兩極化","minRoll":5,"maxRoll":12,"step":1},
+      {"choice":"流血%","statKey":"bleedDamagePct","valueMultiplier":100,"label":"流血","minRoll":5,"maxRoll":12,"step":1},
+      {"choice":"強烈技傷%","statKey":"strongSkillDamagePct","valueMultiplier":100,"label":"強烈技能傷害","minRoll":6,"maxRoll":13,"step":1},
+      {"choice":"超越技傷%","statKey":"transcendenceSkillDamagePct","valueMultiplier":100,"label":"超越技能傷害","minRoll":6,"maxRoll":13,"step":1},
+      {"choice":"Boss傷害%","statKey":"bossDamagePct","valueMultiplier":100,"label":"Boss 傷害增加","minRoll":8,"maxRoll":15,"step":1},
+      {"choice":"無視防禦%","statKey":"defenseIgnorePct","valueMultiplier":100,"label":"無視防禦","minRoll":4.5,"maxRoll":8,"step":0.5}
+    ],
+    "enhancementField": "Weapon.ENHC"
+  },
+  "equipment/accessories.json": {
+    "schemaVersion": 1,
+    "items": [
+      {
+        "id": "accessories-55f06471666f",
+        "name": "Type-Q女王的勳章",
+        "slotId": "weaponAccessory",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"allSkillDamagePct":18},
+        "effects": [],
+        "appraisal": {"canAppraise":null,"effectCount":null}
+      },
+      {
+        "id": "accessories-c26cb94abffc",
+        "name": "暗鬼的徽章",
+        "slotId": "weaponAccessory",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"allSkillDamagePct":15},
+        "effects": [],
+        "appraisal": {"canAppraise":null,"effectCount":null}
+      },
+      {
+        "id": "accessories-6903afb73192",
+        "name": "火魔的印記",
+        "slotId": "weaponAccessory",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"allSkillDamagePct":10},
+        "effects": [],
+        "appraisal": {"canAppraise":null,"effectCount":null}
+      },
+      {
+        "id": "accessories-corrupted-thorn-horn",
+        "name": "被侵蝕的荊棘角",
+        "slotId": "faceTop",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "description": "使用特殊主動技能時，增加所有技能傷害+4%(最大3重疊、再發動等待時間為5秒)；重疊至上限時變更為持續300秒的Buff，增加12%所有技能傷害、3%攻擊力。",
+        "pickerDescription": "動作速度 3%",
+        "stats": {"adaptabilityPct":3,"multiplicativeDamagePct":15.0580645161291},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      },
+      {
+        "id": "accessories-52b0a3f7e43a",
+        "name": "MAESTRO光環",
+        "slotId": "faceTop",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"adaptabilityPct":2,"multiplicativeDamagePct":10.25},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      },
+      {
+        "id": "accessories-3c8801d7376b",
+        "name": "魂靈皇冠",
+        "slotId": "faceTop",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"adaptabilityPct":2,"multiplicativeDamagePct":5},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      },
+      {
+        "id": "accessories-e3208062ddd2",
+        "name": "麻木皇冠",
+        "slotId": "faceTop",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"doubleAttackPct":-5,"multiplicativeDamagePct":10},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      },
+      {"id":"accessories-78963f024026","atmaPiece":true,"name":"亞特瑪臉中","slotId":"faceMiddle","typeId":"accessories","level":null,"active":true,"stats":{},"effects":[],"appraisal":{"canAppraise":true,"effectCount":3}},
+      {"id":"accessories-a6048e80cfef","atmaPiece":true,"name":"亞特瑪臉下","slotId":"faceBottom","typeId":"accessories","level":null,"active":true,"stats":{},"effects":[],"appraisal":{"canAppraise":true,"effectCount":3}},
+      {
+        "id": "accessories-aceceeff098c",
+        "name": "精銳格雷特的面甲",
+        "slotId": "faceBottom",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"adaptabilityPct":3,"multiplicativeDamagePct":6},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      },
+      {
+        "id": "accessories-ed320a117d68",
+        "name": "巴力溫毛飾",
+        "slotId": "faceBottom",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"adaptabilityPct":2,"multiplicativeDamagePct":5},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      },
+      {
+        "id": "accessories-935dedaba0b2",
+        "name": "瑪瑙碎片",
+        "slotId": "faceBottom",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"adaptabilityPct":2,"defenseIgnorePct":5},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      },
+      {
+        "id": "accessories-grett-medal",
+        "name": "格雷特的勳章",
+        "slotId": "earring",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"adaptabilityPct":2,"critDamagePct":3,"multiplicativeDamagePct":6},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      },
+      {
+        "id": "accessories-00b2b054cdd1",
+        "name": "天線耳環",
+        "slotId": "earring",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"critDamagePct":3,"adaptabilityPct":2,"multiplicativeDamagePct":4},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      },
+      {
+        "id": "accessories-2bb5f7c00dfb",
+        "name": "軍團幹部裝飾",
+        "slotId": "earring",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"critDamagePct":3,"adaptabilityPct":2},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      },
+      {"id":"accessories-7e998f1b36ba","name":"憤怒戒指","slotId":"ringA","typeId":"accessories","level":null,"active":true,"stats":{},"effects":[],"appraisal":{"canAppraise":false,"effectCount":0}},
+      {
+        "id": "accessories-88ae18e2898b",
+        "name": "鬥士憤怒戒指",
+        "slotId": "ringA",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"doubleAttackPct":0.5,"critRatePct":1},
+        "effects": [],
+        "appraisal": {"canAppraise":true,"effectCount":2}
+      },
+      {
+        "id": "accessories-0530073b32cc",
+        "name": "完整的能量變換裝置",
+        "slotId": "ringA",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"multiplicativeDamagePct":3},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      },
+      {"id":"accessories-e9c1d70ee92e","name":"鏡之世界的碎片","slotId":"ringA","typeId":"accessories","level":null,"active":true,"stats":{"multiplicativeDamagePct":4},"effects":[],"appraisal":{"canAppraise":false,"effectCount":0}},
+      {
+        "id": "accessories-7c03d2195006",
+        "name": "命運的預言書",
+        "slotId": "support",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"critDamagePct":5,"adaptabilityPct":3},
+        "effects": [],
+        "appraisal": {"canAppraise":null,"effectCount":null}
+      },
+      {
+        "id": "accessories-8ba1f88318c3",
+        "name": "機器人偶頭",
+        "slotId": "support",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"extremizationPct":10,"adaptabilityPct":2},
+        "effects": [],
+        "appraisal": {"canAppraise":null,"effectCount":null}
+      },
+      {"id":"accessories-4d58c9af9855","name":"夢緣香爐","slotId":"support","typeId":"accessories","level":null,"active":true,"stats":{"adaptabilityPct":3},"effects":[],"appraisal":{"canAppraise":null,"effectCount":null}},
+      {"id":"accessories-f3023522a762","name":"普萊卡斯的形象","slotId":"support","typeId":"accessories","level":null,"active":true,"stats":{"adaptabilityPct":5},"effects":[],"appraisal":{"canAppraise":null,"effectCount":null}},
+      {
+        "id": "accessories-94c39a781ccf",
+        "name": "攜帶式能量環",
+        "slotId": "support",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"critDamagePct":3,"adaptabilityPct":2},
+        "effects": [],
+        "appraisal": {"canAppraise":null,"effectCount":null}
+      },
+      {"id":"accessories-5267ea0433a4","name":"魔族之眼","slotId":"support","typeId":"accessories","level":null,"active":true,"stats":{"critDamagePct":5},"effects":[],"appraisal":{"canAppraise":null,"effectCount":null}},
+      {"id":"accessories-524951c1617b","name":"粉絲手燈","slotId":"support","typeId":"accessories","level":null,"active":true,"stats":{"allSkillDamagePct":1},"effects":[],"appraisal":{"canAppraise":null,"effectCount":null}},
+      {
+        "id": "accessories-95e201845618",
+        "atmaPiece": true,
+        "name": "亞特瑪上衣 - 橘",
+        "slotId": "top",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"bleedDamagePct":6,"fullHealthKillDamagePct":10,"adaptabilityPct":3},
+        "effects": [],
+        "appraisal": {"canAppraise":true,"effectCount":3}
+      },
+      {
+        "id": "accessories-16419061ad91",
+        "atmaPiece": true,
+        "name": "亞特瑪上衣 - 米",
+        "slotId": "top",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"bleedDamagePct":5,"fullHealthKillDamagePct":10,"adaptabilityPct":2},
+        "effects": [],
+        "appraisal": {"canAppraise":true,"effectCount":3}
+      },
+      {
+        "id": "accessories-6df481e697c8",
+        "atmaPiece": true,
+        "name": "亞特瑪上衣 - 紫",
+        "slotId": "top",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"bleedDamagePct":4,"fullHealthKillDamagePct":10,"adaptabilityPct":2},
+        "effects": [],
+        "appraisal": {"canAppraise":true,"effectCount":3}
+      },
+      {
+        "id": "accessories-dfe5aa6a6da8",
+        "atmaPiece": true,
+        "name": "亞特瑪上衣 - 綠",
+        "slotId": "top",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"bleedDamagePct":3,"fullHealthKillDamagePct":10,"adaptabilityPct":2},
+        "effects": [],
+        "appraisal": {"canAppraise":true,"effectCount":3}
+      },
+      {
+        "id": "accessories-cd17fc7008c5",
+        "atmaPiece": true,
+        "name": "亞特瑪上衣 - 藍",
+        "slotId": "top",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"bleedDamagePct":2,"fullHealthKillDamagePct":10,"adaptabilityPct":2},
+        "effects": [],
+        "appraisal": {"canAppraise":true,"effectCount":3}
+      },
+      {"id":"accessories-9fda9b758b7f","name":"靈魂的枷鎖","slotId":"bottom","typeId":"accessories","level":null,"active":true,"stats":{"allSkillDamagePct":5},"effects":[],"appraisal":{"canAppraise":false,"effectCount":0}},
+      {
+        "id": "accessories-e625c38fc206",
+        "name": "發光之花",
+        "slotId": "bottom",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"critRatePct":10,"adaptabilityPct":2},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      },
+      {
+        "id": "accessories-dream-wrapped-breath",
+        "name": "夢繞氣息",
+        "slotId": "bottom",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "pickerDescription": "動作速度 7%",
+        "stats": {},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      },
+      {"id":"accessories-b1c45bb85f99","atmaPiece":true,"name":"亞特瑪手臂","slotId":"arm","typeId":"accessories","level":null,"active":true,"stats":{},"effects":[],"appraisal":{"canAppraise":true,"effectCount":3}},
+      {
+        "id": "accessories-82cab3c7f6d7",
+        "name": "新皇后的手臂裝飾",
+        "slotId": "arm",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"polarizationPct":1,"adaptabilityPct":2},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      },
+      {"id":"accessories-53df98059aae","atmaPiece":true,"name":"亞特瑪項鍊","slotId":"necklace","typeId":"accessories","level":null,"active":true,"stats":{},"effects":[],"appraisal":{"canAppraise":true,"effectCount":3}},
+      {
+        "id": "accessories-58a63def64ee",
+        "name": "班德王國項鍊",
+        "slotId": "necklace",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":25,"magicalAttack":25,"doubleAttackPct":3,"critRatePct":1.5},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      },
+      {"id":"accessories-c7472449e875","name":"堅毅的鬥士項鍊","slotId":"necklace","typeId":"accessories","level":null,"active":true,"stats":{"critRatePct":1},"effects":[],"appraisal":{"canAppraise":true,"effectCount":2}},
+      {
+        "id": "accessories-strong-technical-ring",
+        "name": "強烈的技術戒指",
+        "slotId": "ringB",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"strongSkillDamagePct":20},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      },
+      {
+        "id": "accessories-decc7e3a2bd6",
+        "name": "超越的技術戒指",
+        "slotId": "ringB",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"transcendenceSkillDamagePct":20},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      },
+      {
+        "id": "accessories-strong-warrior-technical-ring",
+        "name": "強烈鬥士的技術戒指",
+        "slotId": "ringB",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"doubleAttackPct":0.5,"critRatePct":1,"strongSkillDamagePct":20},
+        "effects": [],
+        "appraisal": {"canAppraise":true,"effectCount":2}
+      },
+      {
+        "id": "accessories-ddbdfcbdbd3e",
+        "name": "超越鬥士的技術戒指",
+        "slotId": "ringB",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"doubleAttackPct":0.5,"critRatePct":1,"transcendenceSkillDamagePct":20},
+        "effects": [],
+        "appraisal": {"canAppraise":true,"effectCount":2}
+      },
+      {
+        "id": "accessories-63bcda2a2d49",
+        "name": "技術的戒指",
+        "slotId": "ringB",
+        "typeId": "accessories",
+        "level": null,
+        "active": true,
+        "stats": {"transcendenceSkillDamagePct":20,"strongSkillDamagePct":20},
+        "effects": [],
+        "appraisal": {"canAppraise":false,"effectCount":0}
+      }
+    ]
+  },
+  "equipment/chips.json": {
+    "schemaVersion": 2,
+    "chips": [
+      {
+        "id": "chip-bleedDamagePct",
+        "name": "流血%",
+        "attributeKey": "bleedDamagePct",
+        "unit": "percent",
+        "tuningLevels": [{"level":"+5","value":3.5},{"level":"+6","value":4},{"level":"+7","value":5},{"level":"+8","value":6},{"level":"+9","value":7.5},{"level":"+10","value":10}]
+      },
+      {
+        "id": "chip-polarizationPct",
+        "name": "兩極化%",
+        "attributeKey": "polarizationPct",
+        "unit": "percent",
+        "tuningLevels": [{"level":"+5","value":3.5},{"level":"+6","value":4},{"level":"+7","value":5},{"level":"+8","value":6},{"level":"+9","value":7.5},{"level":"+10","value":10}]
+      },
+      {
+        "id": "chip-strongerPct",
+        "name": "強者%",
+        "attributeKey": "strongerPct",
+        "unit": "percent",
+        "tuningLevels": [{"level":"+5","value":3.5},{"level":"+6","value":4},{"level":"+7","value":5},{"level":"+8","value":6},{"level":"+9","value":7.5},{"level":"+10","value":10}]
+      },
+      {
+        "id": "chip-heatPct",
+        "name": "排熱%",
+        "attributeKey": "heatPct",
+        "unit": "percent",
+        "tuningLevels": [{"level":"+5","value":3.5},{"level":"+6","value":4},{"level":"+7","value":5},{"level":"+8","value":6},{"level":"+9","value":7.5},{"level":"+10","value":10}]
+      },
+      {
+        "id": "chip-doubleAttackPct",
+        "name": "雙攻%",
+        "attributeKey": "doubleAttackPct",
+        "unit": "percent",
+        "tuningLevels": [{"level":"+5","value":3.5},{"level":"+6","value":4},{"level":"+7","value":5},{"level":"+8","value":6},{"level":"+9","value":7.5},{"level":"+10","value":10}]
+      },
+      {
+        "id": "chip-strongSkillDamagePct",
+        "name": "強烈技傷%",
+        "attributeKey": "strongSkillDamagePct",
+        "unit": "percent",
+        "tuningLevels": [{"level":"+5","value":5},{"level":"+6","value":6},{"level":"+7","value":7.5},{"level":"+8","value":9},{"level":"+9","value":11},{"level":"+10","value":14}]
+      },
+      {
+        "id": "chip-transcendenceSkillDamagePct",
+        "name": "超越技傷%",
+        "attributeKey": "transcendenceSkillDamagePct",
+        "unit": "percent",
+        "tuningLevels": [{"level":"+5","value":5},{"level":"+6","value":6},{"level":"+7","value":7.5},{"level":"+8","value":9},{"level":"+9","value":11},{"level":"+10","value":14}]
+      },
+      {
+        "id": "chip-bossDamagePct",
+        "name": "Boss傷害%",
+        "attributeKey": "bossDamagePct",
+        "unit": "percent",
+        "tuningLevels": [{"level":"+5","value":5},{"level":"+6","value":6},{"level":"+7","value":7.5},{"level":"+8","value":9},{"level":"+9","value":11},{"level":"+10","value":14}]
+      }
+    ]
+  },
+  "equipment/left-ice.json": {
+    "schemaVersion": 1,
+    "items": [
+      {
+        "id": "left-ice-4f1d52beefd9",
+        "seriesId": "ice-series-13",
+        "slotId": "left-ice",
+        "typeId": "left-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":250,"magicalAttack":250,"critRatePct":17.5,"extremizationPct":11.5,"polarizationPct":5,"bleedDamagePct":5,"strongerPct":5,"heatPct":5,"fullHealthKillDamagePct":5},
+        "effects": []
+      },
+      {
+        "id": "left-ice-734c964b39a6",
+        "seriesId": "ice-series-12",
+        "slotId": "left-ice",
+        "typeId": "left-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":250,"magicalAttack":250,"critRatePct":14,"extremizationPct":15,"polarizationPct":10,"strongerPct":10,"heatPct":10},
+        "effects": []
+      },
+      {
+        "id": "left-ice-70e8bd7bfbb8",
+        "seriesId": "ice-series-11",
+        "slotId": "left-ice",
+        "typeId": "left-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":250,"magicalAttack":250,"critRatePct":20,"extremizationPct":8,"polarizationPct":5,"bleedDamagePct":5,"fullHealthKillDamagePct":10},
+        "effects": []
+      },
+      {
+        "id": "left-ice-470c33d294a5",
+        "seriesId": "ice-series-10",
+        "slotId": "left-ice",
+        "typeId": "left-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":250,"magicalAttack":250,"critRatePct":17,"extremizationPct":13,"polarizationPct":2,"bleedDamagePct":3,"strongerPct":10,"heatPct":10},
+        "effects": []
+      },
+      {
+        "id": "left-ice-428091305670",
+        "seriesId": "ice-series-09",
+        "slotId": "left-ice",
+        "typeId": "left-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":250,"magicalAttack":250,"critRatePct":10,"extremizationPct":20,"polarizationPct":2,"bleedDamagePct":3,"fullHealthKillDamagePct":10},
+        "effects": []
+      },
+      {
+        "id": "left-ice-30f5e8befebf",
+        "seriesId": "ice-series-08",
+        "slotId": "left-ice",
+        "typeId": "left-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":250,"magicalAttack":250,"critRatePct":17,"extremizationPct":13,"bleedDamagePct":10,"strongerPct":5,"heatPct":5},
+        "effects": []
+      },
+      {
+        "id": "left-ice-ccf7fa891692",
+        "seriesId": "ice-series-07",
+        "slotId": "left-ice",
+        "typeId": "left-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":250,"magicalAttack":250,"critRatePct":20,"extremizationPct":10,"polarizationPct":9,"fullHealthKillDamagePct":6},
+        "effects": []
+      },
+      {
+        "id": "left-ice-20c88b3b11d9",
+        "seriesId": "ice-series-06",
+        "slotId": "left-ice",
+        "typeId": "left-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":250,"magicalAttack":250,"critRatePct":12,"extremizationPct":8,"critDamagePct":8,"bleedDamagePct":5,"fullHealthKillDamagePct":4,"adaptabilityPct":5},
+        "effects": []
+      },
+      {
+        "id": "left-ice-c67eb4b17855",
+        "seriesId": "ice-series-05",
+        "slotId": "left-ice",
+        "typeId": "left-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":250,"magicalAttack":250,"critRatePct":17,"extremizationPct":13,"polarizationPct":5,"bleedDamagePct":5,"adaptabilityPct":5},
+        "effects": []
+      },
+      {
+        "id": "left-ice-a66b917b6af3",
+        "seriesId": "ice-series-04",
+        "slotId": "left-ice",
+        "typeId": "left-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":250,"magicalAttack":250,"critRatePct":10,"extremizationPct":20,"bleedDamagePct":8,"fullHealthKillDamagePct":6},
+        "effects": []
+      }
+    ]
+  },
+  "equipment/magic-stones.json": {
+    "schemaVersion": 1,
+    "items": [
+      {
+        "id": "magic-stone-sage-crit-rate",
+        "name": "賢者致命",
+        "slotId": "magicStone",
+        "typeId": "magicStone",
+        "level": null,
+        "active": true,
+        "effects": [],
+        "stats": {},
+        "targetApplications": {"armor":{"sourceName":"賢者6%致命","stats":{"critRatePct":6}},"weapon":{"sourceName":"賢者12%致命","stats":{"critRatePct":12}}}
+      },
+      {
+        "id": "magic-stone-sage-extremization",
+        "name": "賢者極大",
+        "slotId": "magicStone",
+        "typeId": "magicStone",
+        "level": null,
+        "active": true,
+        "effects": [],
+        "stats": {},
+        "targetApplications": {"armor":{"sourceName":"賢者6%極大","stats":{"extremizationPct":6}},"weapon":{"sourceName":"賢者12%極大","stats":{"extremizationPct":12}}}
+      },
+      {
+        "id": "magic-stone-atma-boss-damage",
+        "name": "亞特瑪 B傷",
+        "slotId": "magicStone",
+        "typeId": "magicStone",
+        "level": null,
+        "active": true,
+        "effects": [],
+        "stats": {},
+        "targetApplications": {"armor":{"sourceName":"亞特瑪3%B傷","stats":{"bossDamagePct":3}},"weapon":{"sourceName":"亞特瑪6%B傷","stats":{"bossDamagePct":6}}}
+      },
+      {
+        "id": "magic-stone-atma-all-skill-damage",
+        "name": "亞特瑪所有技能傷害",
+        "slotId": "magicStone",
+        "typeId": "magicStone",
+        "level": null,
+        "active": true,
+        "effects": [],
+        "stats": {},
+        "targetApplications": {"armor":{"sourceName":"亞特瑪2%技傷","stats":{"allSkillDamagePct":2}},"weapon":{"sourceName":"亞特瑪4%技傷","stats":{"allSkillDamagePct":4}}}
+      },
+      {
+        "id": "magic-stone-atma-strong-skill-damage-25-5",
+        "name": "亞特瑪強烈技傷 2.5/5%",
+        "slotId": "magicStone",
+        "typeId": "magicStone",
+        "level": null,
+        "active": true,
+        "effects": [],
+        "stats": {},
+        "targetApplications": {"armor":{"sourceName":"亞特瑪2.5%強烈","stats":{"strongSkillDamagePct":2.5}},"weapon":{"sourceName":"亞特瑪5%強烈","stats":{"strongSkillDamagePct":5}}}
+      },
+      {
+        "id": "magic-stone-atma-transcendence-skill-damage",
+        "name": "亞特瑪超越技傷",
+        "slotId": "magicStone",
+        "typeId": "magicStone",
+        "level": null,
+        "active": true,
+        "effects": [],
+        "stats": {},
+        "targetApplications": {"armor":{"sourceName":"亞特瑪2.5%超越","stats":{"transcendenceSkillDamagePct":2.5}},"weapon":{"sourceName":"亞特瑪5%超越","stats":{"transcendenceSkillDamagePct":5}}}
+      },
+      {
+        "id": "magic-stone-atma-strong-transcendence-skill-damage-2-4",
+        "name": "亞特瑪強烈/超越技傷 2/4%",
+        "slotId": "magicStone",
+        "typeId": "magicStone",
+        "level": null,
+        "active": true,
+        "effects": [],
+        "stats": {},
+        "targetApplications": {"armor":{"sourceName":"亞特瑪2%強烈/超越","stats":{"strongSkillDamagePct":2,"transcendenceSkillDamagePct":2}},"weapon":{"sourceName":"亞特瑪4%強烈/超越","stats":{"strongSkillDamagePct":4,"transcendenceSkillDamagePct":4}}}
+      },
+      {
+        "id": "magic-stone-hunting-boss-damage",
+        "name": "狩獵 B傷",
+        "slotId": "magicStone",
+        "typeId": "magicStone",
+        "level": null,
+        "active": true,
+        "effects": [],
+        "stats": {},
+        "targetApplications": {"armor":{"sourceName":"狩獵2.5%B傷","stats":{"bossDamagePct":2.5}},"weapon":{"sourceName":"狩獵5%B傷","stats":{"bossDamagePct":5}}}
+      },
+      {
+        "id": "magic-stone-limit-crit-extremization",
+        "name": "極限致命極大",
+        "slotId": "magicStone",
+        "typeId": "magicStone",
+        "level": null,
+        "active": true,
+        "effects": [],
+        "stats": {},
+        "targetApplications": {"armor":{"sourceName":"極限2.5%致命極大","stats":{"critRatePct":2.5,"extremizationPct":2.5}},"weapon":{"sourceName":"極限5%致命極大","stats":{"critRatePct":5,"extremizationPct":5}}}
+      },
+      {
+        "id": "magic-stone-no-damage",
+        "name": "無關傷害",
+        "slotId": "magicStone",
+        "typeId": "magicStone",
+        "level": null,
+        "active": true,
+        "effects": [],
+        "stats": {},
+        "targetApplications": {"armor":{"sourceName":"無關傷害","stats":{}},"weapon":{"sourceName":"無關傷害","stats":{}}}
+      }
+    ]
+  },
+  "equipment/one-piece-costumes.json": {
+    "schemaVersion": 1,
+    "items": [
+      {
+        "id": "one-piece-costumes-c0ad27783ebb",
+        "name": "東方美食",
+        "slotId": "one-piece-costumes",
+        "typeId": "one-piece-costumes",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":25,"magicalAttack":25,"extremizationPct":3,"adaptabilityPct":3},
+        "effects": []
+      },
+      {
+        "id": "one-piece-costumes-cc80e4b42591",
+        "name": "天下一味",
+        "slotId": "one-piece-costumes",
+        "typeId": "one-piece-costumes",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":25,"magicalAttack":25,"critRatePct":3,"polarizationPct":3},
+        "effects": []
+      },
+      {
+        "id": "one-piece-costumes-growth-transparent",
+        "name": "成長強化透明時裝",
+        "slotId": "one-piece-costumes",
+        "typeId": "one-piece-costumes",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"critRatePct":5,"extremizationPct":5,"allSkillDamagePct":4},
+        "effects": []
+      },
+      {
+        "id": "one-piece-costumes-80f4924cb34b",
+        "name": "貝斯馬共存節",
+        "slotId": "one-piece-costumes",
+        "typeId": "one-piece-costumes",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":25,"magicalAttack":25,"extremizationPct":3,"bleedDamagePct":2},
+        "effects": []
+      },
+      {
+        "id": "one-piece-costumes-1ea57b09512d",
+        "name": "艾利亞諾德共存節",
+        "slotId": "one-piece-costumes",
+        "typeId": "one-piece-costumes",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":20,"magicalAttack":20,"extremizationPct":3,"allSkillDamagePct":2},
+        "effects": []
+      },
+      {
+        "id": "one-piece-costumes-8ea6657956e0",
+        "name": "運動女僕",
+        "slotId": "one-piece-costumes",
+        "typeId": "one-piece-costumes",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":20,"magicalAttack":20,"critRatePct":3,"allSkillDamagePct":2},
+        "effects": []
+      },
+      {
+        "id": "one-piece-costumes-5f39f7831987",
+        "name": "共存節禮服",
+        "slotId": "one-piece-costumes",
+        "typeId": "one-piece-costumes",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":20,"magicalAttack":20,"doubleAttackPct":1,"critRatePct":1},
+        "effects": []
+      },
+      {
+        "id": "one-piece-costumes-d5243fda69e6",
+        "name": "高貴格鬥士",
+        "slotId": "one-piece-costumes",
+        "typeId": "one-piece-costumes",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":40,"magicalAttack":40,"allSkillDamagePct":1},
+        "effects": []
+      }
+    ]
+  },
+  "equipment/right-ice-set-effects.json": {
+    "schemaVersion": 2,
+    "selectionFields": ["Right.Ice.SetEffect.1","Right.Ice.SetEffect.2","Right.Ice.SetEffect.3"],
+    "maxSelectedSets": 3,
+    "effects": [
+      {
+        "id": "right-ice-set-effects-eb590d92a2b9",
+        "cooldownReductionPct": 5,
+        "requiredPieces": {"operator":"exactly","count":3},
+        "active": true,
+        "stats": {"allSkillDamagePct":5},
+        "condition": {"type":"rightIcePieceCount","operator":"exactly","count":3,"seriesId":"ice-series-01"},
+        "seriesId": "ice-series-01"
+      },
+      {
+        "id": "right-ice-set-effects-c979fe541d3c",
+        "cooldownReductionPct": 5,
+        "requiredPieces": {"operator":"atLeast","count":4},
+        "active": true,
+        "stats": {"allSkillDamagePct":5,"adaptabilityPct":5},
+        "condition": {"type":"rightIcePieceCount","operator":"atLeast","count":4,"seriesId":"ice-series-01"},
+        "seriesId": "ice-series-01"
+      },
+      {
+        "id": "right-ice-set-effects-cc5ce810097f",
+        "requiredPieces": {"operator":"exactly","count":2},
+        "active": true,
+        "stats": {"polarizationPct":5,"bleedDamagePct":5},
+        "condition": {"type":"rightIcePieceCount","operator":"exactly","count":2,"seriesId":"ice-series-13"},
+        "seriesId": "ice-series-13"
+      },
+      {
+        "id": "right-ice-set-effects-ff89e11588a1",
+        "requiredPieces": {"operator":"atLeast","count":3},
+        "active": true,
+        "stats": {"polarizationPct":5,"bleedDamagePct":5,"strongerPct":10,"heatPct":10},
+        "condition": {"type":"rightIcePieceCount","operator":"atLeast","count":3,"seriesId":"ice-series-13"},
+        "seriesId": "ice-series-13"
+      },
+      {
+        "id": "right-ice-set-effects-656dd55982fe",
+        "requiredPieces": {"operator":"exactly","count":2},
+        "active": true,
+        "stats": {"bleedDamagePct":10},
+        "condition": {"type":"rightIcePieceCount","operator":"exactly","count":2,"seriesId":"ice-series-12"},
+        "seriesId": "ice-series-12"
+      },
+      {
+        "id": "right-ice-set-effects-68641ac41a43",
+        "cooldownReductionPct": 5,
+        "requiredPieces": {"operator":"atLeast","count":3},
+        "active": true,
+        "stats": {"bleedDamagePct":10,"fullHealthKillDamagePct":10},
+        "condition": {"type":"rightIcePieceCount","operator":"atLeast","count":3,"seriesId":"ice-series-12"},
+        "seriesId": "ice-series-12"
+      },
+      {
+        "id": "right-ice-set-effects-0f6e4a7c77c3",
+        "requiredPieces": {"operator":"exactly","count":2},
+        "active": true,
+        "stats": {"polarizationPct":3,"bleedDamagePct":3},
+        "condition": {"type":"rightIcePieceCount","operator":"exactly","count":2,"seriesId":"ice-series-11"},
+        "seriesId": "ice-series-11"
+      },
+      {
+        "id": "right-ice-set-effects-187f73c42a2a",
+        "requiredPieces": {"operator":"atLeast","count":3},
+        "active": true,
+        "stats": {"polarizationPct":3,"bleedDamagePct":3,"transcendenceSkillDamagePct":4,"strongSkillDamagePct":4,"strongerPct":10,"heatPct":10},
+        "condition": {"type":"rightIcePieceCount","operator":"atLeast","count":3,"seriesId":"ice-series-11"},
+        "seriesId": "ice-series-11"
+      },
+      {
+        "id": "right-ice-set-effects-54245a7bd7c9",
+        "requiredPieces": {"operator":"exactly","count":2},
+        "active": true,
+        "stats": {"bleedDamagePct":5},
+        "condition": {"type":"rightIcePieceCount","operator":"exactly","count":2,"seriesId":"ice-series-10"},
+        "seriesId": "ice-series-10"
+      },
+      {
+        "id": "right-ice-set-effects-5f8643cf2f6f",
+        "requiredPieces": {"operator":"atLeast","count":3},
+        "active": true,
+        "stats": {"allSkillDamagePct":5,"bleedDamagePct":5,"fullHealthKillDamagePct":6},
+        "condition": {"type":"rightIcePieceCount","operator":"atLeast","count":3,"seriesId":"ice-series-10"},
+        "seriesId": "ice-series-10"
+      },
+      {
+        "id": "right-ice-set-effects-d4e0d29be3de",
+        "requiredPieces": {"operator":"exactly","count":2},
+        "active": true,
+        "stats": {"critDamagePct":3,"fullHealthKillDamagePct":4},
+        "condition": {"type":"rightIcePieceCount","operator":"exactly","count":2,"seriesId":"ice-series-09"},
+        "seriesId": "ice-series-09"
+      },
+      {
+        "id": "right-ice-set-effects-614cec1b8a5d",
+        "requiredPieces": {"operator":"atLeast","count":3},
+        "active": true,
+        "stats": {"critDamagePct":3,"allSkillDamagePct":3,"strongerPct":6,"heatPct":6,"fullHealthKillDamagePct":4},
+        "condition": {"type":"rightIcePieceCount","operator":"atLeast","count":3,"seriesId":"ice-series-09"},
+        "seriesId": "ice-series-09"
+      },
+      {
+        "id": "right-ice-set-effects-29d2a4e6f143",
+        "requiredPieces": {"operator":"exactly","count":2},
+        "active": true,
+        "stats": {"strongerPct":5,"heatPct":5},
+        "condition": {"type":"rightIcePieceCount","operator":"exactly","count":2,"seriesId":"ice-series-08"},
+        "seriesId": "ice-series-08"
+      },
+      {
+        "id": "right-ice-set-effects-cf29c386218b",
+        "requiredPieces": {"operator":"atLeast","count":3},
+        "active": true,
+        "stats": {"allSkillDamagePct":5,"bleedDamagePct":6,"strongerPct":5,"heatPct":5},
+        "condition": {"type":"rightIcePieceCount","operator":"atLeast","count":3,"seriesId":"ice-series-08"},
+        "seriesId": "ice-series-08"
+      },
+      {
+        "id": "right-ice-set-effects-f51e8d7cca2b",
+        "requiredPieces": {"operator":"exactly","count":2},
+        "active": true,
+        "stats": {"allSkillDamagePct":2,"fullHealthKillDamagePct":4},
+        "condition": {"type":"rightIcePieceCount","operator":"exactly","count":2,"seriesId":"ice-series-07"},
+        "seriesId": "ice-series-07"
+      },
+      {
+        "id": "right-ice-set-effects-e144e9f45752",
+        "requiredPieces": {"operator":"atLeast","count":3},
+        "active": true,
+        "stats": {"doubleAttackPct":6,"allSkillDamagePct":2,"fullHealthKillDamagePct":4,"adaptabilityPct":2},
+        "condition": {"type":"rightIcePieceCount","operator":"atLeast","count":3,"seriesId":"ice-series-07"},
+        "seriesId": "ice-series-07"
+      },
+      {
+        "id": "right-ice-set-effects-71df282c7844",
+        "requiredPieces": {"operator":"exactly","count":2},
+        "active": true,
+        "stats": {"polarizationPct":4,"transcendenceSkillDamagePct":4,"strongSkillDamagePct":4},
+        "condition": {"type":"rightIcePieceCount","operator":"exactly","count":2,"seriesId":"ice-series-06"},
+        "seriesId": "ice-series-06"
+      },
+      {
+        "id": "right-ice-set-effects-0ef89e0b78cb",
+        "requiredPieces": {"operator":"atLeast","count":3},
+        "active": true,
+        "stats": {"polarizationPct":4,"transcendenceSkillDamagePct":4,"strongSkillDamagePct":4,"fullHealthKillDamagePct":6},
+        "condition": {"type":"rightIcePieceCount","operator":"atLeast","count":3,"seriesId":"ice-series-06"},
+        "seriesId": "ice-series-06"
+      },
+      {
+        "id": "right-ice-set-effects-a3a7d9ebc87c",
+        "requiredPieces": {"operator":"exactly","count":2},
+        "active": true,
+        "stats": {"fullHealthKillDamagePct":5},
+        "condition": {"type":"rightIcePieceCount","operator":"exactly","count":2,"seriesId":"ice-series-05"},
+        "seriesId": "ice-series-05"
+      },
+      {
+        "id": "right-ice-set-effects-b7558aa028fd",
+        "requiredPieces": {"operator":"atLeast","count":3},
+        "active": true,
+        "stats": {"critDamagePct":2,"bleedDamagePct":7,"fullHealthKillDamagePct":5},
+        "condition": {"type":"rightIcePieceCount","operator":"atLeast","count":3,"seriesId":"ice-series-05"},
+        "seriesId": "ice-series-05"
+      },
+      {
+        "id": "right-ice-set-effects-aa7966721de3",
+        "cooldownReductionPct": 5,
+        "requiredPieces": {"operator":"exactly","count":2},
+        "active": true,
+        "stats": {"polarizationPct":5},
+        "condition": {"type":"rightIcePieceCount","operator":"exactly","count":2,"seriesId":"ice-series-04"},
+        "seriesId": "ice-series-04"
+      },
+      {
+        "id": "right-ice-set-effects-6bf10c0db76c",
+        "cooldownReductionPct": 5,
+        "requiredPieces": {"operator":"atLeast","count":3},
+        "active": true,
+        "stats": {"polarizationPct":5,"bleedDamagePct":7},
+        "condition": {"type":"rightIcePieceCount","operator":"atLeast","count":3,"seriesId":"ice-series-04"},
+        "seriesId": "ice-series-04"
+      },
+      {
+        "id": "right-ice-set-effects-289d1e845c0d",
+        "requiredPieces": {"operator":"exactly","count":2},
+        "active": true,
+        "stats": {"bleedDamagePct":5},
+        "condition": {"type":"rightIcePieceCount","operator":"exactly","count":2,"seriesId":"ice-series-03"},
+        "seriesId": "ice-series-03"
+      },
+      {
+        "id": "right-ice-set-effects-9e01ffacad37",
+        "cooldownReductionPct": 5,
+        "requiredPieces": {"operator":"atLeast","count":3},
+        "active": true,
+        "stats": {"doubleAttackPct":7,"bleedDamagePct":5},
+        "condition": {"type":"rightIcePieceCount","operator":"atLeast","count":3,"seriesId":"ice-series-03"},
+        "seriesId": "ice-series-03"
+      },
+      {
+        "id": "right-ice-set-effects-0bffe8b2686f",
+        "cooldownReductionPct": 5,
+        "requiredPieces": {"operator":"exactly","count":2},
+        "active": true,
+        "stats": {"bleedDamagePct":3},
+        "condition": {"type":"rightIcePieceCount","operator":"exactly","count":2,"seriesId":"ice-series-02"},
+        "seriesId": "ice-series-02"
+      },
+      {
+        "id": "right-ice-set-effects-e08dcb21e78c",
+        "cooldownReductionPct": 5,
+        "requiredPieces": {"operator":"atLeast","count":3},
+        "active": true,
+        "stats": {"polarizationPct":7,"bleedDamagePct":3},
+        "condition": {"type":"rightIcePieceCount","operator":"atLeast","count":3,"seriesId":"ice-series-02"},
+        "seriesId": "ice-series-02"
+      }
+    ],
+    "series": [
+      {"id":"ice-series-01","name":"騎士團","abbreviation":"full"},
+      {"id":"ice-series-02","name":"飛龍乘雲","manualSelectable":false},
+      {"id":"ice-series-03","name":"深淵的存在"},
+      {"id":"ice-series-04","name":"薇塔芳塔娜"},
+      {"id":"ice-series-05","name":"厄瑞玻斯的哀歌","abbreviation":"suffix"},
+      {"id":"ice-series-06","name":"猛虎奇談"},
+      {"id":"ice-series-07","name":"幽潮吞源"},
+      {"id":"ice-series-08","name":"日冕．灼耀花仙"},
+      {"id":"ice-series-09","name":"星辰牧者"},
+      {"id":"ice-series-10","name":"紫霄花郎","abbreviation":"suffix"},
+      {"id":"ice-series-11","name":"秘宴假面"},
+      {"id":"ice-series-12","name":"幻影面紗","abbreviation":"suffix"},
+      {"id":"ice-series-13","name":"奇巧幻術"}
+    ],
+    "tieOrder": {
+      "outfit": [
+        "ice-series-05",
+        "ice-series-12",
+        "ice-series-07",
+        "ice-series-08",
+        "ice-series-09",
+        "ice-series-03",
+        "ice-series-06",
+        "ice-series-11",
+        "right-ice-494667811336",
+        "right-ice-4906468faf57",
+        "right-ice-a42a0cffd6f4",
+        "right-ice-356ccef5a543",
+        "right-ice-6fcf6ba3ea3e",
+        "right-ice-82ef8b84cbc3",
+        "right-ice-b9729ef76858",
+        "ice-series-10",
+        "ice-series-04",
+        "ice-series-02",
+        "ice-series-01",
+        "ice-series-13"
+      ],
+      "selection": [
+        "ice-series-05",
+        "ice-series-12",
+        "ice-series-08",
+        "ice-series-07",
+        "ice-series-09",
+        "ice-series-02",
+        "ice-series-11",
+        "right-ice-494667811336",
+        "right-ice-4906468faf57",
+        "right-ice-a42a0cffd6f4",
+        "right-ice-356ccef5a543",
+        "right-ice-6fcf6ba3ea3e",
+        "right-ice-82ef8b84cbc3",
+        "right-ice-b9729ef76858",
+        "ice-series-03",
+        "ice-series-06",
+        "ice-series-10",
+        "ice-series-04",
+        "ice-series-01",
+        "ice-series-13"
+      ]
+    }
+  },
+  "equipment/right-ice.json": {
+    "schemaVersion": 1,
+    "items": [
+      {"id":"right-ice-31f837c78c3e","seriesId":"ice-series-01","slotId":"weapon","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":150,"magicalAttack":150,"allSkillDamagePct":4},"effects":[]},
+      {"id":"right-ice-6da74d3f9427","seriesId":"ice-series-13","slotId":"weapon","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":200,"magicalAttack":200,"fullHealthKillDamagePct":5},"effects":[]},
+      {"id":"right-ice-8b30ee371504","seriesId":"ice-series-12","slotId":"weapon","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":200,"magicalAttack":200,"strongerPct":5,"heatPct":5},"effects":[]},
+      {"id":"right-ice-212411181d4b","seriesId":"ice-series-11","slotId":"weapon","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":200,"magicalAttack":200,"strongerPct":5,"heatPct":5},"effects":[]},
+      {"id":"right-ice-6e9290e986d6","seriesId":"ice-series-10","slotId":"weapon","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":200,"magicalAttack":200,"fullHealthKillDamagePct":5},"effects":[]},
+      {"id":"right-ice-2429b45ddf91","seriesId":"ice-series-09","slotId":"weapon","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":200,"magicalAttack":200,"fullHealthKillDamagePct":5},"effects":[]},
+      {"id":"right-ice-e55ee3207cea","seriesId":"ice-series-08","slotId":"weapon","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":200,"magicalAttack":200,"fullHealthKillDamagePct":5},"effects":[]},
+      {"id":"right-ice-02a81e40927d","seriesId":"ice-series-07","slotId":"weapon","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":200,"magicalAttack":200,"fullHealthKillDamagePct":5},"effects":[]},
+      {"id":"right-ice-41a6da7a5f9d","seriesId":"ice-series-06","slotId":"weapon","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":200,"magicalAttack":200,"fullHealthKillDamagePct":5},"effects":[]},
+      {
+        "id": "right-ice-f5d8da0ce0c6",
+        "seriesId": "ice-series-05",
+        "slotId": "weapon",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":200,"magicalAttack":200,"critDamagePct":2,"bleedDamagePct":5},
+        "effects": []
+      },
+      {"id":"right-ice-a288692bfe4a","seriesId":"ice-series-04","slotId":"weapon","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":200,"magicalAttack":200,"fullHealthKillDamagePct":5},"effects":[]},
+      {"id":"right-ice-a2a986093d78","seriesId":"ice-series-03","slotId":"weapon","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":200,"magicalAttack":200,"fullHealthKillDamagePct":5},"effects":[]},
+      {"id":"right-ice-72700e9dcdab","seriesId":"ice-series-02","slotId":"weapon","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":200,"magicalAttack":200,"fullHealthKillDamagePct":5},"effects":[]},
+      {
+        "id": "right-ice-eaebc73db589",
+        "seriesId": "ice-series-01",
+        "slotId": "weaponAccessory",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":25,"magicalAttack":25,"extremizationPct":2,"adaptabilityPct":2},
+        "effects": []
+      },
+      {"id":"right-ice-494667811336","name":"神埃","slotId":"weaponAccessory","typeId":"right-ice","level":null,"active":true,"stats":{"critRatePct":1},"effects":[]},
+      {
+        "id": "right-ice-c6066883e5fc",
+        "seriesId": "ice-series-11",
+        "slotId": "weaponAccessory",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":50,"magicalAttack":50,"bleedDamagePct":3,"adaptabilityPct":2},
+        "effects": []
+      },
+      {
+        "id": "right-ice-354dfaba9259",
+        "seriesId": "ice-series-08",
+        "slotId": "weaponAccessory",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"critRatePct":2,"polarizationPct":2,"adaptabilityPct":2},
+        "effects": []
+      },
+      {"id":"right-ice-b94c65720795","seriesId":"ice-series-01","slotId":"faceTop","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":25,"magicalAttack":25,"critRatePct":3},"effects":[]},
+      {"id":"right-ice-4906468faf57","name":"神埃","slotId":"faceTop","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":20,"magicalAttack":20,"critRatePct":1.5},"effects":[]},
+      {"id":"right-ice-2aadb08e4674","seriesId":"ice-series-12","slotId":"faceTop","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":30,"magicalAttack":30,"bleedDamagePct":2},"effects":[]},
+      {
+        "id": "right-ice-322d214d7234",
+        "seriesId": "ice-series-09",
+        "slotId": "faceTop",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"allSkillDamagePct":1,"bleedDamagePct":1},
+        "effects": []
+      },
+      {
+        "id": "right-ice-af450dd14aaf",
+        "seriesId": "ice-series-05",
+        "slotId": "faceTop",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"extremizationPct":2,"polarizationPct":1},
+        "effects": []
+      },
+      {
+        "id": "right-ice-55a84ad16ec8",
+        "seriesId": "ice-series-03",
+        "slotId": "faceTop",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"extremizationPct":2,"polarizationPct":1},
+        "effects": []
+      },
+      {"id":"right-ice-7df7ca526399","seriesId":"ice-series-02","slotId":"faceTop","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":30,"magicalAttack":30},"effects":[]},
+      {"id":"right-ice-43a1d059a6ab","seriesId":"ice-series-01","slotId":"faceMiddle","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":25,"magicalAttack":25,"critRatePct":3},"effects":[]},
+      {"id":"right-ice-77560b5664c3","seriesId":"ice-series-10","slotId":"faceMiddle","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":30,"magicalAttack":30,"fullHealthKillDamagePct":2},"effects":[]},
+      {"id":"right-ice-efd2d668c486","seriesId":"ice-series-07","slotId":"faceMiddle","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":30,"magicalAttack":30,"bleedDamagePct":2},"effects":[]},
+      {
+        "id": "right-ice-c207f596d1d9",
+        "seriesId": "ice-series-06",
+        "slotId": "faceMiddle",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"extremizationPct":1,"polarizationPct":2},
+        "effects": []
+      },
+      {"id":"right-ice-ad4be631a942","seriesId":"ice-series-04","slotId":"faceMiddle","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":30,"magicalAttack":30,"adaptabilityPct":1},"effects":[]},
+      {"id":"right-ice-603e3eb5dfe9","seriesId":"ice-series-02","slotId":"faceMiddle","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":30,"magicalAttack":30,"allSkillDamagePct":2},"effects":[]},
+      {"id":"right-ice-30a72cbfed8c","seriesId":"ice-series-01","slotId":"faceBottom","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":25,"magicalAttack":25,"critRatePct":3},"effects":[]},
+      {"id":"right-ice-a42a0cffd6f4","name":"神埃","slotId":"faceBottom","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":35,"magicalAttack":35,"critRatePct":2},"effects":[]},
+      {"id":"right-ice-1a69c9c9846a","seriesId":"ice-series-13","slotId":"faceBottom","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":30,"magicalAttack":30,"fullHealthKillDamagePct":2},"effects":[]},
+      {"id":"right-ice-a148d4beb802","seriesId":"ice-series-11","slotId":"faceBottom","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":30,"magicalAttack":30,"polarizationPct":2},"effects":[]},
+      {"id":"right-ice-59ed1b451860","seriesId":"ice-series-08","slotId":"faceBottom","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":30,"magicalAttack":30,"bleedDamagePct":2},"effects":[]},
+      {"id":"right-ice-800aa3066323","seriesId":"ice-series-05","slotId":"faceBottom","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":30,"magicalAttack":30,"polarizationPct":1},"effects":[]},
+      {
+        "id": "right-ice-634d66c34ae3",
+        "seriesId": "ice-series-01",
+        "slotId": "earring",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":25,"magicalAttack":25,"critRatePct":2,"extremizationPct":2},
+        "effects": []
+      },
+      {"id":"right-ice-356ccef5a543","name":"神埃","slotId":"earring","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":35,"magicalAttack":35,"critRatePct":2},"effects":[]},
+      {
+        "id": "right-ice-25c4646b686c",
+        "seriesId": "ice-series-11",
+        "slotId": "earring",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"polarizationPct":1,"bleedDamagePct":2},
+        "effects": []
+      },
+      {"id":"right-ice-e56069acc642","seriesId":"ice-series-09","slotId":"earring","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":30,"magicalAttack":30,"polarizationPct":2},"effects":[]},
+      {
+        "id": "right-ice-c5cdd5fcee3d",
+        "seriesId": "ice-series-06",
+        "slotId": "earring",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"allSkillDamagePct":1,"bleedDamagePct":1},
+        "effects": []
+      },
+      {
+        "id": "right-ice-8710328740f4",
+        "seriesId": "ice-series-03",
+        "slotId": "earring",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"critDamagePct":1,"polarizationPct":1},
+        "effects": []
+      },
+      {
+        "id": "right-ice-3d1a517ff1aa",
+        "seriesId": "ice-series-01",
+        "slotId": "support",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":25,"magicalAttack":25,"critRatePct":2,"extremizationPct":2},
+        "effects": []
+      },
+      {
+        "id": "right-ice-72a31f36ed70",
+        "seriesId": "ice-series-12",
+        "slotId": "support",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"polarizationPct":2,"adaptabilityPct":2},
+        "effects": []
+      },
+      {
+        "id": "right-ice-88d6408d870b",
+        "seriesId": "ice-series-08",
+        "slotId": "support",
+        "cooldownReductionPct": 5,
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"polarizationPct":2},
+        "effects": []
+      },
+      {
+        "id": "right-ice-084193316ee7",
+        "seriesId": "ice-series-05",
+        "slotId": "support",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"extremizationPct":1,"bleedDamagePct":2},
+        "effects": []
+      },
+      {"id":"right-ice-63ba64ad3119","seriesId":"ice-series-01","slotId":"top","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":25,"magicalAttack":25,"extremizationPct":3},"effects":[]},
+      {"id":"right-ice-6fcf6ba3ea3e","name":"神埃","slotId":"top","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":20,"magicalAttack":20,"critRatePct":1.5},"effects":[]},
+      {"id":"right-ice-ce41f415cc50","seriesId":"ice-series-12","slotId":"top","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":30,"magicalAttack":30,"adaptabilityPct":2},"effects":[]},
+      {"id":"right-ice-cd749d053a5c","seriesId":"ice-series-10","slotId":"top","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":50,"magicalAttack":50,"bleedDamagePct":2},"effects":[]},
+      {
+        "id": "right-ice-9b8b6c29f507",
+        "seriesId": "ice-series-08",
+        "slotId": "top",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":50,"magicalAttack":50,"polarizationPct":1,"bleedDamagePct":1},
+        "effects": []
+      },
+      {
+        "id": "right-ice-9d68dcb2a666",
+        "seriesId": "ice-series-06",
+        "slotId": "top",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"allSkillDamagePct":1,"bleedDamagePct":1},
+        "effects": []
+      },
+      {
+        "id": "right-ice-0d73beb8d41d",
+        "seriesId": "ice-series-04",
+        "slotId": "top",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"allSkillDamagePct":1,"adaptabilityPct":1},
+        "effects": []
+      },
+      {
+        "id": "right-ice-1cf1cb2ff544",
+        "seriesId": "ice-series-02",
+        "slotId": "top",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"critRatePct":2,"allSkillDamagePct":2},
+        "effects": []
+      },
+      {"id":"right-ice-179b3506d0a2","seriesId":"ice-series-01","slotId":"bottom","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":25,"magicalAttack":25,"extremizationPct":3},"effects":[]},
+      {"id":"right-ice-82ef8b84cbc3","name":"神埃","slotId":"bottom","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":30,"magicalAttack":30,"critRatePct":2},"effects":[]},
+      {"id":"right-ice-15ebcd92a8d0","seriesId":"ice-series-13","slotId":"bottom","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":30,"magicalAttack":30,"adaptabilityPct":2},"effects":[]},
+      {
+        "id": "right-ice-4a7308dc37dd",
+        "seriesId": "ice-series-11",
+        "slotId": "bottom",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"polarizationPct":1,"adaptabilityPct":1},
+        "effects": []
+      },
+      {
+        "id": "right-ice-607805724c45",
+        "seriesId": "ice-series-09",
+        "slotId": "bottom",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":50,"magicalAttack":50,"polarizationPct":1,"bleedDamagePct":1},
+        "effects": []
+      },
+      {
+        "id": "right-ice-eef8eee48601",
+        "seriesId": "ice-series-07",
+        "slotId": "bottom",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"allSkillDamagePct":1,"bleedDamagePct":1},
+        "effects": []
+      },
+      {
+        "id": "right-ice-e54091011ff5",
+        "seriesId": "ice-series-05",
+        "slotId": "bottom",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"polarizationPct":1,"allSkillDamagePct":1},
+        "effects": []
+      },
+      {
+        "id": "right-ice-0bc1d5ef2971",
+        "seriesId": "ice-series-04",
+        "slotId": "bottom",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"critDamagePct":1,"adaptabilityPct":1},
+        "effects": []
+      },
+      {"id":"right-ice-e460d7818ae1","seriesId":"ice-series-01","slotId":"arm","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":25,"magicalAttack":25,"extremizationPct":3},"effects":[]},
+      {"id":"right-ice-b9729ef76858","name":"神埃","slotId":"arm","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":20,"magicalAttack":20,"critRatePct":2},"effects":[]},
+      {"id":"right-ice-1912df7cd57f","seriesId":"ice-series-13","slotId":"arm","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":30,"magicalAttack":30,"bleedDamagePct":2},"effects":[]},
+      {
+        "id": "right-ice-67c0ec54a812",
+        "seriesId": "ice-series-10",
+        "slotId": "arm",
+        "cooldownReductionPct": 5,
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"polarizationPct":1},
+        "effects": []
+      },
+      {
+        "id": "right-ice-3438aa894001",
+        "seriesId": "ice-series-07",
+        "slotId": "arm",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"allSkillDamagePct":1,"bleedDamagePct":1},
+        "effects": []
+      },
+      {
+        "id": "right-ice-b851f39f6995",
+        "seriesId": "ice-series-03",
+        "slotId": "arm",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":30,"magicalAttack":30,"polarizationPct":1,"allSkillDamagePct":1},
+        "effects": []
+      },
+      {"id":"right-ice-5cc25a99ed68","seriesId":"ice-series-01","slotId":"necklace","typeId":"right-ice","level":null,"active":true,"stats":{"physicalAttack":25,"magicalAttack":25,"adaptabilityPct":2},"effects":[]},
+      {
+        "id": "right-ice-0f20d3cb5253",
+        "seriesId": "ice-series-13",
+        "slotId": "necklace",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":50,"magicalAttack":50,"polarizationPct":2,"fullHealthKillDamagePct":3},
+        "effects": []
+      },
+      {
+        "id": "right-ice-d9fa6ed29818",
+        "seriesId": "ice-series-10",
+        "slotId": "necklace",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":50,"magicalAttack":50,"doubleAttackPct":2,"adaptabilityPct":2},
+        "effects": []
+      },
+      {
+        "id": "right-ice-c3dc537fe977",
+        "seriesId": "ice-series-07",
+        "slotId": "necklace",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":50,"magicalAttack":50,"bleedDamagePct":2,"adaptabilityPct":2},
+        "effects": []
+      },
+      {
+        "id": "right-ice-33320153a23a",
+        "seriesId": "ice-series-04",
+        "slotId": "necklace",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":50,"magicalAttack":50,"polarizationPct":2,"adaptabilityPct":2},
+        "effects": []
+      },
+      {
+        "id": "right-ice-8bfd0b19b4ad",
+        "seriesId": "ice-series-01",
+        "slotId": "ring",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":25,"magicalAttack":25,"critRatePct":2,"allSkillDamagePct":2},
+        "effects": []
+      },
+      {
+        "id": "right-ice-0d08974ee88c",
+        "seriesId": "ice-series-12",
+        "slotId": "ring",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":50,"magicalAttack":50,"transcendenceSkillDamagePct":3,"strongSkillDamagePct":3,"fullHealthKillDamagePct":3},
+        "effects": []
+      },
+      {
+        "id": "right-ice-42770cc1e51e",
+        "seriesId": "ice-series-09",
+        "slotId": "ring",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":50,"magicalAttack":50,"polarizationPct":2,"bleedDamagePct":3},
+        "effects": []
+      },
+      {
+        "id": "right-ice-ba962007ec06",
+        "seriesId": "ice-series-06",
+        "slotId": "ring",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":50,"magicalAttack":50,"doubleAttackPct":3,"polarizationPct":2},
+        "effects": []
+      },
+      {
+        "id": "right-ice-8df834a3c6f3",
+        "seriesId": "ice-series-03",
+        "slotId": "ring",
+        "typeId": "right-ice",
+        "level": null,
+        "active": true,
+        "stats": {"physicalAttack":50,"magicalAttack":50,"doubleAttackPct":3,"bleedDamagePct":2},
+        "effects": []
+      }
+    ]
+  },
+  "buff/class-effects.json": {
+    "schemaVersion": 2,
+    "classes": [
+      {
+        "classId": "ke",
+        "code": "KE",
+        "effects": {"debuff":0.12,"shield":0.2,"superArmor":1},
+        "skillVersions": {"KE.ArmorBreakConverted":{"normal":{"effects":{"defenseBreak":0.12}},"converted":{"effects":{"defenseBreak":0.2,"attackReduction":-0.12}}}}
+      },
+      {"classId":"rm","code":"RM","effects":{"debuff":0.12,"defenseBreak":0.2,"resistanceReduction":220}},
+      {"classId":"im","code":"IM","effects":{"debuff":0.2}},
+      {"classId":"ge","code":"GE","effects":{"debuff":0.12,"defenseBreak":0.2,"shield":0.08,"resistanceReduction":130}},
+      {"classId":"as","code":"AS","effects":{"buff":0.2}},
+      {"classId":"oz","code":"OZ","effects":{"buff":0.12,"defenseBreak":0.2,"attackReduction":0.2,"resistanceReduction":195,"mpRecoveryPerSecond":0.08571428571428572,"actionSpeedMultiplicative":0.1}},
+      {"classId":"mm","code":"MM","effects":{"buff":0.12,"defenseBreak":0.21}},
+      {
+        "classId": "la",
+        "code": "LA",
+        "effects": {"buff":0.05,"multiplicativeCritDamage":0.05,"debuff":0.05,"defenseBreak":0.1,"shield":0.32,"mpRecoveryPerSecond":0.02222222222,"actionSpeedMultiplicative":0.05,"superArmor":1,"defenseIgnoreAdditive":0.05}
+      },
+      {"classId":"an","code":"AN","effects":{"buff":0.12,"defenseBreak":0.195,"mpRecoveryPerSecond":0.06875,"actionSpeedMultiplicative":0.15}},
+      {"classId":"dab","code":"DaB","effects":{"debuff":0.21}},
+      {"classId":"tw","code":"TW","effects":{"debuff":0.12,"defenseBreak":0.2,"shield":0.2,"mpRecoveryPerSecond":0.01875,"roarBlock":1}},
+      {"classId":"pr","code":"PR","effects":{"buff":0.179675,"defenseBreak":0.1,"shield":0.1504,"mpRecoveryPerSecond":0.05,"actionSpeedDiminishing":0.1,"debuffCleanse":2,"superArmor":1}},
+      {"classId":"fb","code":"FB","effects":{"debuff":0.12,"defenseBreak":0.195}},
+      {"classId":"rh","code":"RH","effects":{"debuff":0.12,"defenseBreak":0.2,"attackReduction":0.225,"resistanceReduction":150}},
+      {"classId":"ni","code":"NI","effects":{"buff":0.1,"debuff":0.12,"shield":0.045,"resistanceReduction":150,"mpRecoveryPerSecond":0.03636363636363636}},
+      {"classId":"re","code":"RE","effects":{"buff":0.15,"debuff":0.1928816,"defenseBreak":0.1,"resistanceReduction":150,"actionSpeedMultiplicative":0.1}},
+      {"classId":"cu","code":"CU","effects":{"debuff":0.12,"defenseBreak":0.2,"shield":0.3}},
+      {"classId":"ce","code":"CE","effects":{"buff":0.12,"debuff":0.12,"shield":0.2,"resistanceReduction":150,"debuffCleanse":1,"superArmor":2}},
+      {"classId":"cs","code":"CS","effects":{"debuff":0.12,"defenseBreak":0.2}},
+      {"classId":"ca","code":"CA","effects":{"debuff":0.12,"defenseBreak":0.2,"roarBlock":1,"debuffCleanse":1}},
+      {"classId":"cc","code":"CC","effects":{"debuff":0.12,"defenseBreak":0.2,"shield":0.5,"attackReduction":0.2,"actionSpeedMultiplicative":0.08,"roarBlock":1,"debuffCleanse":1}},
+      {"classId":"fp","code":"FP","effects":{"buff":0.2},"skillVersions":{"FP.FatalShotConverted":{"normal":{"effects":{"actionSpeedMultiplicative":0.18}},"converted":{"effects":{}}}}},
+      {
+        "classId": "cet",
+        "code": "CeT",
+        "effects": {"debuff":0.12,"defenseBreak":0.2,"mpRecoveryPerSecond":0.0109,"superArmor":3},
+        "skillVersions": {"CeT.TacticalFieldConverted":{"normal":{"effects":{"shield":0.2}},"converted":{"effects":{"shield":0.4,"bossDamageAdditive":0.12}}}}
+      },
+      {
+        "classId": "dia",
+        "code": "DiA",
+        "effects": {"buff":0.2544,"defenseBreak":0.15,"shield":0.2,"cooldownAcceleration":0.2,"resistanceReduction":150,"mpRecoveryPerSecond":0.2121212121,"actionSpeedMultiplicative":0.1,"debuffCleanse":3,"superArmor":3}
+      },
+      {"classId":"vi","code":"VI","effects":{"debuff":0.12,"defenseBreak":0.1925,"resistanceReduction":150,"actionSpeedMultiplicative":0.1}},
+      {"classId":"br","code":"BR","effects":{"debuff":0.12,"defenseBreak":0.1925}},
+      {"classId":"sh","code":"SH","effects":{"debuff":0.07,"defenseBreak":0.1925},"skillVersions":{"SH.NecromancyConverted":{"normal":{"effects":{"buff":0.05}},"converted":{"effects":{"buff":0.06}}}}},
+      {
+        "classId": "su",
+        "code": "SU",
+        "effects": {"buff":0.2544,"defenseBreak":0.15,"shield":0.28,"cooldownAcceleration":0.2,"resistanceReduction":150,"mpRecoveryPerSecond":0.21939393939393925,"actionSpeedMultiplicative":0.1,"debuffCleanse":3,"superArmor":3}
+      },
+      {
+        "classId": "es",
+        "code": "ES",
+        "effects": {"buff":0.1,"debuff":0.08,"defenseBreak":0.2,"attackReduction":-0.1,"resistanceReduction":100,"actionSpeedDiminishing":0.03},
+        "skillVersions": {"ES.WarPreludeConverted":{"normal":{"effects":{"debuffCleanse":3}},"converted":{"effects":{"shield":0.15}}}}
+      },
+      {"classId":"fl","code":"FL","effects":{"debuff":0.12,"defenseBreak":0.2}},
+      {"classId":"bq","code":"BQ","effects":{"debuff":0.2,"attackReduction":0.4,"resistanceReduction":500}},
+      {"classId":"ad","code":"AD","effects":{"buff":0.05,"bossDamageAdditive":0.03,"debuff":0.07,"defenseBreak":0.2,"shield":0.2,"actionSpeedMultiplicative":0.1,"debuffCleanse":1}},
+      {"classId":"db","code":"DB","effects":{"debuff":0.2,"actionSpeedDiminishing":0.2}},
+      {
+        "classId": "dn",
+        "code": "DN",
+        "effects": {"debuff":0.0507,"defenseBreak":0.1},
+        "skillVersions": {"DN.FieldPowerConverted":{"normal":{"effects":{"buff":0.115,"shield":0.138}},"converted":{"effects":{"buff":0.092,"critDamageAdditive":0.115}}}}
+      },
+      {"classId":"mp","code":"MP","effects":{"debuff":0.12},"skillVersions":{"MP.MindBreakConverted":{"normal":{"effects":{"magicalAttackReduction":0.28}},"converted":{"effects":{"defenseBreak":0.196}}}}},
+      {
+        "classId": "om",
+        "code": "OM",
+        "effects": {"buff":0.2544,"defenseBreak":0.15,"shield":0.24,"attackReduction":0.2,"cooldownAcceleration":0.2,"resistanceReduction":150,"mpRecoveryPerSecond":0.2,"actionSpeedMultiplicative":0.1,"debuffCleanse":3,"superArmor":3}
+      },
+      {"classId":"ct","code":"CT","effects":{"debuff":0.2096,"attackReduction":0.1}},
+      {"classId":"in","code":"IN","effects":{"debuff":0.12,"defenseBreak":0.2}},
+      {"classId":"da","code":"DA","effects":{"debuff":0.12,"defenseBreak":0.2}},
+      {
+        "classId": "de",
+        "code": "DE",
+        "effects": {"buff":0.2544,"defenseBreak":0.15,"shield":0.2,"cooldownAcceleration":0.2,"resistanceReduction":150,"mpRecoveryPerSecond":0.2,"actionSpeedMultiplicative":0.1,"roarBlock":2,"debuffCleanse":3,"superArmor":3}
+      },
+      {"classId":"tb","code":"TB","effects":{"buff":0.1,"debuff":0.08,"defenseBreak":0.1,"resistanceReduction":100}},
+      {"classId":"bma","code":"BMa","effects":{"debuff":0.12,"defenseBreak":0.2}},
+      {"classId":"mn","code":"MN","effects":{"debuff":0.12,"defenseBreak":0.2,"resistanceReduction":120}},
+      {"classId":"po","code":"PO","effects":{"buff":0.08,"debuff":0.08,"defenseBreak":0.2,"shield":0.03,"superArmor":1}},
+      {"classId":"ri","code":"RI","effects":{"buff":0.2,"mpRecoveryPerSecond":0.0263}},
+      {
+        "classId": "bl",
+        "code": "BL",
+        "effects": {"buff":0.2544,"defenseBreak":0.15,"shield":0.28,"cooldownAcceleration":0.2,"resistanceReduction":150,"mpRecoveryPerSecond":0.203030303,"actionSpeedMultiplicative":0.1,"debuffCleanse":3,"superArmor":3}
+      },
+      {"classId":"he","code":"HE","effects":{"multiplicativeCritDamage":0.16,"defenseBreak":0.2,"resistanceReduction":100}},
+      {"classId":"bi","code":"BI","effects":{"buff":0.1319,"defenseBreak":0.2,"attackReduction":0.13,"mpRecoveryPerSecond":0.1}},
+      {"classId":"ew","code":"EW","effects":{"debuff":0.12,"defenseBreak":0.2,"resistanceReduction":100,"mpRecoveryPerSecond":0.00625,"debuffCleanse":1}},
+      {
+        "classId": "rs",
+        "code": "RS",
+        "effects": {
+          "buff": 0.2544,
+          "defenseBreak": 0.15,
+          "shield": 0.2,
+          "attackReduction": 0.15,
+          "cooldownAcceleration": 0.2,
+          "cooldownReductionSeconds": 1,
+          "resistanceReduction": 150,
+          "mpRecoveryPerSecond": 0.2,
+          "actionSpeedMultiplicative": 0.1,
+          "debuffCleanse": 3,
+          "superArmor": 3
+        }
+      },
+      {"classId":"nl","code":"NL","effects":{"buff":0.2,"defenseBreak":0.1}},
+      {"classId":"tp","code":"TP","effects":{"debuff":0.2}},
+      {"classId":"li","code":"LI","effects":{"bossDamageAdditive":0.08,"debuff":0.18,"defenseBreak":0.07}},
+      {"classId":"cel","code":"CeL","effects":{"buff":0.166,"debuff":0.04,"defenseBreak":0.15,"shield":0.25,"mpRecoveryPerSecond":0.07,"roarBlock":2,"debuffCleanse":3}},
+      {
+        "classId": "np",
+        "code": "NP",
+        "effects": {"buff":0.2544,"defenseBreak":0.15,"shield":0.2,"cooldownAcceleration":0.2,"resistanceReduction":150,"mpRecoveryPerSecond":0.2,"actionSpeedMultiplicative":0.1,"debuffCleanse":3,"superArmor":3}
+      },
+      {"classId":"mo","code":"MO","effects":{"buff":0.2,"resistanceReduction":100}},
+      {"classId":"gb","code":"GB","effects":{"buff":0.2,"resistanceReduction":100}},
+      {
+        "classId": "av",
+        "code": "AV",
+        "effects": {"buff":0.2544,"defenseBreak":0.15,"shield":0.262,"cooldownAcceleration":0.2,"resistanceReduction":150,"mpRecoveryPerSecond":0.2,"actionSpeedMultiplicative":0.1,"debuffCleanse":3,"superArmor":3}
+      },
+      {"classId":"ac","code":"AC","effects":{"debuff":0.12,"defenseBreak":0.2,"debuffCleanse":3}},
+      {"classId":"mi","code":"MI","effects":{"debuff":0.125,"defenseBreak":0.2,"resistanceReduction":125}}
+    ]
+  },
+  "buff/skill-reference.json": {
+    "schemaVersion": 1,
+    "purpose": "技能效果說明參照，不參與任何數值計算。",
+    "roles": [
+      {
+        "code": "KE",
+        "skills": [
+          {"name":"防禦破壞(原版)","category":"DeBuff","description":"敵方防禦 -12%","icon":"skill-icons/KE-01.png"},
+          {"name":"[轉換]防禦破壞","category":"DeBuff","description":"10.5秒間\n敵方防禦 -20%，\n但會使其攻擊 +12%","icon":"skill-icons/KE-02.png"},
+          {"name":"霸體[鎧]","category":"Buff","description":"12秒間\n我方所受傷害 -20%\n獲得霸體狀態","icon":"skill-icons/KE-03.png"},
+          {"name":"十字陣列","category":"DeBuff","description":"10秒間\n敵方所受傷害 +12% \n持續10秒","icon":"skill-icons/KE-04.png"}
+        ]
+      },
+      {
+        "code": "RM",
+        "skills": [
+          {"name":"魔力鎖鏈","category":"DeBuff、被動","description":"敵方防禦 -20%","icon":"skill-icons/RM-01.png"},
+          {"name":"火鳳昇華(原版)","category":"Buff","description":"15秒間\n我方移動/跳躍速度 +10%\n每秒恢復1.5MP","icon":"skill-icons/RM-02.png"},
+          {"name":"[轉換]月神之刃","category":"DeBuff、降抗","description":"7秒間\n所有屬性抗性 -80","icon":"skill-icons/RM-03.png"},
+          {"name":"符文領域","category":"Buff+DeBuff","description":"10秒間\n領域中敵方獲得「符文刻印」Debuff，\n領域中我方攻擊「符文刻印」敵方時\n造成傷害 +12%","icon":"skill-icons/RM-04.png"},
+          {"name":"結界破壞","category":"DeBuff、降抗","description":"5秒間\n所有屬性抗性 -80","icon":"skill-icons/RM-05.png"},
+          {"name":"魔力的脈動","category":"DeBuff、降抗、被動","description":"狂野之風、風之痕、裂刃風暴\n技能打擊敵方\n10秒間所有屬性抗性 -30\n(最多3層90,發動間隔3秒)","icon":"skill-icons/RM-06.png"}
+        ]
+      },
+      {
+        "code": "IM",
+        "skills": [
+          {"name":"[轉換]無限追逐者","category":"Buff","description":"10秒間\n我方移動速度 +30%","icon":"skill-icons/IM-01.png"},
+          {"name":"戰鬥達人","category":"DeBuff、被動","description":"受康沃爾攻擊時附加DeBuff\n10秒間\n所受傷害 +20%","icon":"skill-icons/IM-02.png"}
+        ]
+      },
+      {
+        "code": "GE",
+        "skills": [
+          {"name":"主宰","category":"DeBuff、降抗","description":"領域中\n敵方所有屬性抗性 -130","icon":"skill-icons/GE-01.png"},
+          {"name":"神之裂","category":"DeBuff","description":"10秒間\n敵方所受傷害 +12%","icon":"skill-icons/GE-02.png"},
+          {"name":"渴望","category":"DeBuff","description":"覺醒中於破壞劍道(紅)\n使用「強烈的」技能時\n敵方防禦 -15%","icon":"skill-icons/GE-03.png"},
+          {"name":"命運","category":"DeBuff","description":"強化「渴望」效果\n變為敵方防禦 -20%\n[艾爾共鳴-艾爾的光榮] - 所受傷害減少效果會適用於我方","icon":"skill-icons/GE-04.png"},
+          {"name":"解放意志:聖殿騎士","category":"Buff","description":"覺醒中於活力劍道(藍)\n使用「超越的」技能時\n我方所受傷害 -8%","icon":"skill-icons/GE-05.png"}
+        ]
+      },
+      {"code":"AS","skills":[{"name":"智慧紋章","category":"Buff","description":"攻擊 +20%","icon":"skill-icons/AS-01.png"}]},
+      {
+        "code": "OZ",
+        "skills": [
+          {"name":"加速紋章","category":"Buff","description":"攻擊 +12%\n所有速度 +10%\n(動作速度為乘算)","icon":"skill-icons/OZ-01.png"},
+          {"name":"惡靈轟炸","category":"DeBuff","description":"敵方攻擊 -20%","icon":"skill-icons/OZ-02.png"},
+          {"name":"闇黑安古勒","category":"DeBuff","description":"敵方防禦 -20%","icon":"skill-icons/OZ-03.png"},
+          {"name":"幻影氣息","category":"DeBuff、降抗","description":"敵方所有屬性抗性-195","icon":"skill-icons/OZ-04.png"},
+          {"name":"暗絲網","category":"Buff","description":"我方每秒恢復10%MP","icon":"skill-icons/OZ-05.png"}
+        ]
+      },
+      {
+        "code": "MM",
+        "skills": [
+          {"name":"力量紋章","category":"Buff","description":"物理攻擊 +12%","icon":"skill-icons/MM-01.png"},
+          {"name":"解放意志","category":"DeBuff、被動","description":"魔杖/特殊主動技能攻擊\n10秒間\n敵方防禦 -7%\n(最大3重疊21%)\n(再發動冷卻時間1秒)","icon":"skill-icons/MM-02.png"}
+        ]
+      },
+      {
+        "code": "LA",
+        "skills": [
+          {"name":"填充紋章","category":"Buff","description":"我方最大HP +15%\n我方最大MP +50","icon":"skill-icons/LA-01.png"},
+          {"name":"本源","category":"Buff","description":"亞埃爾：屬性發動率 +3%\n瑪堤爾：防禦無視 +5%\n梅爾斯：所有速度 +5%\n(動作速度為乘算)","icon":"skill-icons/LA-02.png"},
+          {"name":"豐沛礦物","category":"Buff","description":"我方移動/跳躍速度 +20%","icon":"skill-icons/LA-03.png"},
+          {"name":"神秘燒瓶","category":"Buff","description":"白色：致命傷害 +5%\n藍色：每秒MP恢復量 +15\n黃色：霸體狀態\n(致命傷害為基礎乘算)","icon":"skill-icons/LA-04.png"},
+          {"name":"調和","category":"Buff+Debuff","description":"對中毒狀態敵方傷害 +5%","icon":"skill-icons/LA-05.png"},
+          {"name":"精煉","category":"Debuff","description":"敵方防禦 -10%","icon":"skill-icons/LA-06.png"},
+          {"name":"有機層","category":"Buff","description":"領域中我方所受傷害 -20%","icon":"skill-icons/LA-07.png"},
+          {"name":"賢者之石","category":"Buff","description":"獲得所有阿爾克效果時\n60秒間\n我方攻擊 +5%\n8秒間\n快捷鍵冷卻變更為15秒","icon":"skill-icons/LA-08.png"}
+        ]
+      },
+      {
+        "code": "AN",
+        "skills": [
+          {"name":"風暴之箭(原版)","category":"Buff","description":"每秒恢復HP/MP 5%\n總共恢復3次","icon":"skill-icons/AN-01.png"},
+          {"name":"女神庇護","category":"Buff","description":"我方攻擊 +12%\n所有速度 +15%\nMP每秒恢復5%\n(動作速度為乘算)","icon":"skill-icons/AN-02.png"},
+          {"name":"回踢","category":"DeBuff","description":"10秒間\n敵方防禦 -19.5%","icon":"skill-icons/AN-03.png"}
+        ]
+      },
+      {
+        "code": "DaB",
+        "skills": [
+          {"name":"風暴之箭(原版)","category":"Buff","description":"每秒恢復HP/MP 5%\n總共恢復3次","icon":"skill-icons/DaB-01.png"},
+          {"name":"烙印射擊","category":"DeBuff","description":"敵方在10秒間\n所受傷害 +5%\n所受致命傷害 +10%\n※無法與烙印的痕跡共存，無法覆蓋烙印的痕跡。","icon":"skill-icons/DaB-02.png"},
+          {"name":"烙印的痕跡","category":"DeBuff、被動","description":"施展三次箭矢技能後\n敵方10秒間(冷卻3秒)\n所受傷害 +10%\n所受致命傷害 +10%\n※無法與烙印射擊共存，必定覆蓋烙印射擊。","icon":"skill-icons/DaB-03.png"}
+        ]
+      },
+      {
+        "code": "TW",
+        "skills": [
+          {"name":"風暴之箭(原版)","category":"Buff","description":"每秒恢復HP/MP 5%\n總共恢復3次","icon":"skill-icons/TW-01.png"},
+          {"name":"召魂曲","category":"DeBuff","description":"煙幕持續20秒\n我方所受傷害 -20%\n敵方防禦 -20%","icon":"skill-icons/TW-02.png"},
+          {"name":"誘捕箭魂-病菌","category":"DeBuff","description":"毒霧內敵方所受傷害 +12%","icon":"skill-icons/TW-03.png"}
+        ]
+      },
+      {
+        "code": "PR",
+        "skills": [
+          {"name":"風暴之箭(原版)","category":"Buff","description":"每秒恢復HP/MP 5%\n總共恢復3次","icon":"skill-icons/PR-01.png"},
+          {"name":"識讀","category":"DeBuff","description":"30秒間\n敵方防禦 -10%","icon":"skill-icons/PR-02.png"},
+          {"name":"聆聽","category":"Buff","description":"[蘊含水之氣息的細語]\n恢復 50 MP\n[蘊含風之氣息的細語]\n恢復20%特殊資源\n低機率發動[精靈的細語]\n同時獲得兩種效果","icon":"skill-icons/PR-03.png"},
+          {"name":"勇氣的讚歌","category":"Buff","description":"30秒間\n我方攻擊 +5%\n所受Boss傷害 -15%","icon":"skill-icons/PR-04.png"},
+          {"name":"調音","category":"解除狀態","description":"移除我方Debuff","icon":"skill-icons/PR-05.png"},
+          {"name":"反覆無常的祝福","category":"Buff","description":"隨機發動下述其中1個效果\n我方使用特殊主動技能時攻擊力 +1% (最大5重疊)\n使用特殊主動技能時恢復5%最大MP\n覺醒狀態時最大MP +40","icon":"skill-icons/PR-06.png"},
+          {"name":"強音","category":"Buff","description":"我方獲得5秒霸體","icon":"skill-icons/PR-08.png"},
+          {"name":"真心誠意","category":"Buff、解除狀態","description":"20秒間我方防禦 +15%\n賦予保護膜 10%\n攻擊 +7%\n移除我方一個Debuff","icon":"skill-icons/PR-09.png"},
+          {"name":"心眼","category":"Buff","description":"[反覆無常的祝福]\n會同時發動2個效果","icon":"skill-icons/PR-10.png"},
+          {"name":"[轉換]滂沱之箭","category":"Buff","description":"我方動作速度 +10%\n(動作速度為遞減加算)","icon":"skill-icons/PR-11.png"}
+        ]
+      },
+      {
+        "code": "FB",
+        "skills": [{"name":"防具破壞","category":"DeBuff","description":"7秒間\n敵方防禦 -19.5%","icon":"skill-icons/FB-01.png"},{"name":"必勝戰略","category":"DeBuff","description":"覺醒中\n以超越的技能攻擊的敵方\n10秒間\n所受傷害 +12%","icon":"skill-icons/FB-02.png"}]
+      },
+      {
+        "code": "RH",
+        "skills": [
+          {"name":"武器摧毀","category":"DeBuff","description":"7秒間敵方攻擊 -22.5%","icon":"skill-icons/RH-01.png"},
+          {"name":"[轉換]核子爆破","category":"DeBuff、降抗","description":"10秒間\n敵方防禦 -20%\n受致命攻擊傷害 +12%\n所有屬性抗性 -150","icon":"skill-icons/RH-02.png"}
+        ]
+      },
+      {
+        "code": "NI",
+        "skills": [
+          {"name":"焰爆克勞德-火瀑","category":"DeBuff","description":"敵方所受傷害 +12%","icon":"skill-icons/NI-01.png"},
+          {"name":"實戰的代價","category":"Buff、被動","description":"過熱達最大重疊時\n我方MP恢復100\n(發動後5秒冷卻)","icon":"skill-icons/NI-02.png"},
+          {"name":"傭兵生存法則","category":"Buff、被動","description":"HP未滿75%時\n我方全體攻擊、防禦+10%","icon":"skill-icons/NI-03.png"}
+        ]
+      },
+      {
+        "code": "RE",
+        "skills": [
+          {"name":"禁令","category":"DeBuff、降抗","description":"根據種子成長階段，\n15秒間\n敵方所有屬性抗性降低\n1階段：-90\n2階段：-120\n3階段：-150","icon":"skill-icons/RE-01.png"},
+          {"name":"靈魂破壞","category":"DeBuff","description":"敵方受致命攻擊傷害 +6%","icon":"skill-icons/RE-02.png"},
+          {"name":"發芽","category":"DeBuff","description":"根據種子成長階段，\n敵方所受傷害 +\n1階段：4%\n2階段：6%\n3階段：8%","icon":"skill-icons/RE-03.png"},
+          {"name":"侵蝕","category":"DeBuff、被動","description":"防禦 -2%(最大5重疊)\n(敵方HP低於50%時一次疊兩層)","icon":"skill-icons/RE-04.png"},
+          {"name":"死亡尖叫","category":"Buff","description":"根據種子成長階段\n我方受BOSS攻擊的傷害減少\n1階段：5%\n2階段：10%\n3階段：15%","icon":"skill-icons/RE-05.png"},
+          {"name":"地下墓穴","category":"Buff","description":"根據種子成長階段，\n吸收亡者之魂時 +技傷\n1階：M1 +3%(最大5重疊)\n2階：M12 +3%(最大5重疊)\n3階：M123 +3%(最大5重疊)","icon":"skill-icons/RE-06.png"},
+          {"name":"抹殺","category":"Buff、被動","description":"吸收靈魂痕跡：\n所有速度 +10%\n吸收濃厚靈魂痕跡：\n套用吸收靈魂痕跡效果，\n打擊/被擊MP恢復量1.5倍","icon":"skill-icons/RE-07.png"},
+          {"name":"解放意志:死神武者","category":"Buff、Debuff","description":"對體力50%以下敵方傷害 +8%\n對體力10%以下敵方傷害+10%","icon":"skill-icons/RE-08.png"}
+        ]
+      },
+      {
+        "code": "CU",
+        "skills": [
+          {"name":"精神集中","category":"被動","description":"使用特殊動技能命中時，\n10秒間\n敵方防禦 -20%","icon":"skill-icons/CU-01.png"},
+          {"name":"女神護盾","category":"Buff","description":"護盾內我方所受傷害 -30%","icon":"skill-icons/CU-02.png"},
+          {"name":"戰略密碼:破壞","category":"Debuff","description":"覺醒中以納斯德槍技能攻擊\n15秒間\n敵方所受傷害 +10%\n體力低於50%以下敵方 +14%","icon":"skill-icons/CU-03.png"}
+        ]
+      },
+      {
+        "code": "CE",
+        "skills": [
+          {"name":"女王的守護","category":"被動","description":"以「女皇的召喚」攻擊時，\n10秒間\n敵方所受傷害+ 12%","icon":"skill-icons/CE-01.png"},
+          {"name":"戰略密碼:軸碎","category":"Buff、被動","description":"僕人附加Buff\n10秒間\n特殊主動技能傷害 +12%\n所受物理傷害 -20%\n180秒間\n超技能傷害 +30%","icon":"skill-icons/CE-02.png"},
+          {"name":"領悟巔峰","category":"Debuff、降抗","description":"敵方所有屬性抗性 -150","icon":"skill-icons/CE-03.png"},
+          {"name":"女王屏障","category":"Buff、解除狀態","description":"移除我方Debuff\n獲得霸體狀態","icon":"skill-icons/CE-04.png"}
+        ]
+      },
+      {
+        "code": "CS",
+        "skills": [{"name":"離子漩束","category":"DeBuff","description":"15秒間\n敵方防禦 -20%","icon":"skill-icons/CS-01.png"},{"name":"進化","category":"被動","description":"覺醒後30秒內\n被「力場技能」攻擊的敵方\n10秒間\n所受致命傷害 +10%","icon":"skill-icons/CS-02.png"}]
+      },
+      {
+        "code": "CA",
+        "skills": [
+          {"name":"白箱","category":"解除狀態","description":"移除我方Debuff","icon":"skill-icons/CA-01.png"},
+          {"name":"淨化","category":"Buff","description":"根據負面代碼階段\n在一瞬間我方所受傷害 -50/70/99.9%","icon":"skill-icons/CA-02.png"},
+          {"name":"解放意志:Code:Failess","category":"DeBuff、被動","description":"5秒間\n敵方防禦 -20%\n10秒間\n敵方所受傷害 +12%","icon":"skill-icons/CA-03.png"},
+          {"name":"星期五","category":"Buff","description":"持續時間內死亡時\n對我方賦予\n15秒間\n傷害 +30%\n所受傷害 +20%效果","icon":"skill-icons/CA-04.png"}
+        ]
+      },
+      {
+        "code": "CC",
+        "skills": [
+          {"name":"[轉換]炸裂狼嚎","category":"DeBuff","description":"4秒間\n敵方所受傷害 +6%\n(無法與無限混亂重複，無限混亂無條件覆蓋炸裂狼嚎)","icon":"skill-icons/CC-01.png"},
+          {"name":"無限混亂","category":"DeBuff","description":"8秒間\n敵方所受傷害 +12%","icon":"skill-icons/CC-02.png"},
+          {"name":"鐵之咆嘯","category":"DeBuff、解除狀態","description":"解除我方Debuff","icon":"skill-icons/CC-03.png"},
+          {"name":"御守光護盾","category":"Buff","description":"11.5秒間\n製造等同施放者最大HP33%的護盾\n並吸收50%所受傷害","icon":"skill-icons/CC-04.png"},
+          {"name":"守護者之姿","category":"DeBuff、被動","description":"無限混亂、卡歐波加的痛楚、\n鐵之咆嘯、急速衛士攻擊時\n20秒間\n敵方 -10%攻擊、 -10%防禦\n(最大2重疊)\n(20%攻擊 / 20%防禦)","icon":"skill-icons/CC-05.png"}
+        ]
+      },
+      {
+        "code": "FP",
+        "skills": [
+          {"name":"綜合神槍","category":"Buff","description":"30秒間\n我方攻擊 +20%\n動作速度 +18%\n(動作速度為乘算)","icon":"skill-icons/FP-01.png"},
+          {"name":"[轉換]綜合神槍","category":"Buff","description":"30秒間\n我方攻擊 +20%\n致命一擊 +10%","icon":"skill-icons/FP-02.png"}
+        ]
+      },
+      {
+        "code": "CeT",
+        "skills": [
+          {"name":"致命彈","category":"DeBuff","description":"15秒間\n敵方防禦 - 20%","icon":"skill-icons/CeT-01.png"},
+          {"name":"重力磁場","category":"DeBuff","description":"10秒間\n敵方所受傷害 +12%","icon":"skill-icons/CeT-02.png"},
+          {"name":"機動領域","category":"Buff","description":"20秒間\n領域中我方\n所受傷害 -20%\n每秒恢復 6 MP\n獲得霸體狀態","icon":"skill-icons/CeT-03.png"},
+          {"name":"[轉換]機動領域","category":"Buff","description":"領域中我方\n給予BOSS/中BOSS傷害 +12%\n所受傷害 -40%\n每秒恢復 6 MP\n獲得霸體狀態","icon":"skill-icons/CeT-04.png"},
+          {"name":"將級指令","category":"Buff","description":"15秒間\n發動支援砲擊\n造成觸發此攻擊的13%傷害","icon":"skill-icons/CeT-05.png"}
+        ]
+      },
+      {
+        "code": "DiA",
+        "skills": [
+          {"name":"無懼庇護","category":"Buff","description":"8秒間\n選定一位友軍替其承受傷害\n轉移40%傷害\n雙方獲得霸體狀態\nDiA自身所受傷害 -30%","icon":"skill-icons/DiA-01.png"},
+          {"name":"聖杯洗禮","category":"Buff","description":"5秒間\n我方每秒恢復HP/MP 20%\n每0.5秒會根據每10w戰力恢復0.075%HP","icon":"skill-icons/DiA-02.png"},
+          {"name":"守護羽翼","category":"Buff","description":"60秒間\n所有速度 +10%\n(動作速度為乘算)","icon":"skill-icons/DiA-03.png"},
+          {"name":"榮耀贈與","category":"DeBuff、降抗","description":"敵方\n防禦 -15%\n所有屬性抗性 -150","icon":"skill-icons/DiA-04.png"},
+          {"name":"先驅者的祈禱","category":"Buff","description":"發動時恢復我方MP 5\n獲得「耀眼的正義」後變更為10","icon":"skill-icons/DiA-05.png"},
+          {"name":"慈愛聖光","category":"Buff、解除狀態","description":"8秒間\n移除我方Debuff並免疫\n60秒間\n冷卻加速1.2倍","icon":"skill-icons/DiA-06.png"},
+          {"name":"先驅者的驕傲","category":"Buff","description":"所有技能傷害 +12%","icon":"skill-icons/DiA-07.png"},
+          {"name":"神諭","category":"Buff","description":"我方攻擊 +12%\n所受傷害 -20%","icon":"skill-icons/DiA-08.png"},
+          {"name":"超越的啟示","category":"Buff","description":"使用神諭時\n我方獲得霸體狀態","icon":"skill-icons/DiA-09.png"},
+          {"name":"神風聖域(三階以上)","category":"Buff","description":"15秒間\n我方不消耗特殊資源","icon":"skill-icons/DiA-10.png"}
+        ]
+      },
+      {
+        "code": "VI",
+        "skills": [
+          {"name":"猛虎擊","category":"Buff","description":"30秒間我方\n給予BOSS/中BOSS除外的敵方的傷害 +10%\n動作速度 +10%\n(動作速度為乘算)","icon":"skill-icons/VI-01.png"},
+          {"name":"鐮花","category":"DeBuff、降抗","description":"敵方20秒間 -150抗性","icon":"skill-icons/VI-02.png"},
+          {"name":"制壓:定","category":"DeBuff","description":"8秒間敵方防禦 -15%","icon":"skill-icons/VI-03.png"},
+          {"name":"槍術的極致","category":"DeBuff、被動","description":"指令/主動技能/特殊主動技能打擊時\n敵方5秒間防禦 -5%\n所受傷害 +12%","icon":"skill-icons/VI-05.png"}
+        ]
+      },
+      {
+        "code": "BR",
+        "skills": [{"name":"制壓:氣","category":"DeBuff","description":"8秒間敵方防禦-15%","icon":"skill-icons/BR-01.png"},{"name":"氣力擴散","category":"DeBuff、被動","description":"受羅剎奧義攻擊敵方\n30秒間\n防禦 -5%\n所受傷害 +12%","icon":"skill-icons/BR-02.png"}]
+      },
+      {
+        "code": "SH",
+        "skills": [
+          {"name":"制壓:鬼","category":"DeBuff","description":"8秒間敵方防禦 -15%","icon":"skill-icons/SH-01.png"},
+          {"name":"術式:降靈","category":"Buff","description":"我方技能傷害 +5%","icon":"skill-icons/SH-02.png"},
+          {"name":"[轉換]術式:降靈","category":"Buff","description":"我方強烈、超越技能傷害 +6%","icon":"skill-icons/SH-03.png"},
+          {"name":"狐狸歌","category":"DeBuff","description":"5秒間觸碰敵方物理防禦 -5%","icon":"skill-icons/SH-04.png"},
+          {"name":"釋放魔力","category":"DeBuff、被動","description":"8秒間\n受影子技能攻擊敵方\n所受傷害 +7%","icon":"skill-icons/SH-05.png"}
+        ]
+      },
+      {
+        "code": "SU",
+        "skills": [
+          {"name":"天狗星","category":"Buff","description":"我方攻擊+12%\n冷卻加速1.2倍","icon":"skill-icons/SU-01.png"},
+          {"name":"陰德陽報","category":"Buff","description":"使用[支援-活]技能時，\n我方恢復一定量MP\n強韌：4\n強烈：8\n超越：12","icon":"skill-icons/SU-02.png"},
+          {"name":"[轉換]制壓:搗","category":"DeBuff","description":"15秒間我方所有速度 +10%\n(動作速度為乘算)","icon":"skill-icons/SU-03.png"},
+          {"name":"玄天4式:幕","category":"Buff","description":"我方所受傷害-20%","icon":"skill-icons/SU-04.png"},
+          {"name":"聖火","category":"Buff","description":"5秒間\n我方每秒恢復HP/MP 20%\n每0.5秒會根據每10w戰力恢復0.075%HP","icon":"skill-icons/SU-05.png"},
+          {"name":"[轉換]隱形","category":"Buff、解除狀態","description":"8秒間\n移除我方Debuff並免疫\n30秒間\n獲得霸體狀態","icon":"skill-icons/SU-06.png"},
+          {"name":"合一","category":"Buff","description":"60秒間\n我方技能傷害 +12%\n根據重疊數×0.2%降低MP消耗\n(最大30重疊)\n柔和：1、強韌：2\n強烈：3、超越：4","icon":"skill-icons/SU-07.png"},
+          {"name":"濃化","category":"Buff","description":"施展玄天奧義時附加30秒間\n我方最大HP +10%","icon":"skill-icons/SU-08.png"},
+          {"name":"號哭聲","category":"DeBuff、降抗","description":"敵方防禦 -15%\n所有屬性抗性 -150","icon":"skill-icons/SU-09.png"},
+          {"name":"大師技能 (3/4階段)","category":"Buff","description":"15秒間\n每秒恢復20%特殊資源","icon":"skill-icons/SU-10.png"}
+        ]
+      },
+      {
+        "code": "ES",
+        "skills": [
+          {"name":"挑釁","category":"DeBuff","description":"9秒間\n敵方所受傷害 +8%\n但攻擊 +10%","icon":"skill-icons/ES-01.png"},
+          {"name":"[轉換]挑釁","category":"DeBuff","description":"6秒間\n敵方所受傷害 +8%\n但攻擊 +10%","icon":"skill-icons/ES-02.png"},
+          {"name":"戰鬥序曲","category":"Buff、解除狀態","description":"12秒間\n我方指令/所有技能傷害 +5%\n移除我方Debuff並免疫","icon":"skill-icons/ES-03.png"},
+          {"name":"[轉換]戰鬥序曲","category":"Buff","description":"36秒間\n我方特殊主動技能傷害 +5%\n所受傷害 -15%","icon":"skill-icons/ES-04.png"},
+          {"name":"力量中斷","category":"DeBuff、降抗","description":"敵方8秒間 -60 抗性\n防禦 -12%\n(無法與億倍爆裂重複，億倍爆裂無條件覆蓋力量中斷)","icon":"skill-icons/ES-05.png"},
+          {"name":"騎士團長的威嚴","category":"Buff、被動","description":"提升隊員致命一擊/極大化/動作速度/額外傷害\n根據隊員數量 +1%(最大3重疊3%)\n(動作速度為加算)","icon":"skill-icons/ES-06.png"},
+          {"name":"億倍爆裂","category":"DeBuff、降抗","description":"10秒間\n敵方防禦 -20%\n所有屬性抗性 -100","icon":"skill-icons/ES-07.png"}
+        ]
+      },
+      {
+        "code": "FL",
+        "skills": [
+          {"name":"火焰的烙印","category":"DeBuff、被動","description":"指令/主動技能攻擊時\n10秒間\n敵方防禦 -10%\n(最大2重疊20%)\n(再發動冷卻時間0.5秒)","icon":"skill-icons/FL-01.png"},
+          {"name":"炎帝","category":"DeBuff","description":"疾風狀態下使用「火海刺殺」\n10秒間\n敵方所受傷害 +12%","icon":"skill-icons/FL-02.png"}
+        ]
+      },
+      {
+        "code": "BQ",
+        "skills": [
+          {"name":"闇黑附魔","category":"DeBuff","description":"約8秒間\n敵方攻擊 -2%\n(最大20重疊40%)","icon":"skill-icons/BQ-01.png"},
+          {"name":"血疊","category":"DeBuff、降抗","description":"血疊降抗值為\n(1-0.6^N)x(500-敵方闇抗)x1.5\nN=血之劍氣擊中次數","icon":"skill-icons/BQ-02.png"},
+          {"name":"渴望","category":"DeBuff","description":"覺醒中以血擊技能擊中\n10秒間敵方\n所受致命傷害增加\n-敵方HP 100%~76%時 +10%\n-敵方HP 75%~51%時 +20%\n-敵方HP 50%~0%時 +25%","icon":"skill-icons/BQ-03.png"}
+        ]
+      },
+      {
+        "code": "AD",
+        "skills": [
+          {"name":"空間斬","category":"DeBuff","description":"覺醒中於疾風劍道下使用\n敵方所受傷害 +7%","icon":"skill-icons/AD-01.png"},
+          {"name":"自覺","category":"Buff","description":"12秒間\n我方無視防禦 +5%","icon":"skill-icons/AD-02.png"},
+          {"name":"肅清斬除","category":"DeBuff","description":"覺醒中於殲滅狀態下使用\n敵方防禦 -20%","icon":"skill-icons/AD-03.png"},
+          {"name":"不屈的信仰","category":"Buff","description":"覺醒中於疾風狀態下使用時\n我方所受傷害 -20%\n持有Buff的我方\n體力低於30%時\n恢復100%血量(冷卻30秒)","icon":"skill-icons/AD-04.png"},
+          {"name":"潛在意識","category":"Buff","description":"我方每次受到DeBuff時累積\n[潛在意識]\n達20層時20秒間\n我方防禦 +20%\n(5秒內相同的DeBuff無法重疊)","icon":"skill-icons/AD-05.png"},
+          {"name":"上下顛倒","category":"Buff、解除狀態","description":"覺醒中於殲滅狀態下使用\n移除一個Debuff\n其餘其餘Debuff時間 -20%","icon":"skill-icons/AD-06.png"},
+          {"name":"開拓者","category":"Buff","description":"敵方體力100%~51%時\n動作速度 +10%\n敵方體力50%~31%時\n動作速度、攻擊 +10%\n敵方體力低於30%時\n動作速度、攻擊 +10%\n給予Boss/中Boss傷害 +10%\n(動作速度為乘算)","icon":"skill-icons/AD-07.png"}
+        ]
+      },
+      {
+        "code": "DB",
+        "skills": [{"name":"靈心暴風","category":"Buff","description":"所有速度 +20%\n(動作速度為加算)","icon":"skill-icons/DB-01.png"},{"name":"[轉換]EMP衝擊","category":"Buff、DeBuff","description":"10秒間\n敵方所受致命傷害 +20%","icon":"skill-icons/DB-02.png"}]
+      },
+      {
+        "code": "DN",
+        "skills": [
+          {"name":"設置-智能啟動","category":"DeBuff","description":"敵方14.5秒間防禦 -10%","icon":"skill-icons/DN-01.png"},
+          {"name":"設置-零度發電機","category":"DeBuff","description":"15秒間\n敵方所受傷害 +5.07%","icon":"skill-icons/DN-02.png"},
+          {"name":"原野力量","category":"Buff","description":"我方\n攻擊力 +11.5%\n所受傷害 -13.8%","icon":"skill-icons/DN-03.png"},
+          {"name":"[轉換]原野力量","category":"Buff","description":"我方\n攻擊力 +9.2%、致命傷害 +11.5%\n覺醒回復速度 +34.5%","icon":"skill-icons/DN-04.png"}
+        ]
+      },
+      {
+        "code": "MP",
+        "skills": [
+          {"name":"時間紋章","category":"時紋","description":"我方6秒間獲得時間紋章效果\n(時間紋章效果再發動冷卻45秒)","icon":"skill-icons/MP-01.png"},
+          {"name":"精神崩壞","category":"DeBuff","description":"7.8秒間魔法攻擊 -28%","icon":"skill-icons/MP-02.png"},
+          {"name":"[轉換]精神崩壞","category":"DeBuff","description":"12秒間魔法防禦 -19.6%","icon":"skill-icons/MP-03.png"},
+          {"name":"月夜狂想曲","category":"DeBuff","description":"24秒間\n每秒重疊DeBUFF\n敵方所受傷害 +12%\n且打擊時根據重疊數給予傷害\n重疊1次：675%\n重疊2次：1002%\n重疊3次：1406%","icon":"skill-icons/MP-04.png"}
+        ]
+      },
+      {
+        "code": "OM",
+        "skills": [
+          {"name":"診療","category":"DeBuff","description":"60秒間\n敵方攻擊-20%\n所有屬性抗性 -150","icon":"skill-icons/OM-01.png"},
+          {"name":"治療","category":"Buff","description":"5秒間\n我方每秒恢復HP/MP 20%、特殊資源20%\n每0.5秒會根據每10w戰力恢復0.075%HP\n[過度醫療]","icon":"skill-icons/OM-02.png"},
+          {"name":"PCA","category":"Buff","description":"60秒間\n我方所受傷害 -20%\n所有技能傷害 +12%\n冷卻加速1.2倍\n30秒間獲得霸體狀態","icon":"skill-icons/OM-03.png"},
+          {"name":"排毒","category":"Buff","description":"60秒間\n我方攻擊力 +12%、\n敵方防禦力 -15%\n[過度醫療]","icon":"skill-icons/OM-04.png"},
+          {"name":"免疫","category":"解除狀態","description":"8秒間移除我方Debuff並免疫\n60秒間我方動作速度 +10%\n(動作速度為乘算)","icon":"skill-icons/OM-05.png"},
+          {"name":"大範圍診療","category":"Buff","description":"120秒間\n隊友超技能、大師技能冷卻加速1.2倍\n[過度醫療]","icon":"skill-icons/OM-06.png"},
+          {"name":"電車倫理實驗","category":"Buff","description":"選擇一名隊友\n120秒間其特殊主動技能MP消耗量 -20%\n[過度醫療]","icon":"skill-icons/OM-07.png"}
+        ]
+      },
+      {
+        "code": "CT",
+        "skills": [
+          {"name":"恐懼入侵","category":"DeBuff、被動","description":"敵方攻擊 -2%\n(最大5重疊 10%)\n(再發動冷卻時間1秒)","icon":"skill-icons/CT-01.png"},
+          {"name":"至高懲戒","category":"DeBuff","description":"3秒間\n敵方所受傷害 +12%","icon":"skill-icons/CT-02.png"},
+          {"name":"空遺","category":"Debuff","description":"15秒間\n敵方所受致命傷害 +8%","icon":"skill-icons/CT-03.png"}
+        ]
+      },
+      {
+        "code": "IN",
+        "skills": [
+          {"name":"影喚","category":"DeBuff","description":"觸碰影子的敵方\n13秒間防禦 -20%\n影子持續8秒","icon":"skill-icons/IN-01.png"},
+          {"name":"暗影箭","category":"","description":"15秒間\n敵方所受致命傷害 +12%","icon":"skill-icons/IN-02.png"},
+          {"name":"靈魂烙印","category":"Buff","description":"對周邊我方1人施加Buff\n以敵方的武器屬性進行攻擊\n每攻擊5次會使用1次強化攻擊\n施展打擊：137%\n靈魂體：145%","icon":"skill-icons/IN-03.png"}
+        ]
+      },
+      {
+        "code": "DA",
+        "skills": [
+          {"name":"地獄之子","category":"DeBuff","description":"10秒間\n敵方防禦 -20%","icon":"skill-icons/DA-01.png"},
+          {"name":"黯濃漿血","category":"DeBuff","description":"10秒間\n敵方所受傷害 +12%","icon":"skill-icons/DA-02.png"},
+          {"name":"超然存在","category":"(殘酷突襲)、DeBuff","description":"19.5秒間\n敵方防禦 - 20%\n(無法與地獄之子重疊)","icon":"skill-icons/DA-03.png"}
+        ]
+      },
+      {
+        "code": "DE",
+        "skills": [
+          {"name":"無情本我","category":"Buff、DeBuff、降抗","description":"60秒間\n我方所有技能傷害 +12%\n所有速度 +10%\n(動作速度為乘算)\n敵方所有屬性抗性 -150","icon":"skill-icons/DE-01.png"},
+          {"name":"深淵分裂","category":"Buff","description":"60秒間\n我方所受傷害 -20%\n所有技能消耗MP -1%，此效果會根據消耗連攜條數量每格 +0.5%\n(最大10重疊5%)\n30秒間獲得霸體狀態","icon":"skill-icons/DE-02.png"},
+          {"name":"無形體","category":"Buff","description":"60秒間\n我方攻擊 +12%\n技能冷卻加速1.2倍","icon":"skill-icons/DE-03.png"},
+          {"name":"地獄之手","category":"DeBuff","description":"60秒間\n敵方防禦 -15%","icon":"skill-icons/DE-04.png"},
+          {"name":"君主權威","category":"Buff、解除狀態","description":"5秒間我方每秒恢復HP/MP 20%\n每0.5秒會根據每10w戰力恢復0.075%HP\n最大HP +5%，此效果會根據消耗連攜條數量每格 +0.5%\n(最大10重疊5%)\n8秒間移除我方Debuff並免疫","icon":"skill-icons/DE-05.png"},
+          {"name":"永恆深淵魔君","category":"(全階段皆可)、時紋","description":"30秒間獲得時間紋章效果(時間紋章效果再發動冷卻50秒)","icon":"skill-icons/DE-06.png"},
+          {"name":"死亡本能","category":"被動","description":"連攜條相關效果 +10%\n※已計入左方Buff效果內","icon":"skill-icons/DE-07.png"}
+        ]
+      },
+      {
+        "code": "TB",
+        "skills": [
+          {"name":"解放意志","category":"Buff、被動","description":"過熱時\n我方攻擊 +10%","icon":"skill-icons/TB-01.png"},
+          {"name":"重武器特化","category":"DeBuff、被動","description":"受雷射技能攻擊敵方80%機率\n20秒間\n所受傷害 +8%","icon":"skill-icons/TB-02.png"},
+          {"name":"飛鷹雷達","category":"DeBuff、降抗","description":"10秒間\n敵方防禦-10%\n所有屬性抗性 -100","icon":"skill-icons/TB-03.png"}
+        ]
+      },
+      {
+        "code": "BMa",
+        "skills": [
+          {"name":"靈魂之刃","category":"DeBuff、被動","description":"使用鎖鏈左輪手槍/槍刃技能\n攻擊出血狀態的敵方時\n10秒間\n敵方防禦 -20%","icon":"skill-icons/BMa-01.png"},
+          {"name":"探索標誌","category":"DeBuff、被動","description":"敵方所受致命傷害 +12%","icon":"skill-icons/BMa-02.png"}
+        ]
+      },
+      {
+        "code": "MN",
+        "skills": [
+          {"name":"榴彈強化","category":"DeBuff","description":"受到2種手榴彈攻擊後\n15秒間\n敵方防禦 -20%\n所受傷害 +12%","icon":"skill-icons/MN-01.png"},
+          {"name":"[轉換]練擊","category":"DeBuff、降抗","description":"敵方所有屬性抗性 -120","icon":"skill-icons/MN-02.png"}
+        ]
+      },
+      {
+        "code": "PO",
+        "skills": [
+          {"name":"磁場護槍手","category":"Buff","description":"我方攻擊 +8%\n所受傷害 -10%","icon":"skill-icons/PO-01.png"},
+          {"name":"裝甲暴風雨","category":"Buff","description":"5秒間\n我方獲得霸體狀態","icon":"skill-icons/PO-02.png"},
+          {"name":"機器控制","category":"DeBuff","description":"受自動手槍攻擊\n2秒間\n敵方防禦 -20%","icon":"skill-icons/PO-03.png"},
+          {"name":"[轉換]G-1日冕","category":"DeBuff","description":"20秒間\n敵方所受傷害 +8%","icon":"skill-icons/PO-04.png"}
+        ]
+      },
+      {"code":"RI","skills":[{"name":"神喚降臨","category":"Buff","description":"32.5秒間\n我方攻擊 +20%\n最大MP +60","icon":"skill-icons/RI-01.png"}]},
+      {
+        "code": "BL",
+        "skills": [
+          {"name":"花陣 (黃 / 純淨)","category":"Buff、解除狀態","description":"5秒間\n我方每秒恢復HP/MP 20%\n每0.5秒會根據每10w戰力恢復0.075%HP\n8秒間移除我方Debuff並免疫","icon":"skill-icons/BL-01.png"},
+          {"name":"旋氣之曲","category":"Buff","description":"60秒間\n我方所受傷害 -20%\n賦予施放者最大HP10%的保護膜\n恢復周圍我軍 5MP\n30秒間獲得霸體狀態","icon":"skill-icons/BL-02.png"},
+          {"name":"靈槍牽引","category":"Debuff、降抗","description":"60秒間\n敵方所有屬性抗性 -150","icon":"skill-icons/BL-03.png"},
+          {"name":"[轉換]狂越連爆","category":"Buff","description":"60秒間\n我方技能傷害 +12%\n技能冷卻加速1.2倍\n敵方防禦 -15%","icon":"skill-icons/BL-04.png"},
+          {"name":"善良的影響力","category":"Buff、被動","description":"60秒間\n消耗神之鎖時我方獲得\n紅色/勇氣：攻擊 +12%\n黃色/意志：MP回收率 +40%\n藍色/純淨：所有速度 +10%\n隊員能力值+5%\n(動作速度為乘算)","icon":"skill-icons/BL-05.png"},
+          {"name":"大師技能 (3/4階段)","category":"Buff","description":"15秒間\n每秒恢復20%特殊資源","icon":"skill-icons/BL-06.png"}
+        ]
+      },
+      {
+        "code": "HE",
+        "skills": [
+          {"name":"靈魂支配","category":"DeBuff","description":"13秒間\n敵方防禦 -20%","icon":"skill-icons/HE-01.png"},
+          {"name":"混沌的禁戒","category":"DeBuff、降抗、被動","description":"使用赫尼爾技能時產生結界\n10秒間\n我方致命傷害 +16%\n敵方所有屬性抗性 -100\n※致命傷害為乘算","icon":"skill-icons/HE-02.png"}
+        ]
+      },
+      {
+        "code": "BI",
+        "skills": [
+          {"name":"虔誠祈禱","category":"Buff","description":"特殊主動技能消耗MP -10%","icon":"skill-icons/BI-01.png"},
+          {"name":"庇佑","category":"Buff、DeBuff","description":"10秒間\n我方攻擊 +7.8%\n敵方攻擊 -13%","icon":"skill-icons/BI-02.png"},
+          {"name":"咆哮","category":"DeBuff","description":"敵方20秒間防禦 -20%","icon":"skill-icons/BI-03.png"},
+          {"name":"奪取","category":"Buff","description":"15秒間我方技能傷害 +5%","icon":"skill-icons/BI-04.png"}
+        ]
+      },
+      {
+        "code": "EW",
+        "skills": [
+          {"name":"蝶之夜","category":"解除狀態","description":"移除我方隨機2位隊員的2種DeBUFF","icon":"skill-icons/EW-01.png"},
+          {"name":"萬能迷鏡","category":"DeBuff","description":"15秒間\n敵方所受傷害 +12%\n防禦 -20%","icon":"skill-icons/EW-02.png"},
+          {"name":"解放的意志","category":"DeBuff、降抗、被動","description":"施展覺醒動作打擊敵方\n所有屬性抗性 -100","icon":"skill-icons/EW-03.png"},
+          {"name":"實力菈比","category":"Buff、被動","description":"指令打擊時產生恢復玉\n我方接觸時恢復HP/MP 15%","icon":"skill-icons/EW-04.png"}
+        ]
+      },
+      {
+        "code": "RS",
+        "skills": [
+          {"name":"咕嚕咕嚕","category":"DeBuff、降抗","description":"60秒間\n敵方所有屬性 -150 抗性\n防禦 -15%","icon":"skill-icons/RS-01.png"},
+          {"name":"你與我(特殊行動)","category":"Buff","description":"40秒間\n我方MP回收率 +50%\n冷卻30秒","icon":"skill-icons/RS-02.png"},
+          {"name":"銀河","category":"DeBuff","description":"60秒間\n敵方攻擊 -15%","icon":"skill-icons/RS-03.png"},
+          {"name":"陣雨","category":"Buff","description":"5秒間\n我方每秒恢復HP/MP 20%\n每0.5秒會根據每10w戰力恢復0.075%HP","icon":"skill-icons/RS-04.png"},
+          {"name":"折射","category":"Buff、解除狀態","description":"60秒間\n我方所受傷害 -20%\n冷卻加速1.2倍\n30秒間獲得霸體狀態\n8秒間移除我方Debuff並免疫","icon":"skill-icons/RS-05.png"},
+          {"name":"陣風揚起","category":"Buff","description":"60秒間\n我方\n攻擊 +12%\n所有技傷 +12%\n所有速度 +10%\n(動作速度為乘算)","icon":"skill-icons/RS-06.png"}
+        ]
+      },
+      {
+        "code": "NL",
+        "skills": [
+          {"name":"波扣~","category":"Buff","description":"登場時60秒間\n我方受BOSS攻擊傷害 -10%\n※Boss傷害減少與面板相加","icon":"skill-icons/NL-01.png"},
+          {"name":"巫奇~","category":"Buff","description":"登場時60秒間\n我方攻擊 +20%","icon":"skill-icons/NL-02.png"},
+          {"name":"鏡子屏障","category":"DeBuff","description":"25秒間\n敵方防禦 -10%","icon":"skill-icons/NL-03.png"}
+        ]
+      },
+      {"code":"TP","skills":[{"name":"大吼大叫","category":"","description":"我方3秒間\n超技能冷卻加速 1.8倍","icon":"skill-icons/TP-01.png"},{"name":"黃鶯哨子","category":"","description":"12秒間\n敵方所受傷害 +20%","icon":"skill-icons/TP-02.png"}]},
+      {
+        "code": "LI",
+        "skills": [
+          {"name":"隱蜃擊","category":"DeBuff","description":"10秒間\n敵方防禦 -7%","icon":"skill-icons/LI-01.png"},
+          {"name":"極夜","category":"Buff、被動","description":"發動時\n我方對BOSS/中BOSS傷害 +8%","icon":"skill-icons/LI-02.png"},
+          {"name":"陌生凌晨","category":"DeBuff、被動","description":"覺醒中有黑曜月芒狀態時\n15秒間敵方所受致命傷害 +4%\n(最大3重疊)","icon":"skill-icons/LI-03.png"}
+        ]
+      },
+      {
+        "code": "CeL",
+        "skills": [
+          {"name":"天宮圖","category":"Buff、被動","description":"得到水瓶標誌時\n15秒間魔法攻擊 +1%\n(最大7重疊)\n二轉獲得「宇宙之痕」後可達最大10重疊","icon":"skill-icons/CeL-01.png"},
+          {"name":"星雲之骰","category":"Buff、DeBuff","description":"敵方防禦 -15%\n所受致命傷害 +4%","icon":"skill-icons/CeL-02.png"},
+          {"name":"無限軌跡","category":"Buff、被動","description":"得到獅子標誌時防禦、最大HP +1% (最大40重疊)","icon":"skill-icons/CeL-03.png"},
+          {"name":"黃道之柱","category":"解除狀態","description":"解除我方Debuff","icon":"skill-icons/CeL-04.png"},
+          {"name":"星辰預言","category":"Buff","description":"我方\n藍：10秒間傷害 +6%\n黃：8秒間每秒恢復特殊資源 20%\n白：15秒間傷害 +6%\n　　且不消耗特殊資源","icon":"skill-icons/CeL-05.png"},
+          {"name":"天體航行者","category":"Buff、被動","description":"施展占星術技能時生成領域\n一瞬間我方所受傷害 -80%","icon":"skill-icons/CeL-06.png"},
+          {"name":"日月星靈","category":"Buff","description":"可使本命占星必定為未知效果、星辰預言必定為高峰效果","icon":"skill-icons/CeL-07.png"}
+        ]
+      },
+      {
+        "code": "NP",
+        "skills": [
+          {"name":"冷月墬","category":"DeBuff","description":"60秒間\n對象防禦 -15%\n所有屬性抗性 -150","icon":"skill-icons/NP-01.png"},
+          {"name":"冷月之怒","category":"Buff","description":"碰觸到月長石的我方\n20秒間\n覺醒恢復速度 +20%","icon":"skill-icons/NP-02.png"},
+          {"name":"月光宣判","category":"Buff","description":"碰觸到光柱的我方\n60秒間\n技能傷害 +12%","icon":"skill-icons/NP-03.png"},
+          {"name":"月之祈願","category":"Buff","description":"5秒間\n我方每秒恢復HP/MP 20%\n每0.5秒會根據每10w戰力恢復0.075%HP","icon":"skill-icons/NP-04.png"},
+          {"name":"白星殞","category":"Buff","description":"60秒間\n我方冷卻加速1.2倍","icon":"skill-icons/NP-05.png"},
+          {"name":"蠶鯨庇護","category":"Buff、解除狀態","description":"60秒間範圍內我方\n所受傷害 -20%\n所有速度 +10%\n(動作速度為乘算)\n8秒間移除我方Debuff並免疫\n30秒間獲得霸體狀態","icon":"skill-icons/NP-06.png"},
+          {"name":"救援(特殊行動)","category":"Buff","description":"滿月覺醒中\n可使用特殊行動\n恢復我方所有覺醒珠與特殊資源\n冷卻30秒","icon":"skill-icons/NP-07.png"},
+          {"name":"暴風大洋","category":"Buff、被動","description":"施放3次告解技能時60秒間我方攻擊 +12%\n施放3次安息技能時60秒間我方防禦 +20%、MP回收率 +40%","icon":"skill-icons/NP-08.png"},
+          {"name":"淨月禮讚","category":"(全階段皆可)、時紋","description":"5秒間超技能/大師技能冷卻時間加速1.5倍\n30秒間獲得時間紋章效果(時間紋章效果再發動冷卻50秒)","icon":"skill-icons/NP-09.png"}
+        ]
+      },
+      {
+        "code": "MO",
+        "skills": [{"name":"紅月覺醒","category":"DeBuff","description":"敵方10秒內抗性 -10\n(最大10重疊)","icon":"skill-icons/MO-01.png"},{"name":"永劫迷霧","category":"Buff","description":"赤月覺醒狀態下\n15秒間\n我方攻擊 +20%","icon":"skill-icons/MO-02.png"}]
+      },
+      {
+        "code": "GB",
+        "skills": [
+          {"name":"爆發軔勁","category":"Buff","description":"26秒間\n我方攻擊 +10%\n消耗2個寶石時 +20%","icon":"skill-icons/GB-01.png"},
+          {"name":"守護力量","category":"Buff","description":"6.5秒間我方所受傷害 -20%\n消耗13寶石時額外獲得每秒恢復20%特殊資源效果","icon":"skill-icons/GB-02.png"}
+        ]
+      },
+      {
+        "code": "AV",
+        "skills": [
+          {"name":"黃金誓約","category":"Buff","description":"跟我簽下契約\n成為魔法少女吧","icon":"skill-icons/AV-01.png"},
+          {"name":"沙塵風暴","category":"Buff","description":"60秒間\n我方攻擊 +12%\n所受傷害 -20%\n30秒間獲得霸體狀態\n施展者、誓約者致命一擊機率+5%","icon":"skill-icons/AV-02.png"},
+          {"name":"合理的選擇","category":"Buff","description":"我方\n特殊主動技能傷害 +12%\n所有速度 +10%\n(動作速度為乘算)\n冷卻加速1.2倍","icon":"skill-icons/AV-03.png"},
+          {"name":"適當的代價","category":"Buff","description":"擊殺怪物時隊員獲得[酬勞]\n(一般10/中BOSS30/BOSS50)\n每層酬勞使技能消耗MP -0.2%\n100層時酬勞消失，給予\n施展者、誓約者[收款與餘裕]\n最大MP +12 (最大5重疊60)\n其餘隊員獲得[適當的代價]\n(此效果為防禦力 +20%)","icon":"skill-icons/AV-04.png"},
+          {"name":"奇蹟之光","category":"Buff、解除狀態","description":"5秒間\n我方每秒恢復HP/MP 20%\n每0.5秒會根據每10w戰力恢復0.075%HP\n8秒間移除我方Debuff並免疫","icon":"skill-icons/AV-05.png"},
+          {"name":"地平線","category":"Buff、DeBuff","description":"60秒間\n敵方防禦 -15%\n所有屬性抗性 -150","icon":"skill-icons/AV-06.png"},
+          {"name":"奢華祈願","category":"Buff","description":"範圍內我方特定特殊資源恢復\n施展者、誓約者極大化 +5%","icon":"skill-icons/AV-07.png"},
+          {"name":"雅盧","category":"時紋","description":"30秒間獲得時間紋章效果(時間紋章效果再發動冷卻50秒)","icon":"skill-icons/AV-08.png"}
+        ]
+      },
+      {
+        "code": "AC",
+        "skills": [
+          {"name":"學名：波利布司","category":"DeBuff","description":"敵方防禦 -20%","icon":"skill-icons/AC-01.png"},
+          {"name":"學名：史汀雷伊","category":"Debuff","description":"敵方所受傷害 +12%","icon":"skill-icons/AC-02.png"},
+          {"name":"突出","category":"解除狀態","description":"解除我方DeBuff\n並免疫8秒。","icon":"skill-icons/AC-03.png"}
+        ]
+      },
+      {
+        "code": "MI",
+        "skills": [
+          {"name":"迷人的展開","category":"Debuff","description":"敵方防禦 -20%","icon":"skill-icons/MI-01.png"},
+          {"name":"扯鈴","category":"降抗","description":"敵方10秒內抗性 -100+[骰子]\n※100+(骰子2+骰子5) =125","icon":"skill-icons/MI-02.png"},
+          {"name":"國王勒菲斯","category":"Debuff","description":"10秒間\n敵方所受致命傷害 +[骰子]*0.5\n(骰子2+骰子5)* 0.5 = 12.5%","icon":"skill-icons/MI-03.png"}
+        ]
+      }
+    ]
+  },
+  "buff/loadout-options.json": [
+    {
+      "id": "movement-speed-shoes",
+      "label": "動速鞋",
+      "scope": "per-team",
+      "defaultSelected": true,
+      "userInput": {"kind":"percentage","parameter":"movementSpeedShoePercent","helpText":"直接套用效果值"},
+      "effects": {"actionSpeedMultiplicative":{"kind":"scaled-parameter","parameter":"movementSpeedShoePercent","factor":1}}
+    },
+    {
+      "id": "skill-damage-gloves",
+      "label": "技傷手",
+      "scope": "per-team",
+      "defaultSelected": true,
+      "userInput": {"kind":"percentage","parameter":"skillDamageGlovePercent","helpText":"裝備值，效果計入 80%"},
+      "effects": {"buff":{"kind":"scaled-parameter","parameter":"skillDamageGlovePercent","factor":0.8}}
+    },
+    {"id":"green-beast","label":"聖獸－綠","scope":"per-team","defaultSelected":true,"effects":{"buff":{"kind":"fixed","value":0.04}}},
+    {"id":"hundred-billion-green-set-effect","label":"百億綠套效","scope":"per-team","defaultSelected":true,"effects":{"buff":{"kind":"fixed","value":0.1}}},
+    {"id":"hundred-billion-red-top-critical-damage","label":"百億紅套上衣／暴上","scope":"per-team","defaultSelected":true,"effects":{"multiplicativeCritDamage":{"kind":"fixed","value":0.1}}},
+    {
+      "id": "steel-wall-defense-break",
+      "label": "鋼鐵城牆",
+      "scope": "per-team",
+      "defaultSelected": true,
+      "effects": {"defenseBreak":{"kind":"fixed","value":0.48},"resistanceReduction":{"kind":"fixed","value":150}},
+      "note": "另包含可選的 19-4 稱號 150 點降抗，與鋼鐵城牆勾選狀態連動。"
+    },
+    {"id":"wind-ball-defense-break","label":"風球","scope":"per-team","defaultSelected":true,"effects":{"defenseBreak":{"kind":"fixed","value":0.5}}},
+    {"id":"incense-defense-break","label":"支援飾品（香爐、預言書）","scope":"per-team","defaultSelected":true,"effects":{"defenseBreak":{"kind":"fixed","value":0.15}}},
+    {"id":"dark-ghost-badge-resistance","label":"暗鬼徽章","scope":"per-team","defaultSelected":true,"effects":{"resistanceReduction":{"kind":"fixed","value":100}},"note":"暗鬼徽章提供 100 點降抗；冰晶露另提供 150 點，兩者皆預設納入。"},
+    {"id":"ice-crystal-resistance","label":"冰晶露（降抗）","scope":"per-team","defaultSelected":true,"effects":{"resistanceReduction":{"kind":"fixed","value":150}}},
+    {"id":"support-magazine-i","label":"支援彈匣I","scope":"per-team","defaultSelected":false,"userInput":{"kind":"support-magazine","target":"attackBuff"},"effects":{}},
+    {"id":"support-magazine-ii","label":"支援彈匣II","scope":"per-team","defaultSelected":false,"userInput":{"kind":"support-magazine","target":"allSkillDamageBuff"},"effects":{}},
+    {"id":"support-magazine-iii","label":"支援彈匣III","scope":"per-team","defaultSelected":false,"userInput":{"kind":"support-magazine","target":"allSpeedBuff"},"effects":{}}
+  ],
+  "attack-parameters.json": {
+    "classes": {
+      "KE": {"physical":580,"magical":400},
+      "RM": {"physical":400,"magical":590},
+      "IM": {"physical":590,"magical":400},
+      "GE": {"physical":400,"magical":590},
+      "AS": {"physical":400,"magical":580},
+      "OZ": {"physical":400,"magical":590},
+      "MM": {"physical":590,"magical":400},
+      "LA": {"physical":580,"magical":400},
+      "AN": {"physical":590,"magical":400},
+      "DaB": {"physical":400,"magical":580},
+      "TW": {"physical":590,"magical":400},
+      "PR": {"physical":400,"magical":580},
+      "FB": {"physical":590,"magical":400},
+      "RH": {"physical":400,"magical":580},
+      "NI": {"physical":400,"magical":590},
+      "RE": {"physical":580,"magical":400},
+      "CU": {"physical":400,"magical":590},
+      "CE": {"physical":590,"magical":400},
+      "CS": {"physical":400,"magical":590},
+      "CA": {"physical":590,"magical":400},
+      "CC": {"physical":580,"magical":400},
+      "FP": {"physical":400,"magical":580},
+      "CeT": {"physical":400,"magical":580},
+      "DiA": {"physical":580,"magical":400},
+      "VI": {"physical":580,"magical":400},
+      "BR": {"physical":400,"magical":590},
+      "SH": {"physical":590,"magical":400},
+      "SU": {"physical":400,"magical":580},
+      "ES": {"physical":580,"magical":400},
+      "FL": {"physical":400,"magical":590},
+      "BQ": {"physical":590,"magical":400},
+      "AD": {"physical":400,"magical":590},
+      "DB": {"physical":400,"magical":590},
+      "DN": {"physical":590,"magical":400},
+      "MP": {"physical":400,"magical":590},
+      "OM": {"physical":580,"magical":400},
+      "CT": {"physical":580,"magical":400},
+      "IN": {"physical":400,"magical":580},
+      "DA": {"physical":590,"magical":400},
+      "DE": {"physical":400,"magical":580},
+      "TB": {"physical":580,"magical":400},
+      "BMa": {"physical":580,"magical":400},
+      "MN": {"physical":400,"magical":580},
+      "PO": {"physical":400,"magical":580},
+      "RI": {"physical":590,"magical":400},
+      "BL": {"physical":400,"magical":580},
+      "HE": {"physical":400,"magical":590},
+      "BI": {"physical":580,"magical":400},
+      "EW": {"physical":590,"magical":400},
+      "RS": {"physical":400,"magical":580},
+      "NL": {"physical":590,"magical":400},
+      "TP": {"physical":400,"magical":590},
+      "LI": {"physical":590,"magical":400},
+      "CEL": {"physical":400,"magical":590},
+      "NP": {"physical":580,"magical":400},
+      "MO": {"physical":400,"magical":590},
+      "GB": {"physical":590,"magical":400},
+      "AV": {"physical":580,"magical":400},
+      "AC": {"physical":400,"magical":590},
+      "MI": {"physical":400,"magical":590}
+    }
+  },
+  "combat-rate-source-rules.json": {
+    "schemaVersion": 2,
+    "dataUpdatedAt": "2026-09-25",
+    "sources": [
+      {
+        "id": "combat-rate:yellow-beast-stone",
+        "attributes": ["critRate","extremization"],
+        "method": "multiplicative",
+        "valueSource": {"kind":"parameter","key":"yellowBeastSpiritStoneRatePct"},
+        "condition": {"selectionKey":"masterBeastSpiritStoneColor","equals":"黃"}
+      },
+      {"id":"lowerwear-crit-rate-enhancement","attributes":["critRate"],"method":"multiplicative","valueSource":{"kind":"enhancementText","bonusPct":2,"inputFieldId":"Left.Armor.Bottom.ENHC"}},
+      {"id":"shoes-extremization-enhancement","attributes":["extremization"],"method":"multiplicative","valueSource":{"kind":"enhancementText","bonusPct":2,"inputFieldId":"Left.Armor.Shoes.ENHC"}}
+    ]
+  },
+  "buff/calculation-parameters.json": {"loadoutDefaults":{"movementSpeedShoePercent":0.144,"skillDamageGlovePercent":0.18}}
+}

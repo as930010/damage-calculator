@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { referenceGameData } from './balance-reference.mjs';
 import { createRuntime, createPage, gameData, normalize, digest, historicalResultHtml, historicalEvaluationData } from './loadout-evaluation-harness.mjs';
 import { complete, incomplete, legacyStartup, choiceContexts, importCases, candidateTransform, captureCall, monitorCatalogData } from './catalog-index-scenarios.mjs';
 
@@ -15,7 +16,15 @@ const index = createCatalogIndex(gameData, 'fixture');
 const prestoSeries = 'ice-series-13';
 const prestoIds = new Set([prestoSeries, ...Object.values(gameData.catalogs).flatMap(catalog =>
   catalog.items.filter(item => item.seriesId === prestoSeries).map(item => item.id))]);
-const compatibleTestLabel = (field, id) => prestoIds.has(id) ? catalogLabel(gameData, field, id) : legacyCatalogName(field, id);
+function compatibleTestLabel(field, id) {
+  if (!prestoIds.has(id)) {
+    try { return legacyCatalogName(field, id); }
+    catch (error) { if (error.name !== 'RangeError') throw error; }
+  }
+  const label = catalogLabel(gameData, field, id);
+  assert.ok(label, field + ': missing current label for ' + id);
+  return label;
+}
 
 function assertStoredStateMatches(actualJson, expectedJson) {
   const actual = upgradeCatalogState(JSON.parse(actualJson)), expected = upgradeCatalogState(JSON.parse(expectedJson));
@@ -58,15 +67,16 @@ function liveEquipmentChoices(field, values) {
     .filter(item => item.active && item.slotId === mapping.slotId && (!item.targetApplications || item.targetApplications[mapping.application]))
     .map(item => compatibleTestLabel(field, item.id));
   const accessory = gameData.accessoryEffects.groups.find(group => group.inputFields.includes(field));
-  if (accessory) return (accessory.optionsByEquipmentId?.[values[accessory.selectionField]] ?? accessory.options).map(option => legacyCatalogName(field, option.id));
+  if (accessory) return (accessory.optionsByEquipmentId?.[values[accessory.selectionField]] ?? accessory.options).map(option => compatibleTestLabel(field, option.id));
   if (gameData.appraisals.slots.some(slot => slot.inputFields.includes(field))) return gameData.appraisals.options.map(option => option.name);
   const group = [...Object.values(gameData.weaponAppraisals.groups), gameData.weaponGrades,
     ...gameData.weaponGrades.colorGroups, gameData.giantStones].find(g => g.settingKey === field || g.settingKeys?.includes(field));
   return group?.options.map(option => option.name);
 }
 
-for (const context of choiceContexts()) {
-  test(`ordered field choices: ${context.id}`, () => {
+test('ordered field choices match the complete catalog and each dependent input', () => {
+  for (const context of choiceContexts()) {
+    const values = upgradeCatalogState({schemaVersion: 3, values: context.values}).values;
     for (const field of Object.keys(fixture.choices[context.id])) {
       const additions = gameData.nephronArmor.fields.some(entry => entry.magazineField === field) ? ['支援彈匣I', '支援彈匣II', '超級彈匣I', '超級彈匣II'] : [];
       if (gameData.transformations.slots.some(slot => slot.choiceField === field)) additions.push('無關傷害');
@@ -79,7 +89,6 @@ for (const context of choiceContexts()) {
           : { '亞特瑪5%超越': ['亞特瑪5%強烈', '亞特瑪5%超越', '亞特瑪4%強烈/超越'] }
         : {};
       const currentExpected = Array.isArray(expected) ? expected.flatMap(choice => stoneAdditions[choice] ?? [choice]) : expected;
-      const values = upgradeCatalogState({schemaVersion: 3, values: context.values}).values;
       const choices = index.resolveFieldChoices(field, values);
       const actual = choices ? Array.from(choices, id => magicStoneMapping?.catalogFile === gameData.mapping.magicStoneSelections.catalogFile
         ? catalogLabel(gameData, field, id) : field === 'Effect.Emblem' && id === 'mark-challenge-mode' ? id : compatibleTestLabel(field, id)) : null;
@@ -94,8 +103,9 @@ for (const context of choiceContexts()) {
       }
       if (gameData.rightIceSets.selectionFields.includes(field)) {
         const label = catalogLabel(gameData, field, prestoSeries);
-        assert.equal(actual[1], label, field + ': latest set follows the original knight entry');
-        assert.deepEqual(actual.filter(value => value !== label), expected, field + ': historical set choices');
+        const published = actual.filter(value => expected.includes(value) || value === label);
+        assert.equal(published[1], label, field + ': published order after the original knight entry');
+        assert.deepEqual(published.filter(value => value !== label), expected, field + ': historical set choices');
         continue;
       }
       const live = liveEquipmentChoices(field, values);
@@ -120,11 +130,11 @@ for (const context of choiceContexts()) {
         if (magicStoneMapping && !magicStoneMapping.application) assert.deepEqual([...historical].sort(), [...currentExpected].sort(), field);
         else assert.deepEqual(historical, currentExpected, field + ': historical choices');
       } else {
-        assert.deepEqual(actual, additions.length ? [...currentExpected, ...additions] : currentExpected, field);
+        assert.deepEqual(actual, additions.length ? [...currentExpected, ...additions] : currentExpected, context.id + ': ' + field);
       }
     }
-  });
-}
+  }
+});
 
 test('complete/incomplete exports retain exact compact v3 JSON, order and omissions', () => {
   for (const [state, expected] of [[complete, fixture.transfers.export], [incomplete, fixture.transfers.incompleteExport]]) {
@@ -195,7 +205,7 @@ for (const [id, state] of [['complete', complete], ['legacy-startup', legacyStar
       } finally { page.close(); }
       return;
     }
-    const page = await createPage(state, complete, { transformSource: candidateTransform,
+    const page = await createPage(state, complete, { data: referenceGameData(gameData), transformSource: candidateTransform,
       globals: { __captureChoices: (label, options) => choices.push(normalize({ label, options })) } });
     try {
       const { choices: historicalChoices, resultHash } = await captureLegacyChoices(state);

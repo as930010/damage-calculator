@@ -1,3 +1,4 @@
+import { referenceGameData } from './balance-reference.mjs';
 import { readSitePage } from '../scripts/site-shell.mjs';
 import { readFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
@@ -14,7 +15,7 @@ export const sample = JSON.parse(await readFile(resolve(root, 'data/examples/pub
 
 /** Compare historical hashes with the original stat roster and raid-set labels. */
 export function historicalEvaluationData() {
-  const data = structuredClone(gameData);
+  const data = referenceGameData(gameData);
   data.classDamagePassives = structuredClone(publishedPassives);
   data.attributes.attributes = data.attributes.attributes.filter(({ key }) => key !== 'cooldownResetPct');
   for (const entry of [...data.catalogs['equipment/right-ice.json'].items, ...data.rightIceSets.effects]) {

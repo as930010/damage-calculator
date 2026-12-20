@@ -1,3 +1,4 @@
+import { parseClassCombatEffects } from '../calculation/class-effects.ts';
 import { parseCoreCatalog, parseSkillReferenceCatalog } from '../features/buff-simulator/frontend/data-loader.ts';
 import { readdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -9,6 +10,20 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dataRoot = join(root, "data");
 const errors = [];
 const require = createRequire(import.meta.url);
+
+function invalidValue(path, value, expected = '有限數字，不加引號或百分號') {
+  const actual = typeof value === 'number' ? String(value) : JSON.stringify(value) ?? '缺少欄位';
+  errors.push(path + ' 目前為 ' + actual.slice(0, 120) + '，請填入' + expected + '。');
+}
+
+async function readDocument(path) {
+  const text = await readFile(path, 'utf8');
+  try { return JSON.parse(text); }
+  catch (error) {
+    const file = relative(root, path).replaceAll('\\', '/');
+    throw new Error(file + ' 無法解析 JSON，請檢查引號、逗號與括號。' + error.message);
+  }
+}
 
 async function listJsonFiles(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -24,9 +39,9 @@ const documents = new Map();
 for (const path of files) {
   const name = relative(root, path).replaceAll("\\", "/");
   try {
-    documents.set(name, JSON.parse(await readFile(path, "utf8")));
+    documents.set(name, await readDocument(path));
   } catch (error) {
-    errors.push(`${name}: JSON 無法解析（${error instanceof Error ? error.message : error}）`);
+    errors.push(error.message);
   }
 }
 
@@ -112,12 +127,17 @@ function validateStats(value, path) {
     return;
   }
   for (const [key, child] of Object.entries(value)) {
-    if (key === "stats" && child && typeof child === "object" && !Array.isArray(child)) {
+    if (key === "stats" || key === "defaultMaxedStats") {
+      const label = path + (value.id || value.sourceId ? ' (' + (value.id ?? value.sourceId) + ')' : '') + '.' + key;
+      if (!child || typeof child !== 'object' || Array.isArray(child)) {
+        invalidValue(label, child, '屬性名稱與數字組成的物件');
+        continue;
+      }
       for (const [statKey, amount] of Object.entries(child)) {
         const resonanceCooldown = value.id === 'resonance-cooldown-reduction' && statKey === 'cooldownReductionPct'
           && path.startsWith('data/resonance-effects.json.effects[');
-        if (!attributeKeys.has(statKey) && !resonanceCooldown) errors.push(`${path}.stats: 未定義屬性 ${statKey}。`);
-        if (typeof amount !== "number" || !Number.isFinite(amount)) errors.push(`${path}.stats.${statKey}: 屬性值必須是有限數字。`);
+        if (!attributeKeys.has(statKey) && !resonanceCooldown && !(key === 'defaultMaxedStats' && statKey === 'cooldownReductionPct')) errors.push(label + ' 未定義屬性 ' + statKey + '。');
+        if (typeof amount !== "number" || !Number.isFinite(amount)) invalidValue(label + '.' + statKey, amount);
       }
     } else validateStats(child, `${path}.${key}`);
   }
@@ -175,6 +195,22 @@ if (Array.isArray(spiritClasses) && Array.isArray(spirit?.branchBonuses)) {
   }
 }
 
+const combatFile = 'data/class-combat-effects.json';
+const combat = documents.get(combatFile);
+if (combat) {
+  try { parseClassCombatEffects(combat); }
+  catch (error) {
+    const field = error.message.split(' ')[0];
+    const keys = field.replace(/\[(\d+)\]/g, '.$1').split('.');
+    const value = keys.reduce((obj, key) => obj?.[key], combat);
+    if (field.endsWith('.valuePct')) invalidValue(combatFile + ' ' + field, value);
+    else errors.push(combatFile + ' 請檢查職業、效果 ID 與計算方式。' + error.message);
+  }
+  for (const id of Object.keys(combat.classes ?? {})) {
+    if (!classIds.has(id)) errors.push(combatFile + ' 包含未知職業 ' + id + '。');
+  }
+}
+
 const classDamagePassives = documents.get("data/class-damage-passives.json");
 if (classDamagePassives) {
   for (const field of ["critDamagePctByClass", "bossDamagePctByClass"]) {
@@ -186,7 +222,7 @@ if (classDamagePassives) {
     for (const classId of classIds) if (!(classId in section)) errors.push("data/class-damage-passives.json: " + field + " 缺少職業 " + classId + "。");
     for (const [classId, value] of Object.entries(section)) {
       if (!classIds.has(classId)) errors.push("data/class-damage-passives.json: " + field + " 包含未知職業 " + classId + "。");
-      if (typeof value !== "number" || !Number.isFinite(value)) errors.push("data/class-damage-passives.json: " + field + "." + classId + " 必須是有限數字。");
+      if (typeof value !== "number" || !Number.isFinite(value)) invalidValue('data/class-damage-passives.json ' + field + '.' + classId, value);
     }
   }
   const multiplicative = classDamagePassives.multiplicativeCritDamagePctByClass;
@@ -197,7 +233,7 @@ if (classDamagePassives) {
     for (const [classId, values] of Object.entries(multiplicative)) {
       if (!classIds.has(classId)) errors.push("data/class-damage-passives.json: multiplicativeCritDamagePctByClass 包含未知職業 " + classId + "。");
       if (!Array.isArray(values) || values.some(value => typeof value !== "number" || !Number.isFinite(value))) {
-        errors.push("data/class-damage-passives.json: multiplicativeCritDamagePctByClass." + classId + " 必須是有限數值陣列。");
+        invalidValue('data/class-damage-passives.json multiplicativeCritDamagePctByClass.' + classId, values, '數字陣列，例如 [10, 15] 或 []');
       }
     }
   }
@@ -250,10 +286,12 @@ if (simulatorOptions) {
 const iceSets = documents.get("data/equipment/right-ice-set-effects.json");
 if (iceSets) {
   const rightIce = documents.get("data/equipment/right-ice.json");
-  for (const entry of [...(rightIce?.items ?? []), ...iceSets.effects]) {
-    const reduction = entry.cooldownReductionPct;
-    if (reduction !== undefined && (!Number.isFinite(reduction) || reduction < 0)) {
-      errors.push(`右冰 ${entry.id} 的冷卻減少必須為非負有限數值。`);
+  for (const [file, entries] of [['right-ice', rightIce?.items], ['right-ice-set-effects', iceSets.effects]]) {
+    for (const entry of entries ?? []) {
+      const reduction = entry.cooldownReductionPct;
+      if (reduction !== undefined && (!Number.isFinite(reduction) || reduction < 0)) {
+        invalidValue('data/equipment/' + file + '.json ' + entry.id + '.cooldownReductionPct', reduction, '非負有限數字');
+      }
     }
   }
   const ids = new Set();
@@ -297,7 +335,11 @@ if (weaponGrades) {
     }
     const aggregate = gradesById.get(grade)?.stats ?? {};
     for (const stat of new Set([...Object.keys(totals), ...Object.keys(aggregate)])) {
-      if (totals[stat] !== aggregate[stat]) errors.push(`data/weapon-grade-options.json: ${grade} 預設加總 ${stat} 與設定彙總不一致。`);
+      const expected = totals[stat], actual = aggregate[stat];
+      if (!Number.isFinite(expected) || !Number.isFinite(actual) ||
+          Math.abs(expected - actual) > Number.EPSILON * 8 * Math.max(1, Math.abs(expected), Math.abs(actual))) {
+        invalidValue('data/weapon-grade-options.json ' + grade + '.stats.' + stat, actual, '與三色預設加總一致的數字（' + expected + '）');
+      }
     }
   }
 }
@@ -306,7 +348,26 @@ if (weaponGrades) {
 try {
   const buffRoot = join(root, 'features', 'buff-simulator', 'data');
   const payloads = Object.fromEntries(await Promise.all(Object.entries({classes:'classes',classEffects:'class-effects',effectTypes:'effect-types',loadoutOptions:'loadout-options',calculationParameters:'calculation-parameters'})
-    .map(async ([key,name]) => [key, JSON.parse(await readFile(join(buffRoot, name+'.json'), 'utf8'))])));
+    .map(async ([key,name]) => [key, await readDocument(join(buffRoot, name+'.json'))])));
+  for (const role of payloads.classEffects.classes ?? []) {
+    const check = (effects, field) => {
+      for (const [key, value] of Object.entries(effects ?? {})) {
+        const where = 'features/buff-simulator/data/class-effects.json ' + role.code + '.' + field + '.' + key;
+        const definition = payloads.effectTypes.find(type => type.key === key);
+        if (!definition) errors.push(where + ' 未定義此增益，請核對 effect-types.json 的 key。');
+        else if (!Number.isFinite(value)) invalidValue(where, value);
+        else if (definition.unit === 'count' && (!Number.isInteger(value) || value < 0)) invalidValue(where, value, '非負整數');
+        else if (['defenseBreak', 'shield', 'defenseIgnoreAdditive'].includes(key) && (value < 0 || value > 1)) {
+          invalidValue(where, value, '0 至 1 的比例，例如 20% 填 0.2');
+        }
+      }
+    };
+    check(role.effects, 'effects');
+    check(role.challengeEffects, 'challengeEffects');
+    for (const [skill, versions] of Object.entries(role.skillVersions ?? {})) {
+      for (const [version, entry] of Object.entries(versions)) check(entry.effects, skill + '.' + version + '.effects');
+    }
+  }
   const catalog = parseCoreCatalog(payloads);
   const gameParameters = documents.get("data/parameters.json");
   const characterBaseCritPct = gameParameters?.characterBase?.critDamagePct;
@@ -315,7 +376,7 @@ try {
     || 100 + gameParameters?.critDamageProductBasePct !== characterBaseCritPct) {
     errors.push("隊伍乘算暴傷基底必須與傷害計算機的普通角色暴傷及扣除基準一致。");
   }
-  const skills = parseSkillReferenceCatalog(JSON.parse(await readFile(join(buffRoot, 'skill-reference.json'), 'utf8')), catalog.classes);
+  const skills = parseSkillReferenceCatalog(await readDocument(join(buffRoot, 'skill-reference.json')), catalog.classes);
   for (const role of skills.roles) for (const skill of role.skills) if (skill.icon) {
     if (!/^skill-icons\/[\w-]+\.png$/.test(skill.icon)) throw new Error('Invalid skill icon path');
     await readFile(join(buffRoot, skill.icon));

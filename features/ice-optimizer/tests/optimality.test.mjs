@@ -1,3 +1,4 @@
+import { referenceGameData } from '../../../tests/balance-reference.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,7 +9,8 @@ import { iceScenario, seriesOf } from './scenarios.mjs';
 import { createIceSearchDomains } from '../../../dist/features/ice-optimizer/frontend/search-policy.js';
 import { effectiveSetNames } from './exact-reference.mjs';
 
-const data = JSON.parse(readFileSync('dist/data/game-data.json', 'utf8'));
+const liveData = JSON.parse(readFileSync('dist/data/game-data.json', 'utf8'));
+const data = referenceGameData(liveData);
 const example = JSON.parse(readFileSync('data/examples/public-example-2026-09-28.json', 'utf8'));
 const signature = candidate => JSON.stringify([Object.entries(candidate.choices).sort(), [...candidate.seriesIds].sort()]);
 

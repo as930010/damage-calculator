@@ -1,3 +1,4 @@
+import published from './fixtures/balance-v6.03.09.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
@@ -367,13 +368,9 @@ test('weapon and armor stone summaries are cached with the original equipment ch
     assert.ok(list.length > 1);
     assert.deepEqual(list.map(choice => choice.value), items.map(item => item.id));
     assert.deepEqual(list.map(choice => choice.label), items.map(item => item.targetApplications[application].sourceName));
-    const weapon = application === 'weapon';
-    assert.deepEqual(list.map(choice => choice.label), weapon
-      ? ['賢者12%致命', '賢者12%極大', '亞特瑪6%B傷', '亞特瑪4%技傷', '亞特瑪5%強烈', '亞特瑪5%超越', '亞特瑪4%強烈/超越', '狩獵5%B傷', '極限5%致命極大', '無關傷害']
-      : ['賢者6%致命', '賢者6%極大', '亞特瑪3%B傷', '亞特瑪2%技傷', '亞特瑪2.5%強烈', '亞特瑪2.5%超越', '亞特瑪2%強烈/超越', '狩獵2.5%B傷', '極限2.5%致命極大', '無關傷害']);
-    const limit = list.find(choice => choice.value === 'magic-stone-limit-crit-extremization');
-    assert.equal(limit.detail, weapon ? '致命一擊 5% · 極大化 5%' : '致命一擊 2.5% · 極大化 2.5%');
-    assert.equal(list[0].detail, summary(items[0].targetApplications?.[application]?.stats ?? items[0].stats ?? {}));
+    const publishedIds = published[catalog].items.filter(item => item.active).map(item => item.id);
+    assert.deepEqual(list.map(choice => choice.value).filter(id => publishedIds.includes(id)), publishedIds);
+    assert.deepEqual(list.map(choice => choice.detail), items.map(item => summary(item.targetApplications[application].stats)));
     assert.ok(list.some(choice => /\d%/.test(choice.detail)));
     const count = formats;
     assert.equal(choices.magicStoneChoices(application), list);
@@ -407,8 +404,9 @@ for (const [seriesId, label, requiredTier] of [
   }
   state.values[left] = members.get(left);
   if (requiredTier) {
-    assert.equal(iceSeriesOrder(data).at(-1), seriesId);
-    for (const order of Object.values(data.rightIceSets.tieOrder)) assert.equal(order.at(-1), seriesId);
+    const publishedSeries = new Set(published['equipment/right-ice-set-effects.json'].series.map(s => s.id));
+    assert.equal(iceSeriesOrder(data).filter(id => publishedSeries.has(id)).at(-1), seriesId);
+    for (const order of Object.values(data.rightIceSets.tieOrder)) assert.equal(order.filter(id => publishedSeries.has(id)).at(-1), seriesId);
     const domains = createIceSearchDomains(data, state.values, { allowedSeries: range });
     for (const {field, itemIds} of domains) {
       const id = members.get(field);

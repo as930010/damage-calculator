@@ -1,10 +1,11 @@
+import { referenceDocument } from './balance-reference.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolveNephronArmorSources, resolveGrettMedalMagazineBonuses } from '../dist/calculation/nephron-armor.js';
 import { resolveInnerwearSources } from '../dist/calculation/innerwear.js';
 
-const readJson = async path => JSON.parse(await readFile(new URL(`../data/${path}`, import.meta.url), 'utf8'));
+const readJson = async path => referenceDocument(path, JSON.parse(await readFile(new URL(`../data/${path}`, import.meta.url), 'utf8')));
 const [armor, innerwear, attack] = await Promise.all([
   readJson('nephron-armor-rules.json'), readJson('innerwear-rules.json'), readJson('attack-parameters.json'),
 ]);

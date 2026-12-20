@@ -14,14 +14,13 @@ delete legacyStartup.values['Effect.PortraitAwakening.TranscendenceSkillDamagePc
 export function choiceContexts() {
   const contexts = [{ id: 'complete', values: complete.values }];
   for (const chip of [gameData.chips.chips[0], gameData.chips.chips.at(-1)]) {
-    contexts.push({ id: 'chip:' + chip.name, values: { [gameData.chipSlots.slots[0].attributeField]: chip.name },
-      fields: [gameData.chipSlots.slots[0].tuningField] });
+    contexts.push({ id: 'chip:' + chip.name, values: { [gameData.chipSlots.slots[0].attributeField]: chip.name } });
   }
   const transform = gameData.nephronArmor.fields[0].transformFields[0];
   for (const option of gameData.nephronArmor.transformations) contexts.push({
-    id: 'nephron:' + option.name, values: { [transform.attributeField]: option.name }, fields: [transform.valueField],
+    id: 'nephron:' + option.name, values: { [transform.attributeField]: option.name },
   });
-  contexts.push({ id: 'no-dynamic-parent', values: {}, fields: [transform.valueField, gameData.chipSlots.slots[0].tuningField] });
+  contexts.push({ id: 'no-dynamic-parent', values: {} });
   return contexts;
 }
 

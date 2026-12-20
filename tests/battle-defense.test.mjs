@@ -1,3 +1,4 @@
+import { referenceBuff, referenceDocument } from './balance-reference.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -16,7 +17,10 @@ import { projectDamage, evaluateLoadout } from '../dist/frontend/projection.js';
 import { createBaselineEvaluationCache } from '../dist/frontend/baseline-evaluation.js';
 import { readRatingLoadout, readArmorRatingLoadout } from '../dist/features/transformation-score/loadout.js';
 import { scoreConfiguration } from '../dist/features/transformation-score/scoring.js';
-const json = p => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
+const json = p => {
+  const value = JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
+  return p.includes('/buff-simulator/') ? referenceBuff(p, value) : referenceDocument(p.slice(3), value);
+};
 const data = json('../dist/data/game-data.json'), state = json('../data/examples/public-example-2026-09-28.json');
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-11 * Math.max(1, Math.abs(expected)), `${actual} != ${expected}`);
 const catalog = parseCoreCatalog(Object.fromEntries(Object.entries({ classes:'classes', classEffects:'class-effects', effectTypes:'effect-types', loadoutOptions:'loadout-options', calculationParameters:'calculation-parameters' }).map(([key,name])=>[key,json('../features/buff-simulator/data/'+name+'.json')])));

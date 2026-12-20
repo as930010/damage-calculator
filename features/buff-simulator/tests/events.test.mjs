@@ -1,3 +1,4 @@
+import { referenceBuff } from '../../../tests/balance-reference.mjs';
 import { parseDamageBasis } from '../frontend/damage-basis-state.ts';
 import { resolveLoadoutOption } from '../calculation/options.ts';
 import { SUPPORT_MAGAZINE_LEVELS, supportMagazineBonus, supportMagazineLevelKey } from '../calculation/support-magazines.ts';
@@ -12,7 +13,7 @@ import { cappedMultiplicativeBonus, rankSupport } from '../calculation/aggregati
 import { calculateControlTimes } from '../calculation/control-time.ts';
 import { calculateProductStat } from '../../../calculation/multiplicative.ts';
 import { calculateTeam, calculateChallenge } from '../calculation/engine.ts';
-import { boot, fixturesUrl, storageKey } from './dom-harness.mjs';
+import { boot as bootWithData, fixturesUrl, storageKey } from './dom-harness.mjs';
 import { capture, edit, scenarios } from './scenarios.mjs';
 
 // Recorded from the unmodified 54f16fb production build before event routing changes.
@@ -23,8 +24,9 @@ import { capture, edit, scenarios } from './scenarios.mjs';
 // NP single and DaB corrections change only
 // MP metrics/breakdowns; old-data replay and independent field/DOM checks verified both fixtures.
 // The UI audit removed redundant result eyebrows; only the corresponding result digests changed.
+const boot = options => bootWithData({ ...options, mapData: referenceBuff });
 const fixtures = JSON.parse(await readFile(fixturesUrl, 'utf8'));
-const reference = JSON.parse(await readFile(new URL('../data/skill-reference.json', import.meta.url), 'utf8'));
+const reference = referenceBuff('skill-reference');
 function assertReference(h, selectedCodes = []) {
   const roles = reference.roles.filter(role => !selectedCodes.length || selectedCodes.includes(role.code));
   const articles = [...h.app.querySelectorAll('.skill-result')];
@@ -516,7 +518,7 @@ for (const [name, corrupt] of Object.entries({
 }
 
 const corePayloads = Object.fromEntries(await Promise.all(Object.entries({classes:'classes',classEffects:'class-effects',effectTypes:'effect-types',loadoutOptions:'loadout-options',calculationParameters:'calculation-parameters'})
-  .map(async([key,name])=>[key,JSON.parse(await readFile(new URL('../data/'+name+'.json',import.meta.url),'utf8'))])));
+  .map(async([key,name])=>[key,referenceBuff(name, JSON.parse(await readFile(new URL('../data/'+name+'.json',import.meta.url),'utf8')))])));
 const closeNumber = (a,b) => assert.ok(Math.abs(a-b)<1e-12*Math.max(1,Math.abs(b)), `${a} != ${b}`);
 
 test('All 60 classes preserve default effects outside the documented balance corrections', () => {
@@ -649,7 +651,7 @@ test('Challenge magazine controls keep three independent team drafts and round-t
   const restored=await open(t,{saved});assert.deepEqual(capture(restored).results,capture(h).results.slice(-3));assert.equal(restored.query('[data-magazine-level="support-magazine-iii"][data-team="first"]').value,'2');
 });
 test('DN field power references keep the verified values, icons and line breaks',async t=>{
-  const skills=JSON.parse(await readFile(new URL('../data/skill-reference.json',import.meta.url),'utf8')).roles.find(r=>r.code==='DN').skills;
+  const skills=referenceBuff('skill-reference').roles.find(r=>r.code==='DN').skills;
   assert.deepEqual(skills.filter(s=>s.name.replace(/^\[轉換\]/, '').startsWith('原野力量')).map(s=>({name:s.name,description:s.description,icon:s.icon})),[
     {name:'原野力量',description:'我方\n攻擊力 +11.5%\n所受傷害 -13.8%',icon:'skill-icons/DN-03.png'},
     {name:'[轉換]原野力量',description:'我方\n攻擊力 +9.2%、致命傷害 +11.5%\n覺醒回復速度 +34.5%',icon:'skill-icons/DN-04.png'}]);

@@ -1,12 +1,15 @@
+import { referenceGameData } from '../../../tests/balance-reference.mjs';
 import { catalogLabel } from '../../../dist/frontend/catalog-identity.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readSitePage } from '../../../scripts/site-shell.mjs';
 import { JSDOM } from 'jsdom';
-import { createRuntime, gameData, sample } from '../../../tests/loadout-evaluation-harness.mjs';
+import { createRuntime, gameData as liveData, sample } from '../../../tests/loadout-evaluation-harness.mjs';
 import { generateIceSearchStructures } from '../../../dist/features/ice-optimizer/frontend/search.js';
 import { projectDamage } from '../../../dist/frontend/projection.js';
 import { iceScenario } from './scenarios.mjs';
+
+const gameData = referenceGameData(liveData);
 
 test('即時排名、取消、過期訊息及套用要求均使用同一份搜尋快照', async t => {
   const html = (await readSitePage('features/ice-optimizer/index.html'))

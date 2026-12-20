@@ -1,3 +1,4 @@
+import { referenceDocument } from './balance-reference.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -11,7 +12,7 @@ import { createCatalogIndex } from '../dist/frontend/catalog-index.js';
 import { deserializeLoadout, exportWorkingLoadout, parseLoadoutJson } from '../dist/frontend/loadout-transfer.js';
 import { normalizeOptionalEffectValues, parseState, parseTranscendenceSkillDamageShareInput, readState } from '../dist/frontend/state.js';
 
-const readJson = async path => JSON.parse(await readFile(new URL(`../${path}`, import.meta.url), 'utf8'));
+const readJson = async path => referenceDocument(path, JSON.parse(await readFile(new URL(`../${path}`, import.meta.url), 'utf8')));
 
 const points = 'Resonance.CooldownReduction.Points';
 const headAttribute = 'MasterBeast.Head.CustomAttribute';

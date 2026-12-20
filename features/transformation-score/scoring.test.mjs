@@ -1,3 +1,4 @@
+import { referenceGameData } from '../../tests/balance-reference.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -10,7 +11,7 @@ import { serializeLoadout, parseLoadoutJson } from '../../dist/frontend/loadout-
 import { codeForFieldId } from '../../dist/frontend/field-ids.js';
 
 const json = path => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
-const data = json('../../dist/data/game-data.json');
+const data = referenceGameData(json('../../dist/data/game-data.json'));
 const saved = json('../../data/examples/public-example-2026-09-28.json');
 const original = JSON.stringify(saved);
 const blank = { choice: '', roll: null };
