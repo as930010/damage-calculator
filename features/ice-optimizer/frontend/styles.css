@@ -1,6 +1,7 @@
 /* Ice optimizer content only; the website shell is shared with the other tools. */
 .optimizer-workspace .optimizer-caveat { margin: 12px 0 0; color: var(--site-muted); font-size: 12px; line-height: 1.6; }
-.optimizer-workspace { margin-top: 22px; padding: clamp(18px, 3vw, 30px); }
+.optimizer-workspace .optimizer-baseline { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; font-variant-numeric: tabular-nums; }
+.optimizer-workspace { padding: clamp(14px, 2vw, 24px); }
 .optimizer-constraints { margin-top: 16px; border: 1px solid var(--site-border); border-radius: 8px; }
 .optimizer-constraints summary { padding: 12px 14px; cursor: pointer; }
 .optimizer-condition-summary { display: block; color: var(--site-muted); }
@@ -31,7 +32,8 @@
 .optimizer-spinner { width: 10px; height: 10px; box-sizing: border-box; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: optimizer-spin .8s linear infinite; }
 @keyframes optimizer-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .optimizer-spinner { animation: none; } }
-#optimizer-status, #optimizer-progress { margin: 14px 0 0; color: var(--site-muted); line-height: 1.6; }
+#optimizer-status, #optimizer-progress, #optimizer-empty { margin: 12px 0 0; color: var(--site-muted); line-height: 1.6; }
+#optimizer-status:empty { margin: 0; }
 #optimizer-progress { padding-inline-start: 10px; border-inline-start: 2px solid var(--site-action-edge); font-variant-numeric: tabular-nums; }
 #optimizer-progress:empty { display: none; }
 .optimizer-setup, .optimizer-result-region { min-inline-size: 0; }
@@ -87,7 +89,13 @@
   :is(.optimizer-result-state, .optimizer-result-progress) { text-align: start; }
 }
 .optimizer-result details { margin: 14px 0; }
-.optimizer-result summary { width: fit-content; color: #c8d7ed; cursor: pointer; }
+.optimizer-result summary { flex-wrap: wrap; color: var(--site-text); cursor: pointer; }
+.optimizer-cooldown { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.optimizer-cooldown small { color: var(--site-muted); font-size: 12px; }
+@media (max-width: 600px) {
+  .optimizer-result details { margin-block: 10px; }
+  .optimizer-result summary .optimizer-cooldown:has(small) { flex-basis: 100%; padding-inline-start: 16px; }
+}
 .optimizer-result summary:focus-visible, .optimizer-actions button:focus-visible { outline: 2px solid #b6c3ff; outline-offset: 3px; }
 .optimizer-result dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 6px; margin: 14px 0 0; font-size: 13px; }
 .optimizer-result dt { color: var(--site-muted); }
@@ -104,7 +112,7 @@
   .optimizer-constraint-body select,
   .optimizer-constraint-body button,
   .optimizer-series-options label { box-sizing: border-box; min-height: 44px; }
-  .optimizer-actions button { flex: 1 1 120px; }
+  .optimizer-actions button { flex: 1 1 5em; padding-inline: 4px; }
   .optimizer-result { padding: 14px; }
   .optimizer-result dl { column-gap: 6px; }
 }

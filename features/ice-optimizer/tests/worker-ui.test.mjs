@@ -42,6 +42,17 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
     await new Promise(resolve => setTimeout(resolve, 0));
     const { document } = dom.window;
     const start = document.querySelector('#optimizer-start'), cancel = document.querySelector('#optimizer-cancel');
+    const empty = document.querySelector('#optimizer-empty');
+    assert.equal(empty.hidden, true);
+    dom.window.localStorage.removeItem('dab-loadout-v1');
+    dom.window.dispatchEvent(new dom.window.StorageEvent('storage', { key: 'dab-loadout-v1' }));
+    assert.equal(empty.hidden, false);
+    assert.equal(empty.querySelector('a').getAttribute('href'), '../');
+    assert.equal(start.disabled, true);
+    dom.window.localStorage.setItem('dab-loadout-v1', raw);
+    dom.window.dispatchEvent(new dom.window.StorageEvent('storage', { key: 'dab-loadout-v1' }));
+    assert.equal(empty.hidden, true);
+    assert.equal(start.disabled, false);
     const baselineDamage = projectDamage(gameData, state).result.finalDamage.finalDamage;
     const right = gameData.mapping.selections.filter(entry => entry.catalogFile === 'equipment/right-ice.json');
     const choices = Object.fromEntries(right.map(entry => [entry.selectionField, String(state.values[entry.selectionField] ?? '')]));
@@ -96,6 +107,7 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
       assert.doesNotMatch(row('啟用套效'), /冷卻|3set/);
       const full = '15%　幻影面紗3set、日冕．灼耀花仙 支援、紫霄花郎 手臂';
       assert.equal(row('冷卻減少'), full);
+      assert.equal(summaryAt(0).querySelector('.optimizer-cooldown').textContent, '冷卻減少 15%');
 
       const replacement = gameData.catalogs['equipment/right-ice.json'].items.find(item =>
         item.active && item.slotId === 'support' && item.seriesId === 'ice-series-05');
@@ -104,6 +116,7 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
         ...progress([outfit]), results: [{ ...outfit, alternatives: [outfit, tie] }],
       } });
       assert.doesNotMatch(row('支援'), /冷卻/);
+      assert.equal(summaryAt(0).querySelector('.optimizer-cooldown').textContent, '冷卻減少 15% / 10%');
       const replacementName = catalogLabel(gameData, support, replacement.id);
       assert.equal(row('冷卻減少'), `日冕．灼耀花仙：${full} / ${replacementName}：10%　幻影面紗3set、紫霄花郎 手臂`);
     });

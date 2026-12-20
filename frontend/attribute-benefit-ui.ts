@@ -33,10 +33,10 @@ function readPoints(text: string) {
 }
 
 function fit(position: Position, viewportWidth: number, height: number): Position {
-  const marginY = Math.min(12, (innerHeight - height) / 2);
+  const marginY = Math.min(12, (window.innerHeight - height) / 2);
   return {
     x: Math.max(12, Math.min(position.x, viewportWidth - panelWidth - 12)),
-    y: Math.max(marginY, Math.min(position.y, innerHeight - height - marginY)),
+    y: Math.max(marginY, Math.min(position.y, window.innerHeight - height - marginY)),
   };
 }
 
@@ -47,8 +47,9 @@ export function mountAttributeBenefit(metadata: readonly AttributeMetadata[],
     try { localStorage.setItem(preferenceKey, JSON.stringify(preferences)); } catch { /* Session only. */ }
   };
   const media = window.matchMedia(wideScreen);
-  const defaultView = (): View => media.matches ? 'open' : 'closed';
-  let view = defaultView();
+  const workArea = document.querySelector<HTMLElement>('.workbench .battle-panel')!;
+  let view: View = 'closed';
+  let automatic = true;
   const attributes = benefitAttributes(metadata);
   const panel = document.createElement('section');
   panel.id = 'benefit-panel';
@@ -95,6 +96,7 @@ export function mountAttributeBenefit(metadata: readonly AttributeMetadata[],
   let input: LoadoutCalculationInput | undefined;
   let result: LoadoutCalculationResult | undefined;
   let lastKey = '';
+  const hasDamage = () => !!result && result.finalDamage.finalDamage > 0 && Number.isFinite(result.finalDamage.finalDamage);
 
   function render() {
     if (view !== 'open') return;
@@ -102,7 +104,7 @@ export function mountAttributeBenefit(metadata: readonly AttributeMetadata[],
     const key = preferences.mode + ':' + points + ':' + configurationKey();
     if (key === lastKey) return;
     lastKey = key;
-    const valid = Boolean(result && result.finalDamage.finalDamage > 0 && Number.isFinite(result.finalDamage.finalDamage));
+    const valid = hasDamage();
     field.setAttribute('aria-invalid', String(!points));
     status.textContent = !points ? '請輸入 0 至 1,000 的數值'
       : !valid ? '請先完成可計算傷害的配裝。'
@@ -165,7 +167,8 @@ export function mountAttributeBenefit(metadata: readonly AttributeMetadata[],
     visibleHeight = expanded ? panelHeight : panel.offsetHeight;
     place(preferences.bounds);
   }
-  function setView(next: View) {
+  function setView(next: View, auto = false) {
+    automatic = auto;
     const wasOpen = view === 'open';
     view = next;
     if (view !== 'open') lastKey = '';
@@ -191,6 +194,7 @@ export function mountAttributeBenefit(metadata: readonly AttributeMetadata[],
     heading.setPointerCapture(event.pointerId);
     const move = (next: PointerEvent) => {
       if (next.pointerId !== event.pointerId || !media.matches) return;
+      automatic = false;
       preferences.bounds = place({
         x: start.x + next.clientX - event.clientX,
         y: start.y + next.clientY - event.clientY,
@@ -202,17 +206,36 @@ export function mountAttributeBenefit(metadata: readonly AttributeMetadata[],
       save();
     }, { once: true });
   });
-  media.addEventListener('change', () => setView(defaultView()));
-  window.addEventListener('resize', () => {
+  function fitToWorkspace() {
     viewportWidth = availableWidth();
-    if (media.matches && !panel.hidden) place(preferences.bounds);
+    if (automatic && (!media.matches || !hasDamage())) {
+      setView('closed', true);
+      return;
+    }
+    if (!automatic) {
+      if (media.matches && !panel.hidden) place(preferences.bounds);
+      return;
+    }
+    // Even a collapsed floating title can intercept clicks in the workspace.
+    // Keep the inline shortcut available when the saved position would overlap.
+    const { left, right } = workArea.getBoundingClientRect();
+    const { x } = fit(preferences.bounds, viewportWidth, panelHeight);
+    const fits = x + panelWidth + 12 <= left || x >= right + 12;
+    setView(fits ? 'open' : 'closed', true);
+  }
+  media.addEventListener('change', () => {
+    automatic = true;
+    fitToWorkspace();
   });
+  window.addEventListener('resize', fitToWorkspace);
   layout();
   return {
     update(nextInput: typeof input, nextResult: typeof result) {
+      const wasValid = hasDamage();
       input = nextInput;
       result = nextResult;
-      render();
+      if (automatic && wasValid !== hasDamage()) fitToWorkspace();
+      else render();
     },
   };
 }

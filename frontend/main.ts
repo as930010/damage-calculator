@@ -184,7 +184,7 @@ async function start() {
     { id: 'ring-two', label: '指環 2', icon: 'ring', fixedFields: ['MasterBeast.Ring2.Option1', 'MasterBeast.Ring2.Option2'], stoneFields: ['MasterBeast.Ring2.CustomAttribute', 'MasterBeast.Ring2.CustomValue'], stoneCategory: 'ring', mirrorFields: [['MasterBeast.Ring2.Mirror.1.Attribute', 'MasterBeast.Ring2.Mirror.1.Value'], ['MasterBeast.Ring2.Mirror.2.Attribute', 'MasterBeast.Ring2.Mirror.2.Value'], ['MasterBeast.Ring2.Mirror.3.Attribute', 'MasterBeast.Ring2.Mirror.3.Value']] },
   ];
   const app = document.querySelector<HTMLElement>('#app')!;
-  app.innerHTML = `<section class="workbench"><header class="workspace-heading"><div class="workspace-intro"><h1>裝備傷害比較</h1><p class="workspace-summary">比較同一角色的配裝。結果為理論最高傷害，不計冷卻與動作速度</p></div></header>
+  app.innerHTML = `<section class="workbench"><header class="workspace-heading"><div class="workspace-intro"><h1>裝備傷害比較</h1><a class="workspace-jump" href="#equipment-config-heading">前往裝備配置</a><p class="workspace-summary">比較配裝的理論最高傷害，不計冷卻與動作速度。</p></div></header>
       <section class="battle-panel">
         <div class="panel-heading"><h2>關卡設定</h2></div>
         <div class="battle-inputs">
@@ -199,8 +199,8 @@ async function start() {
         <div class="toolbar-actions">
           <div class="history-actions" role="group" aria-label="操作歷史"></div>
           <div class="baseline-buttons" role="group" aria-label="比較基準">
-            <button id="restore-baseline" type="button" aria-label="還原至比較基準配置" disabled>還原至比較基準</button>
-            <button id="baseline" type="button" title="保存目前完整配置作為比較基準；不會改動操作歷史">設為比較基準</button>
+            <button id="restore-baseline" type="button" aria-label="還原至比較基準配置" disabled>還原至<span>比較基準</span></button>
+            <button id="baseline" type="button" title="保存目前完整配置作為比較基準；不會改動操作歷史">設為<span>比較基準</span></button>
           </div>
           <div class="mobile-transfer-actions" role="group" aria-label="配置匯入與匯出" hidden></div>
         </div>
@@ -248,6 +248,22 @@ async function start() {
   app.querySelector('#equipment-config-heading')!.after(benefitShortcut);
   const benefit = mountAttributeBenefit(data.attributes.attributes, benefitShortcut,
     () => JSON.stringify([state, battleDefense.rate, battleDefense.defenseIgnoreAdditive]));
+  const canvasScroll = app.querySelector<HTMLElement>('.canvas-scroll')!;
+  const canvasNav = document.createElement('div');
+  canvasNav.className = 'canvas-navigation';
+  canvasNav.innerHTML = `<div role="group" aria-label="切換裝備檢視區域">
+    <button type="button" data-position="0"><span aria-hidden="true">‹</span> 左冰・內裝</button>
+    <button type="button" data-position="0.5">聖獸</button>
+    <button type="button" data-position="1">右冰・飾品・武器 <span aria-hidden="true">›</span></button>
+  </div>`;
+  for (const button of canvasNav.querySelectorAll('button')) {
+    button.addEventListener('click', () => {
+      const travel = canvasScroll.scrollWidth - canvasScroll.clientWidth;
+      canvasScroll.scrollTo({ left: travel * Number(button.dataset.position),
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    });
+  }
+  canvasScroll.before(canvasNav);
   const skillShareControl = createSkillShareControl(
     () => state.transcendenceSkillDamageSharePct,
     value => { state.transcendenceSkillDamageSharePct = value; },

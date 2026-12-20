@@ -250,14 +250,14 @@ for (const name of ['profile-v2','library-v1','library-v2']) test(name + ' resto
     const raw = await fixture(name);
     if (name === 'profile-v2') {
       upload(page,'#profile-backup-file',raw);
-      await choose(page,'合併匯入');
+      await choose(page,'匯入至存檔區');
       await new Promise(resolve=>setTimeout(resolve,0));
       const [created] = JSON.parse(storage.getItem(profilesKey)).profiles;
       assert.equal(created.name,library.profiles[0].name);
       assert.deepEqual(created.loadout,instance);
       assert.deepEqual(created.baseline,library.profiles[0].baseline);
     } else {
-      for (const action of ['合併匯入','完整取代']) {
+      for (const action of ['匯入至存檔區','完整取代']) {
         upload(page,'#profile-backup-file',raw);
         await choose(page,action);
         await new Promise(resolve=>setTimeout(resolve,0));

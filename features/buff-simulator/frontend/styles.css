@@ -965,6 +965,12 @@ body.site-page-buff {
 }
 .damage-basis button { padding-inline:var(--space-3, 12px); }
 .damage-basis .panel-note { margin-block:var(--space-1, 4px); overflow-wrap:anywhere; }
+.option-disclosure .option-count, .result-card .result-source {
+  color:var(--site-muted);
+  font-size:12px;
+  font-weight:400;
+}
+.option-count { margin-inline-start:auto; }
 @media (max-width:700px), (pointer:coarse) {
   .damage-basis input { font-size:16px; }
   .damage-basis button { min-height:44px; }

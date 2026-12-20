@@ -165,7 +165,7 @@ test('restore preview can cancel, merge collision copies, and replace without lo
   const json=exportProfileBackup(formal);const input=p.doc.querySelector('#profile-backup-file');
   async function upload(){Object.defineProperty(input,'files',{configurable:true,value:[{size:json.length,text:async()=>json}]});input.dispatchEvent(new p.dom.window.Event('change'));await settle(p);}
   await upload();assert.ok(p.doc.querySelector('.profile-dialog'),p.doc.querySelector('#profile-message').textContent);assert.match(p.doc.querySelector('.profile-dialog').textContent,/2 筆/);await choose(p,'取消');assert.equal(saved(p).profiles.length,2);
-  await upload();await choose(p,'合併匯入');assert.equal(saved(p).profiles.length,4);assert.equal(new Set(saved(p).profiles.map(p=>p.id)).size,4);
+  await upload();await choose(p,'匯入至存檔區');assert.equal(saved(p).profiles.length,4);assert.equal(new Set(saved(p).profiles.map(p=>p.id)).size,4);
   await upload();await choose(p,'完整取代');assert.deepEqual(saved(p).profiles,formal.profiles);assert.equal(p.storage.getItem('dab-loadout-v1'),before);assert.equal(p.storage.getItem('dab-baseline-v1'),base);assert.match(p.doc.querySelector('#profile-current').textContent,/未命名/);
  }finally{p.close();}
 });
@@ -350,7 +350,7 @@ test('import as a new profile preserves existing draft, baseline, history and as
     input.dispatchEvent(new p.dom.window.Event('change'));
     await settle(p);
     assert.doesNotMatch(p.doc.querySelector('dialog').textContent,/完整取代/);
-    await choose(p,'合併匯入');
+    await choose(p,'匯入至存檔區');
     const created = saved(p).profiles.at(-1);
     assert.equal(created.name,from.name); assert.notEqual(created.id,from.id);
     assert.deepEqual(created.loadout,from.loadout); assert.deepEqual(created.baseline,from.baseline);
@@ -390,7 +390,7 @@ test('failed canvas import preserves the workbook, association and history befor
     Object.defineProperty(input,'files',{value:[{text:async()=>json}]});
     input.dispatchEvent(new p.dom.window.Event('change'));
     for (let i=0;i<200&&!p.doc.querySelector('dialog');i++) await flush();
-    await choose(p,'套用至畫布');
+    await choose(p,'套用至當前配裝');
     assert.match(p.doc.querySelector('#profile-message').textContent,/匯入失敗/);
     assert.deepEqual([profilesKey,'dab-loadout-v1','dab-baseline-v1',draftAssociationKey].map(k=>p.storage.getItem(k)),before);
     assert.equal(p.doc.querySelector('#undo').disabled,true);
@@ -429,7 +429,7 @@ test('profile manager orders actions, plain saved names and the management accor
   try {
     const panel = page.doc.querySelector('#profile-manager');
     const actions = [...panel.querySelectorAll('.profile-actions button:not([hidden])')];
-    assert.deepEqual(actions.map(button => button.textContent), ['儲存', '另存為新配置', '匯入配置']);
+    assert.deepEqual(actions.map(button => button.textContent), ['儲存', '另存為新配置', '匯入配置', '匯出配置']);
     const management = panel.querySelector('#profile-manage');
     assert.equal(management.tagName, 'BUTTON');
     assert.equal(management.textContent, '管理已儲存配置');
@@ -517,15 +517,54 @@ test('download filenames use local wall time, retain Unicode and sanitize only t
   assert.equal(profileFilename('跨年',local),'跨年 01-01 0001.json');
 });
 
-test('opened management accordion exports the selected profile and the complete library', async () => {
+test('JSON shortcut exports a chosen save or the canvas without switching or opening management', async () => {
+  const page = await pageFor({draftState:other});
+  try {
+    const names = [];
+    page.dom.window.HTMLAnchorElement.prototype.click = function () { names.push(this.download); };
+    const before = saved(page);
+    const open = async () => {
+      await click(page, 'profile-export-json');
+      const select = page.doc.querySelector('.profile-dialog select');
+      assert.equal(select.value, page.a.id);
+      assert.equal(page.doc.activeElement, select);
+      return select;
+    };
+    await open();
+    await choose(page, '取消');
+    assert.equal(names.length, 0);
+    (await open()).value = page.b.id;
+    await choose(page, '匯出');
+    assert.match(names[0], /^角色 B /);
+    (await open()).value = '';
+    await choose(page, '匯出');
+    assert.match(names[1], /^當前配置 /);
+    assert.equal(names.length, 2);
+    assert.ok(page.doc.querySelector('#profile-management').hidden);
+    assert.equal(activeChip(page).dataset.profileId, page.a.id);
+    assert.deepEqual(saved(page), before);
+  } finally { page.close(); }
+});
+
+async function selectExportSource(page, value) {
+  await click(page, 'profile-export-json');
+  const source = page.doc.querySelector('dialog select');
+  source.value = value;
+  source.dispatchEvent(new page.dom.window.Event('change', {bubbles:true}));
+}
+
+test('one export entry covers individual saves and the library separately from management', async () => {
   const page = await pageFor();
   try {
     const names = [];
     page.dom.window.HTMLAnchorElement.prototype.click = function () { names.push(this.download); };
     manage(page, page.b.id);
-    await click(page, 'profile-export');
+    assert.equal(page.doc.querySelector('#profile-export, #profile-backup'), null);
+    await selectExportSource(page, page.b.id);
+    assert.ok(page.doc.querySelector('#profile-name').hidden);
+    await choose(page, '匯出');
     assert.equal(activeChip(page).dataset.profileId, page.a.id);
-    await click(page, 'profile-backup');
+    await selectExportSource(page, '全部配置');
     assert.equal(names.length, 1);
     await choose(page, '匯出');
     assert.equal(names.length, 2);
@@ -542,7 +581,7 @@ test('whole-library naming protects drafts, cancels without a download and check
     manage(page,page.b.id);
     const before = page.storage.getItem(profilesKey);
     for (const choice of ['取消','匯出']) {
-      await click(page,'profile-backup');
+      await selectExportSource(page, '全部配置');
       assert.match(page.doc.querySelector('dialog').textContent,/未儲存草稿不包含/);
       assert.equal(page.doc.activeElement.id,'profile-name');
       name(page,'團本備份');
@@ -551,7 +590,7 @@ test('whole-library naming protects drafts, cancels without a download and check
       assert.equal(page.storage.getItem(profilesKey),before);
     }
     assert.match(names[0],/^團本備份 \d{2}-\d{2} \d{4}\.json$/);
-    await click(page,'profile-backup');
+    await selectExportSource(page, '全部配置');
     const changed=saved(page);
     changed.profiles[0].name='另一分頁';
     page.storage.setItem(profilesKey,JSON.stringify(changed));
@@ -588,7 +627,7 @@ test('a legacy single loadout can be saved separately without inventing a baseli
     input.dispatchEvent(new page.dom.window.Event('change'));
     await settle(page);
     assert.doesNotMatch(page.doc.querySelector('dialog').textContent,/完整取代/);
-    await choose(page,'新增為正式配置');
+    await choose(page,'匯入至存檔區');
     name(page,'同角色實驗');
     await choose(page,'新增');
     const savedCopy=saved(page).profiles.at(-1);

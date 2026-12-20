@@ -19,13 +19,14 @@
       <main id="score-main" class="site-main" tabindex="-1">
         <section class="site-tool-intro"><div class="site-tool-intro-body">
           <h1>屬性變換評分</h1>
-          <p class="site-tool-summary">模擬武器或防具的屬性變換詞條<br>試算當前變換增幅與評分，並可試算傷害提升幅度與參考組合</p>
+          <p class="site-tool-summary">比較武器與防具的變換增幅、評分及參考組合。</p>
         </div></section>
         <div class="mode-switch" role="tablist" aria-label="變換模式"><button type="button" role="tab" aria-selected="true" data-mode="weapon" aria-controls="score-workspace">武器屬性變換</button><button type="button" role="tab" aria-selected="false" tabindex="-1" data-mode="armor" aria-controls="score-workspace">防具屬性變換</button></div>
         <section class="site-card" aria-label="配裝來源"><div class="score-head"><h2>目前配裝</h2><button id="reload-loadout" class="site-button" type="button">重新讀取目前配裝</button></div>
           <p id="loadout-status" role="status">正在讀取配裝…</p></section>
         <div id="score-workspace">
           <div class="score-grid"><section class="site-card"><h2>模擬變換</h2>
+            <div id="score-preview" hidden>變換分數 <strong></strong><span>目前提升 <strong></strong></span></div>
             <label id="armor-part-field" hidden>比較部位<select id="armor-part"><option value="upper">上衣</option><option value="lowerwear">下衣</option><option value="lowerwearAlternative">強/排褲</option><option value="gloves">手套</option><option value="shoes">鞋子</option></select></label><p id="target-status" role="status"></p><p class="score-muted">調整只用於本頁試算。重新讀取會還原為首頁已保存的變換。 <a href="#configuration-rating" class="score-jump site-inpage-link">查看評分</a></p><div id="transform-lines">
               <fieldset disabled><legend>第 1 條</legend><div class="score-fields">
                 <label>屬性<select data-choice="0"></select></label>
@@ -44,10 +45,13 @@
             <div id="score-bounds" class="score-muted"></div>
             </section></div>
           <details id="roll-disclosure" class="site-card" open><summary>單項屬性效益</summary>
-            <details class="roll-filter">
-              <summary>要顯示的屬性 <span id="roll-filter-status" class="score-muted" aria-live="polite"></span></summary>
-              <div id="roll-filter" class="roll-filter-options"></div>
-            </details>
+            <div class="roll-tools">
+              <details class="roll-filter">
+                <summary>篩選屬性 <span id="roll-filter-status" class="score-muted" aria-live="polite"></span></summary>
+                <div id="roll-filter" class="roll-filter-options"></div>
+              </details>
+              <button id="roll-toggle" class="site-button" type="button" aria-controls="roll-comparisons">全部展開</button>
+            </div>
             <div id="roll-comparisons"></div>
           </details>
         </div>

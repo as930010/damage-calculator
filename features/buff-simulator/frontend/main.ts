@@ -190,9 +190,8 @@ function invalidMemberNote(): string {
     : "";
 }
 
-function emptyRosterNote(): string {
-  const teams = mode === "single" ? ["single"] as const : ["first", "second"] as const;
-  return teams.every((team) => membersFor(team).length === 0)
+function emptyRosterNote(count: number): string {
+  return count === 0
     ? '<p class="roster-note" role="status">尚未選擇職業；以下結果仍包含目前啟用的配置效果。</p>'
     : "";
 }
@@ -356,7 +355,7 @@ function teamPanel(team: TeamKey, title: string, memberCount: number): string {
   return `<section class="panel team-panel">
     <div class="panel-heading"><div><h2>${title}</h2></div></div>
     <div class="member-grid">${Array.from({ length: memberCount }, (_, index) => memberSlot(team, title, index)).join("")}</div>
-    <details class="option-disclosure" data-team="${team}" ${optionDisclosureOpen[team] ? "open" : ""}><summary>配置效果</summary>${optionPanel(team)}</details>
+    <details class="option-disclosure" data-team="${team}" ${optionDisclosureOpen[team] ? "open" : ""}><summary>配置效果<small class="option-count"></small></summary>${optionPanel(team)}</details>
   </section>`;
 }
 
@@ -413,7 +412,7 @@ function shell(): void {
   app.innerHTML = `<section class="site-tool-intro" aria-labelledby="buff-intro-title">
     <div class="site-tool-intro-body">
       <h1 id="buff-intro-title">隊伍增益模擬</h1>
-      <p class="site-tool-summary">填入職業代碼與配置效果，查看分路或同場增益<br>已保存的隊伍可供傷害計算機引用破防</p>
+      <p class="site-tool-summary">輸入職業代碼，查看分路與同場增益。傷害計算機可引用已儲存隊伍的破防效果。</p>
     </div>
     <div class="team-mode-control">
       <div class="mode-switch" role="tablist" aria-label="隊伍模式">
@@ -641,11 +640,11 @@ window.addEventListener('storage', event => {
 });
 window.addEventListener('pageshow', () => { if (catalog && beneficiaryRaw !== undefined) updateResults(); });
 
-function damagePanel(title: string, result: ReturnType<typeof calculateTeam>): string {
+function damagePanel(title: string, result: ReturnType<typeof calculateTeam>, count: number, capacity: number): string {
   const controlTimes = calculateControlTimes(result.resistanceReduction, catalog.parameters.controlTime);
   const netIncrease = result.totalDamageMultiplier - 1;
   return `<article class="result-card">
-    <div class="result-heading"><div class="result-title"><h3>${title}</h3></div><div class="total-multiplier"><span>基礎輸出</span><strong>${asPercent(result.totalDamageMultiplier)}</strong><small>傷害是原本的 ${result.totalDamageMultiplier.toFixed(2)} 倍</small></div></div>
+    <div class="result-heading"><div class="result-title"><h3>${title}</h3><small class="result-source">${count ? "已選職業" : "僅配置效果"} · ${count}/${capacity} 人</small></div><div class="total-multiplier"><span>基礎輸出</span><strong>${asPercent(result.totalDamageMultiplier)}</strong><small>傷害是原本的 ${result.totalDamageMultiplier.toFixed(2)} 倍</small></div></div>
     <section class="metric-section damage-section"><div class="metric-section-heading"><span>01</span><div><strong>傷害增幅</strong></div></div><div class="metric-grid primary-grid">
       ${metric("Buff 增幅", asPercent(result.buffIncrease))}
       ${metric("Debuff 增幅", asPercent(result.debuffIncrease))}
@@ -674,6 +673,10 @@ function updateResults(): void {
   const results = app.querySelector<HTMLElement>("#results");
   if (!results || !catalog) return;
   captureDisclosures();
+  for (const panel of app.querySelectorAll('.option-disclosure')) {
+    const checked = panel.querySelectorAll('[data-option]:checked').length;
+    panel.querySelector('.option-count')!.textContent = `已勾選 ${checked} 項`;
+  }
   const damageBase = damageBasis ?? catalog.damageBase;
   try {
     if (mode === "single") {
@@ -683,15 +686,16 @@ function updateResults(): void {
         results.innerHTML = `<p class="validation-note">Boss 減傷率請輸入 0%（含）至 100%（不含）。</p>`;
         return;
       }
+      const members = membersFor("single");
       const result = calculateTeam({
         mode: "single", damageBase,
-        members: membersFor("single"),
+        members,
         options: optionsFor("single"),
         defense: { bossDamageReduction },
         uniqueClassCodes: uniqueSupportCodes(),
         actionSpeedCap: catalog.parameters.actionSpeedCap,
       });
-      results.innerHTML = `${invalidMemberNote()}${emptyRosterNote()}<div class="results-heading"><div class="section-label"><strong>隊伍效益</strong></div></div>${damagePanel("單隊結果", result)}`;
+      results.innerHTML = `${invalidMemberNote()}${emptyRosterNote(members.length)}<div class="results-heading"><div class="section-label"><strong>隊伍效益</strong></div></div>${damagePanel("單隊結果", result, members.length, 6)}`;
       applyResultDisclosures();
       return;
     }
@@ -702,15 +706,17 @@ function updateResults(): void {
       results.innerHTML = '<p class="validation-note">Boss 減傷率請輸入 0%（含）至 100%（不含）。</p>';
       return;
     }
+    const first = membersFor("first"), second = membersFor("second");
+    const count = first.length + second.length;
     const challenge = calculateChallenge({
       damageBase,
-      firstTeam: { members: membersFor("first"), options: optionsFor("first") },
-      secondTeam: { members: membersFor("second"), options: optionsFor("second") },
+      firstTeam: { members: first, options: optionsFor("first") },
+      secondTeam: { members: second, options: optionsFor("second") },
       defense: { challengeBreakCoefficient: bossDamageReduction },
       uniqueClassCodes: uniqueSupportCodes(),
       actionSpeedCap: catalog.parameters.actionSpeedCap,
     });
-    results.innerHTML = `${invalidMemberNote()}${emptyRosterNote()}<div class="results-heading"><div class="section-label"><strong>分路與八人同場</strong></div><span class="result-context">同場重複效果只計一次</span></div><div class="result-stack">${damagePanel("第一隊・分路", challenge.firstTeam)}${damagePanel("第二隊・分路", challenge.secondTeam)}${damagePanel("八人同場", challenge.sharedArena)}</div>`;
+    results.innerHTML = `${invalidMemberNote()}${emptyRosterNote(count)}<div class="results-heading"><div class="section-label"><strong>分路與八人同場</strong></div><span class="result-context">同場重複效果只計一次</span></div><div class="result-stack">${damagePanel("第一隊・分路", challenge.firstTeam, first.length, 4)}${damagePanel("第二隊・分路", challenge.secondTeam, second.length, 4)}${damagePanel("八人同場", challenge.sharedArena, count, 8)}</div>`;
     applyResultDisclosures();
   } catch (error) {
     results.innerHTML = '<p class="validation-note" role="status">' + escapeHtml(error instanceof Error ? error.message : '無法計算隊伍結果。') + '</p>';

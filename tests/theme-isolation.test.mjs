@@ -269,10 +269,13 @@ test("Buff uses the current shared header and mobile navigation without activity
       const style = selector => dom.window.getComputedStyle(dom.window.document.querySelector(selector));
       assert.equal(style(".site-header").minHeight, "72px");
       assert.equal(style(".site-header").display, "grid");
-      assert.equal(style(".site-header").gridTemplateColumns, width <= 480 ? "minmax(0, 1fr)"
+      assert.equal(style(".site-header").gridTemplateColumns, width <= 480 ? "minmax(0, 1fr) 72px"
         : width <= 1060 ? "minmax(0, 1fr) max-content" : "minmax(0, 390px) minmax(max-content, 1fr) minmax(0, max-content)");
       assert.equal(style(".site-header").gap, width <= 700 ? "8px" : "14px");
-      assert.equal(style(".site-tabs").gridTemplateColumns, "minmax(0, 5fr) minmax(0, 7fr) minmax(0, 6fr) minmax(0, 6fr)");
+      assert.equal(style(".site-tabs").gridTemplateColumns, width <= 700 ? "repeat(4, minmax(0, 1fr))"
+        : "minmax(0, 5fr) minmax(0, 7fr) minmax(0, 6fr) minmax(0, 6fr)");
+      assert.equal(style(".site-tabs .nav-mobile").display, width <= 700 ? "inline" : "none");
+      assert.equal(style(".site-tabs .nav-label").display === "none", width <= 700);
       assert.equal(dom.window.document.querySelectorAll(".site-tabs a").length, 4);
       assert.equal(style(".site-tabs a").minHeight, "44px");
       assert.equal(style(".site-developer > .developer-mobile").display, width <= 700 ? "flex" : "none");

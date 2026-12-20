@@ -209,6 +209,7 @@ footer{position:relative; isolation:isolate; overflow:hidden; display:flex; flex
   .battle-panel :is(#save-status,#transfer-status){padding-inline:16px}
   .toolbar-actions{
     --site-control-padding:3px;
+    --history-width:clamp(44px, calc(50% - 84px), var(--mobile-history-size));
     position:fixed;
     inset:auto 0 0;
     z-index:130;
@@ -216,7 +217,7 @@ footer{position:relative; isolation:isolate; overflow:hidden; display:flex; flex
     grid-template:
       "undo restore baseline redo" var(--mobile-action-size)
       "undo import export redo" var(--mobile-action-size)
-      / var(--mobile-history-size) minmax(0,1fr) minmax(0,1fr) var(--mobile-history-size);
+      / var(--history-width) minmax(0,1fr) minmax(0,1fr) var(--history-width);
     gap:var(--mobile-action-gap);
     padding:6px calc(6px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(6px + env(safe-area-inset-left));
     border-top:1px solid var(--site-border);
@@ -224,7 +225,9 @@ footer{position:relative; isolation:isolate; overflow:hidden; display:flex; flex
     box-shadow:0 -8px 24px #0005;
   }
   .toolbar-actions>:is(.history-actions,.baseline-buttons,.mobile-transfer-actions:not([hidden])){display:contents}
-  .toolbar-actions button{--site-control-label:12px;min-width:0;min-height:44px;overflow-wrap:anywhere;text-wrap:balance}
+  .toolbar-actions button{--site-control-label:12px;min-width:0;min-height:44px;padding-block:3px}
+  .toolbar-actions :is(.baseline-buttons,.mobile-transfer-actions) button span{display:inline-block;white-space:nowrap}
+  @media(max-width:400px){.toolbar-actions .baseline-buttons button span{display:block}}
   .toolbar-actions :is(#undo,#redo){display:grid;place-content:center;justify-items:center;gap:6px}
   .toolbar-actions #undo{grid-area:undo}
   .toolbar-actions #redo{grid-area:redo}
@@ -382,6 +385,41 @@ footer{position:relative; isolation:isolate; overflow:hidden; display:flex; flex
 .profile-dialog{width:min(520px,calc(100% - 32px));max-height:calc(100dvh - 40px);overflow:auto;padding:24px;border:1px solid var(--border-control);border-radius:14px;color:var(--text-main);background:var(--panel)}
 .profile-dialog::backdrop{background:rgb(0 0 0 / .6)}.profile-dialog h2{margin:0 0 12px;font-size:18px}.profile-dialog p{font-size:14px;line-height:1.7;overflow-wrap:anywhere}.profile-dialog input{background:var(--field);color:var(--text-input)}.profile-dialog-actions{justify-content:flex-end;margin-top:16px}
 @media(max-width:600px){.profile-panel{padding:14px}.profile-heading{gap:6px;min-height:44px}.profile-content{gap:var(--space-3)}.profile-actions button{flex:1 1 auto}.profile-dialog{padding:18px}.profile-dialog-actions button{flex:1 1 auto}}
+
+.profile-dialog select{width:100%;margin-top:10px;min-height:44px;padding-inline:10px;border:1px solid var(--site-control-edge);border-radius:8px;background:var(--site-field-surface);color:var(--site-text);font:inherit}
+@media(max-width:600px){
+  .profile-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .profile-actions button{padding-inline:5px}
+  #profile-export-draft{grid-column:1/-1}
+}
+
+.profile-export-fields { display:grid; gap:10px; min-width:0; grid-template-columns:minmax(0,1fr) }
+.profile-export-fields p { margin:0; color:var(--site-muted); font-size:13px }
+.profile-export-fields input[hidden] { display:none }
+
+/* Use the scrollport's actual width, including when an inspector sits beside it. */
+.canvas-navigation{container-type:inline-size}
+.canvas-navigation > div{display:none}
+@container (width < 660px){
+  .canvas-navigation > div{
+    display:grid;
+    grid-template-columns:1fr minmax(48px,.6fr) 1.45fr;
+    margin:0 10px;
+    border-block:1px solid var(--site-border);
+  }
+  .canvas-navigation button{
+    padding:4px 0;
+    min-height:44px;
+    font-size:12px;
+    font-weight:600;
+    color:var(--site-text);
+    background:transparent;
+    border:0;
+    border-radius:6px;
+  }
+  .canvas-navigation button:is(:hover,:active){background:var(--site-control-hover)}
+  .canvas-navigation span{font-size:16px;vertical-align:-1px;color:var(--site-muted)}
+}
 
 /* Attribute benefits share one panel across inline and floating layouts. */
 .benefit-shortcut {

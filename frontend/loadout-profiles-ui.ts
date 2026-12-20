@@ -57,7 +57,7 @@ export function mountProfileManager(options: Options) {
   const chips = element('div', undefined, 'profile-chips');
   chips.setAttribute('role', 'group');
   chips.setAttribute('aria-label', '切換已儲存配置');
-  const empty = element('p', '尚無已儲存配置。', 'profile-empty');
+  const empty = element('p', '尚無已儲存配置。按「儲存」保留目前配裝，或匯入配置。', 'profile-empty');
   const controls = element('div', undefined, 'profile-management-body');
   controls.id = 'profile-management';
   controls.setAttribute('role', 'region');
@@ -211,18 +211,17 @@ export function mountProfileManager(options: Options) {
     node.addEventListener('click',run(action)); parent.append(node); return node;
   };
   // One native modal, with validation errors kept beside the same input.
-  async function ask(title: string, description: string, choices: string[], initial?: string,
-    perform?: (choice: string, name: string) => void, filenamePlaceholder?: string): Promise<string | null> {
+  async function ask(title: string, description: string, choices: string[], initial?: string | HTMLElement,
+    perform?: (choice: string, name: string) => void): Promise<string | null> {
     const dialog = element('dialog',undefined,'profile-dialog'); dialog.setAttribute('aria-labelledby','profile-dialog-title');
     const h = element('h2',title); h.id='profile-dialog-title';
     const form = element('form'); const error = element('p',undefined,'input-warning'); error.setAttribute('role','alert');
-    const name = element('input'); name.id='profile-name'; name.setAttribute('aria-label','配置名稱'); name.value=initial??''; name.autocomplete='off';
-    if (filenamePlaceholder) {
-      name.setAttribute('aria-label','匯出檔名');
-      name.placeholder = filenamePlaceholder;
-    }
+    const name = element('input'); name.id='profile-name'; name.setAttribute('aria-label','配置名稱'); name.autocomplete='off';
     const buttons = element('div',undefined,'profile-dialog-actions');
-    form.append(h,element('p',description)); if (initial !== undefined) form.append(name); form.append(error,buttons); dialog.append(form); document.body.append(dialog);
+    form.append(h,element('p',description));
+    if (typeof initial === 'string') { name.value = initial; form.append(name); }
+    else if (initial) form.append(initial);
+    form.append(error,buttons); dialog.append(form); document.body.append(dialog);
     return new Promise(resolve => {
       const finish = (value: string | null) => { dialog.remove(); resolve(value); };
       pendingImport?.signal.addEventListener('abort', () => finish(null), {once: true});
@@ -234,7 +233,9 @@ export function mountProfileManager(options: Options) {
       for (const choice of choices) { const b=element('button',choice); b.type='button'; b.addEventListener('click',()=>execute(choice));buttons.append(b); }
       const cancel=element('button','取消'); cancel.type='button';cancel.addEventListener('click',()=>finish(null));buttons.append(cancel);
       if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open','');
-      if (initial !== undefined) {name.focus();name.select();} else buttons.querySelector('button')?.focus();
+      if (typeof initial === 'string') {name.focus();name.select();}
+      else if (initial) initial.querySelector('select')?.focus();
+      else buttons.querySelector('button')?.focus();
     });
   }
   function checkDraftForSave() {
@@ -283,7 +284,7 @@ export function mountProfileManager(options: Options) {
     if (!controls.hidden) {
       managedId = draft.profileId ?? managedId;
       updateControls(draft.profileId ?? '');
-      (findChip(targets, 'manageId', managedId) ?? management.querySelector<HTMLButtonElement>('#profile-backup'))?.focus();
+      (findChip(targets, 'manageId', managedId) ?? manageToggle).focus();
     }
   });
   controls.addEventListener('keydown', event => {
@@ -299,7 +300,7 @@ export function mountProfileManager(options: Options) {
   }));
   targetActions.push(button(management,'複製','profile-duplicate',()=>{const p=unwrap(library.duplicateProfile(selected().id));notify(`已複製正式存檔為「${p.name}」，目前草稿保持不變。`);}));
   targetActions.push(button(management,'刪除','profile-delete',async()=>{
-    const p=selected();await ask('刪除已保存配置',`確定刪除「${p.name}」？無法直接復原。目前畫布與比較基準會保留。`,['確認刪除'],undefined,()=>{
+    const p=selected();await ask('刪除已保存配置',`確定刪除「${p.name}」？無法直接復原。目前配置與比較基準會保留。`,['確認刪除'],undefined,()=>{
       unwrap(library.deleteProfile(p.id));
       if (draft.profileId===p.id) {
         const w=working();if (!draft.write(w.loadout,w.baseline,null)) {draft.profileId=null;throw Error('配置已刪除；草稿仍保留，但解除關聯尚未保存：'+draft.error);}
@@ -307,27 +308,16 @@ export function mountProfileManager(options: Options) {
       notify('已刪除正式配置；目前草稿與比較基準保持不變。');
     });
   }));
-  targetActions.push(button(management,'匯出所選配置','profile-export',()=>{
+  function exportSaved(id: string) {
     unwrap(library.checkCurrent());
-    const profile = selected();
+    const profile = unwrap(library.getProfile(id));
     download(exportNamedProfile(profile), profile.name);
-  }));
-  button(management,'匯出全部配置','profile-backup',async()=>{
-    const notice = dirty() ? '未儲存草稿不包含在匯出中。' : '';
-    const defaultName = '全部配置';
-    let filename = '';
-    if (!await ask('匯出全部配置', notice + '只匯出正式配置，不含全域戰鬥破防及隊伍設定。可自訂檔名，留空使用「全部配置」。',
-      ['匯出'], '', (_, name) => { filename = name.trim() || defaultName; }, defaultName)) return;
-    unwrap(library.checkCurrent());
-    download(exportProfileBackup(unwrap(library.getStore())), filename);
-    notify('已匯出全部正式配置。');
-  });
-
+  }
   const rescue = element('button', '匯出目前草稿');
   rescue.id = 'profile-export-draft';
   rescue.type = 'button';
   rescue.hidden = true;
-  async function exportCanvas(name: string, report: (text: string) => void) {
+  async function exportCurrent(name: string, report: (text: string) => void) {
     try {
       const json = await options.exportDraft(structuredClone(working().loadout));
       download(json, name);
@@ -338,7 +328,7 @@ export function mountProfileManager(options: Options) {
   }
   rescue.addEventListener('click', run(async () => {
     if (rescue.hidden || readOnly) return;
-    await exportCanvas('目前草稿', notify);
+    await exportCurrent('目前草稿', notify);
   }, true));
 
   const file = element('input');
@@ -347,14 +337,59 @@ export function mountProfileManager(options: Options) {
   const importButton = element('button', '匯入配置');
   importButton.id = 'profile-restore';
   importButton.type = 'button';
-  actions.append(importButton, rescue);
+  actions.append(importButton);
+  button(actions, '匯出配置', 'profile-export-json', async () => {
+    const source = element('select');
+    source.setAttribute('aria-label', '匯出來源');
+    const currentOption = element('option', '目前配置（含未儲存修改）');
+    currentOption.value = '';
+    const all = element('option', '全部配置');
+    source.append(currentOption, all);
+    for (const profile of listed) {
+      const option = element('option', '正式配置 · ' + profile.name);
+      option.value = profile.id;
+      option.selected = profile.id === draft.profileId;
+      source.append(option);
+    }
+    const fields = element('div', undefined, 'profile-export-fields');
+    const hint = element('p');
+    hint.id = 'export-source-hint';
+    source.setAttribute('aria-describedby', hint.id);
+    const filename = element('input');
+    filename.id = 'profile-name';
+    filename.setAttribute('aria-label','匯出檔名');
+    filename.placeholder = '全部配置';
+    filename.autocomplete = 'off';
+    fields.append(source, hint, filename);
+    const notice = dirty() ? '未儲存草稿不包含在匯出中。' : '';
+    const describe = () => {
+      filename.hidden = !all.selected;
+      hint.textContent = all.selected
+        ? notice + '只匯出正式配置，不含全域戰鬥破防及隊伍設定。檔名留空使用「全部配置」。'
+        : currentOption.selected ? '包含未儲存修改，不含比較基準。' : '只匯出此存檔的配裝及已儲存的比較基準。';
+    };
+    source.addEventListener('change', () => {
+      describe();
+      if (all.selected) filename.focus();
+    });
+    describe();
+    if (!await ask('匯出配置', '選擇要匯出的配置', ['匯出'], fields)) return;
+    if (all.selected) {
+      unwrap(library.checkCurrent());
+      download(exportProfileBackup(unwrap(library.getStore())), filename.value.trim() || filename.placeholder);
+      notify('已匯出全部正式配置。');
+    } else if (currentOption.selected) await exportCurrent('當前配置', notify);
+    else exportSaved(source.value);
+  });
+  actions.append(rescue);
   const mobileImport = element('button', '匯入配置');
   mobileImport.type = 'button';
   mobileImport.id = 'mobile-import-configuration';
-  const mobileExport = element('button', '匯出當前配置');
+  const mobileExport = element('button', '匯出');
+  mobileExport.append(element('span', '當前配置'));
   mobileExport.type = 'button';
   mobileExport.id = 'mobile-export-configuration';
-  mobileExport.title = '匯出目前畫布，包含未儲存修改，不含比較基準';
+  mobileExport.title = '匯出目前配置，包含未儲存修改，不含比較基準';
   const mobileStatus = element('p', undefined, 'mobile-transfer-status');
   mobileStatus.setAttribute('role', 'status');
   mobileTransferActions.append(mobileImport, mobileExport, mobileStatus);
@@ -365,7 +400,7 @@ export function mountProfileManager(options: Options) {
     mobileStatus.textContent = text;
     statusTimer = window.setTimeout(() => { mobileStatus.textContent = ''; }, 6000);
   };
-  mobileExport.addEventListener('click', run(() => exportCanvas('當前配置', notifyMobile), true));
+  mobileExport.addEventListener('click', run(() => exportCurrent('當前配置', notifyMobile), true));
   let importSource = importButton;
   const reportImport = (text: string) => (importSource === mobileImport ? notifyMobile : notify)(text);
   function cancelImport() {
@@ -384,7 +419,7 @@ export function mountProfileManager(options: Options) {
   }
 
   async function importArchive(archive: Record<string, unknown>, check: () => void, signal: AbortSignal) {
-    const applied = readOnly ? '配置已匯入畫布，範例模式不會儲存。' : '配置已匯入畫布並儲存為草稿。';
+    const applied = readOnly ? '已匯入並套用至當前配裝，範例模式不會儲存。' : '已匯入並套用至當前配裝，草稿已儲存。';
     if (archive.format === 'damage-calculator-loadout') {
       const imported = await options.readLoadout(archive);
       check();
@@ -392,16 +427,16 @@ export function mountProfileManager(options: Options) {
       const partial = fields.length ? fields.length + ' 個無法對應或重複的欄位已留空（' +
         fields.slice(0,5).join('、') + (fields.length > 5 ? '…' : '') + '）。' : '';
       const warning = partial + (imported.transformationWarnings?.join(' ') ?? '');
-      const choice = await ask('匯入配置', '套用至畫布會保留目前比較基準。' + warning,
-        readOnly ? ['套用至畫布'] : ['套用至畫布','新增為正式配置']);
+      const choice = await ask('匯入配置', '套用至當前配裝會保留目前比較基準。' + warning,
+        readOnly ? ['套用至當前配裝'] : ['套用至當前配裝','匯入至存檔區']);
       if (!choice) return;
       check();
-      if (choice === '新增為正式配置') {
+      if (choice === '匯入至存檔區') {
         if (!imported.exact) {
           await options.validate({loadout: imported.state});
           check();
         }
-        const added = await ask('新增為正式配置', '保留目前畫布。名稱留空會自動命名。', ['新增'], '', (_, name) => {
+        const added = await ask('匯入至存檔區', '保留目前配置。名稱留空會自動命名。', ['新增'], '', (_, name) => {
           check();
           unwrap(library.createProfile(name, imported.state));
         });
@@ -423,22 +458,22 @@ export function mountProfileManager(options: Options) {
     check();
     const conflicts = store.profiles.filter(p => listed.some(e => e.id === p.id || e.name === p.name)).length;
     const preview = '共 ' + store.profiles.length + ' 筆：' + store.profiles.map(p => p.name).join('、') + '。';
-    const merge = readOnly ? '' : '合併時會處理 ' + conflicts + ' 筆名稱或 ID 衝突，保留目前草稿。';
+    const merge = readOnly ? '' : '匯入至存檔區時會處理 ' + conflicts + ' 筆名稱或 ID 衝突，保留目前草稿。';
     const action = single
-      ? Object.hasOwn(store.profiles[0], 'baseline') ? '套用至畫布會一併載入檔案的比較基準。' : '套用至畫布會保留目前比較基準。'
+      ? Object.hasOwn(store.profiles[0], 'baseline') ? '套用至當前配裝會一併載入檔案的比較基準。' : '套用至當前配裝會保留目前比較基準。'
       : '完整取代會刪除原正式配置庫，保留目前草稿。';
     const choice = await ask('匯入配置', preview + merge + action,
-      readOnly ? ['套用至畫布'] : single ? ['合併匯入','套用至畫布'] : ['合併匯入','完整取代']);
+      readOnly ? ['套用至當前配裝'] : single ? ['匯入至存檔區','套用至當前配裝'] : ['匯入至存檔區','完整取代']);
     if (!choice) return;
     check();
-    if (choice === '套用至畫布') {
+    if (choice === '套用至當前配裝') {
       const [profile] = store.profiles;
       options.applyImport(profile.loadout, Object.hasOwn(profile,'baseline') ? profile.baseline ?? null : working().baseline);
       return applied;
     }
     if (choice === '完整取代') draft.replaceLibrary(() => unwrap(library.restoreProfiles(store,'replace')));
     else unwrap(library.restoreProfiles(store,'merge'));
-    return '已匯入正式配置，畫布與比較基準保持不變。';
+    return '已匯入至存檔區，當前配裝與比較基準保持不變。';
   }
 
   file.addEventListener('cancel', cancelImport);
@@ -486,7 +521,7 @@ export function mountProfileManager(options: Options) {
   const initial=library.reload();
   if(initial.ok){loaded=true;syncList();
     if(!readOnly&&draft.profileId&&!active()){const w=working();draft.write(w.loadout,w.baseline,null);draft.profileId=null;notify('原關聯配置已不存在；已保留草稿，顯示為未命名配置。');}
-    else notify(readOnly?'驗算範例模式：可匯入畫布，不會保存。':draft.notice||'草稿自動保存；命名配置需手動儲存。');
+    else notify(readOnly?'驗算範例模式：可套用至當前配裝，不會保存。':draft.notice||'草稿自動保存；命名配置需手動儲存。');
     refresh();
   } else {
     enableRescue();

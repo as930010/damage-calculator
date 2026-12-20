@@ -2,10 +2,10 @@ import { readFile } from 'node:fs/promises';
 import { JSDOM } from 'jsdom';
 
 const navigation = [
-  ['', '傷害計算機'],
-  ['ice-optimizer/', '<span class="nav-label">冰裝最佳化<wbr>試算</span>'],
-  ['transformation-score/', '<span class="nav-label">屬性變換<wbr>評分</span>'],
-  ['buff-simulator/', '<span class="nav-label">隊伍增益<wbr>模擬</span>'],
+  ['', '傷害計算機', '裝備試算'],
+  ['ice-optimizer/', '冰裝最佳化<wbr>試算', '冰裝模擬'],
+  ['transformation-score/', '屬性變換<wbr>評分', '屬性變換'],
+  ['buff-simulator/', '隊伍增益<wbr>模擬', '隊伍增益'],
 ];
 export const pagePaths = navigation.map(([route]) => route ? 'features/' + route + 'index.html' : 'index.html');
 
@@ -37,9 +37,9 @@ export function releaseHistory(html) {
 }
 
 function header(current) {
-  const links = navigation.map(([route, label], i) => {
+  const links = navigation.map(([route, label, mobile], i) => {
     const href = i === current ? './' : (current === 0 ? './' : '../') + route;
-    return `<a href="${href}"${i === current ? ' aria-current="page"' : ''}>${label}</a>`;
+    return `<a href="${href}"${i === current ? ' aria-current="page"' : ''}><span class="nav-label">${label}</span><span class="nav-mobile">${mobile}</span></a>`;
   }).join('');
   const liveDot = current === 0 ? '<span class="live-dot" aria-label="計算工具已就緒"></span>' : '';
   return `<header class="site-header">

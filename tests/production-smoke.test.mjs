@@ -78,7 +78,7 @@ async function productionPage({ reader, search = '' } = {}) {
     Object.defineProperty(input, 'files', { configurable: true, value: [{ text: async () => json }] });
     input.dispatchEvent(new dom.window.Event('change'));
     await waitFor(() => {
-      [...dom.window.document.querySelectorAll('dialog button')].find(button => button.textContent === '套用至畫布')?.click();
+      [...dom.window.document.querySelectorAll('dialog button')].find(button => button.textContent === '套用至當前配裝')?.click();
       return /已匯入/.test(dom.window.document.querySelector('#profile-message').textContent);
     }, 'import completes');
   };
@@ -292,6 +292,10 @@ test('production transformation score follows the active loadout and keeps simul
     assert.equal(tables.length, 14);
     assert.deepEqual(tables.map(table => table.caption.textContent), gameData.transformations.rules.map(rule => rule.label));
     for (const table of tables) {
+      const card = table.closest('details.roll-card');
+      assert.equal(card.open, false);
+      const best = Math.max(...Array.from(table.tBodies[0].rows, row => Number.parseFloat(row.cells[1].textContent)));
+      assert.equal(card.querySelector('summary strong').textContent, best.toFixed(2) + '%');
       assert.equal(table.querySelectorAll('th[scope="col"]').length, 2);
       assert.equal(table.tBodies[0].rows.length, 8);
       for (const row of table.tBodies[0].rows) assert.match(row.cells[1].textContent, /^-?\d+\.\d{2}%$/);
@@ -300,6 +304,9 @@ test('production transformation score follows the active loadout and keeps simul
     assert.equal(tables[13].tBodies[0].rows[0].cells[0].textContent, '8.0%');
     assert.equal(choices.find(option => option.value === '技能傷害%').text, '所有技能傷害');
     const initial = current();
+    const preview = document.querySelector('#score-preview');
+    assert.equal(preview.querySelector('strong').textContent, initial);
+    tables[0].closest('details').open = true;
     const filter = document.querySelector('#roll-filter');
     const boxes = [...filter.querySelectorAll('input')];
     assert.equal(boxes.length, 14);
@@ -308,11 +315,26 @@ test('production transformation score follows the active loadout and keeps simul
     boxes[0].dispatchEvent(new Event('change', { bubbles: true }));
     assert.match(document.querySelector('#roll-filter-status').textContent, /1／14/);
     assert.deepEqual([...document.querySelectorAll('#roll-comparisons .roll-card:not([hidden]) table')], [tables.at(-1)]);
+    const toggleAll = document.querySelector('#roll-toggle');
+    const cards = tables.map(table => table.closest('details'));
+    toggleAll.click();
+    assert.equal(toggleAll.textContent, '全部收合');
+    assert.deepEqual(cards.filter(card => card.open), [cards[0], cards.at(-1)]);
+    toggleAll.click();
+    assert.deepEqual(cards.filter(card => card.open), [cards[0]]);
+    boxes.at(-1).checked = false;
+    boxes.at(-1).dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal(toggleAll.disabled, true);
     assert.equal(current(), initial);
     assert.equal(localStorage.getItem(savedKey), active);
     boxes.forEach(box => { box.checked = true; });
     boxes[0].dispatchEvent(new Event('change', { bubbles: true }));
     assert.equal(document.querySelectorAll('#roll-comparisons .roll-card:not([hidden])').length, 14);
+    toggleAll.click();
+    assert.ok(cards.every(card => card.open));
+    toggleAll.click();
+    assert.ok(cards.every(card => !card.open));
+    cards[0].open = true;
     const disclosure = document.querySelector('#roll-disclosure');
     disclosure.open = false;
     for (let i = 0; i < 4; i++) {
@@ -323,11 +345,14 @@ test('production transformation score follows the active loadout and keeps simul
       assert.equal(document.querySelector(`[data-roll="${i}"]`).options.length, 1);
     }
     assert.equal(current(), '0.00');
+    assert.equal(preview.querySelector('strong').textContent, '0.00');
+    assert.equal(preview.querySelector('span strong').textContent, '0.00%');
     assert.match(document.querySelector('#score-output').textContent, /目前提升幅度0.00%/);
     assert.doesNotMatch(document.querySelector('#configuration-rating').textContent, /無變換基準傷害|模擬後傷害/);
     const first = document.querySelector('[data-choice="0"]');
     first.value = '技能傷害%'; first.dispatchEvent(new Event('change', { bubbles: true }));
     assert.equal(document.querySelector('.score-grade'), null);
+    assert.equal(preview.hidden, true);
     assert.equal(document.querySelector('[data-roll="0"]').value, '');
     assert.equal([...document.querySelector('[data-choice="1"]').options].find(option => option.value === '技能傷害%'), undefined);
     document.querySelector('[data-roll="0"]').value = '13';
@@ -338,6 +363,8 @@ test('production transformation score follows the active loadout and keeps simul
     assert.equal(document.querySelector('[data-roll="1"]').value, '');
     document.querySelector('#reload-loadout').click();
     assert.equal(disclosure.open, false);
+    assert.equal(preview.hidden, false);
+    assert.equal(document.querySelector('details.roll-card').open, true);
     assert.equal(current(), initial);
     assert.equal(localStorage.getItem(savedKey), active);
     const roll = document.querySelector('[data-roll="0"]');
@@ -370,6 +397,7 @@ test('production transformation score follows the active loadout and keeps simul
     dom.window.dispatchEvent(new StorageEvent('storage', { key: savedKey }));
     assert.ok(workspace.hidden);
     assert.match(document.querySelector('#loadout-status').textContent, /尚未取得/);
+    assert.equal(document.querySelector('#loadout-status a').getAttribute('href'), '../');
     assert.equal(localStorage.getItem('dab-baseline-v1'), active);
   } finally { dom.window.close(); }
 });
@@ -412,6 +440,7 @@ test('four source and production pages retain unique metadata and current footer
         assert.equal(doc.querySelectorAll('footer.site-footer').length, 1);
         assert.equal(doc.querySelectorAll('.live-dot').length, path ? 0 : 1);
         const tabs = [...doc.querySelectorAll('.site-tabs a')];
+        assert.deepEqual(tabs.map(a => a.querySelector('.nav-mobile').textContent), ['裝備試算', '冰裝模擬', '屬性變換', '隊伍增益']);
         assert.deepEqual(tabs.map(a => a.pathname), ['', 'ice-optimizer/', 'transformation-score/', 'buff-simulator/']
           .map(route => '/damage-calculator/' + route));
         assert.deepEqual(tabs.filter(a => a.getAttribute('aria-current') === 'page').map(a => a.href), [doc.URL]);

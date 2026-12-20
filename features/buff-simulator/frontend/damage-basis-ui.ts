@@ -18,7 +18,7 @@ export const damageBasisMarkup = `
     <label>Boss 傷害（%）<input inputmode="decimal" type="text" data-damage-attribute="bossDamagePct" aria-describedby="damage-basis-help"></label>
     <button type="button" class="site-button" data-damage-reference>引用目前配裝</button>
   </div>
-  <p class="panel-note" id="damage-basis-help">Boss傷害請填面板%數。如果職業有影響致命傷害、Boss傷害的Buff時請自行扣除，避免重複計算。</p>
+  <p class="panel-note" id="damage-basis-help">Boss 傷害請填面板值。若職業 Buff 已提高致命傷害或 Boss 傷害，請先扣除加成，避免重複計算。</p>
   <p class="panel-note" id="damage-basis-status" data-damage-status role="status"></p>
 </section>`;
 

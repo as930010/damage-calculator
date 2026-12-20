@@ -49,9 +49,11 @@
 @media(max-width: 700px) { .site-page-score .score-grid { grid-template-columns: 1fr; } .site-page-score .score-jump { display: inline-flex; } }
 
 
-.site-page-score #roll-comparisons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-items: start; }
-.site-page-score .roll-filter { margin-block-end: 12px; }
-.site-page-score .roll-filter summary { cursor: pointer; }
+.site-page-score #roll-comparisons { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 288px), 1fr)); gap: 16px; align-items: start; }
+.site-page-score .roll-tools { display: grid; align-items: start; margin-block-end: 12px; border-block-start: 1px solid var(--site-border); padding-block-start: 8px; }
+.site-page-score .roll-tools .roll-filter { grid-area: 1 / 1; min-width: 0; border: 0; padding: 0; }
+.site-page-score .roll-filter > summary { min-height: 44px; margin-inline-end: 7em; flex-wrap: wrap; cursor: pointer; }
+.site-page-score #roll-toggle { grid-area: 1 / 1; justify-self: end; min-height: 44px; font-size: 13px; }
 .site-page-score .roll-filter-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 165px), 1fr)); gap: 8px; margin-block: 10px; }
 .site-page-score .roll-filter-options label { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 8px 6px; border: 1px solid var(--site-border); border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; }
 .site-page-score .roll-filter-options input { flex: none; }
@@ -63,13 +65,38 @@
 .site-page-score #roll-comparisons[data-filtered] { grid-template-columns: minmax(0, 390px); }
 .site-page-score .roll-card { min-width: 0; padding: .5rem; border: 1px solid var(--border, var(--site-border)); border-radius: .625rem; background: var(--panel-alt, var(--site-surface)); }
 .site-page-score table { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
-.site-page-score caption { text-align: start; font-weight: 650; padding: 8px; overflow-wrap: anywhere; }
+.site-page-score .roll-card caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.site-page-score .roll-card > summary { cursor: pointer; font-weight: 600; padding-inline: 4px; min-height: 44px; flex-wrap: wrap; }
+.site-page-score .roll-card > summary span { overflow-wrap: anywhere; }
+.site-page-score .roll-card > summary small { margin-inline-start: auto; font-size: 12px; white-space: nowrap; }
+.site-page-score .roll-card > summary strong { color: var(--site-text); font-size: 14px; font-variant-numeric: tabular-nums; }
+.site-page-score #score-preview, .site-page-score .score-jump[hidden] { display: none; }
+@media (max-width: 700px) {
+  .site-page-score #score-preview:not([hidden]) {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+    padding-block: 10px;
+    border-block: 1px solid var(--site-border);
+    background: var(--panel, var(--site-surface));
+    color: var(--site-muted);
+    font-size: 13px;
+  }
+  .site-page-score #score-preview strong { font-size: 17px; color: var(--site-text); font-variant-numeric: tabular-nums; }
+  .site-page-score #score-preview span { margin-inline-start: auto; }
+  .site-page-score .score-grid select { scroll-margin-block-start: 64px; }
+  .site-page-score #roll-comparisons { gap: 8px; }
+  .site-page-score .roll-card { padding-block: 3px; }
+}
+@media (max-height: 480px) { .site-page-score #score-preview:not([hidden]) { position: static; } }
 .site-page-score .roll-card :is(th, td) { text-align: center; padding: 5px 8px; }
 .site-page-score thead { border-block-end: 1px solid var(--site-border); }
 .site-page-score th { color: var(--site-muted); font-size: 12px; font-weight: 600; }
-.site-page-score tbody tr + tr { border-block-start: 1px solid var(--border, var(--site-border)); }
+.site-page-score .roll-card tbody tr:nth-child(odd) { background: color-mix(in srgb, var(--site-text) 4%, transparent); }
 .site-page-score #roll-disclosure > summary { cursor: pointer; font-size: 18px; font-weight: 650; }
 .site-page-score #roll-disclosure > summary::marker { color: var(--accent, var(--site-text)); }
 .site-page-score #roll-disclosure[open] > summary { margin-bottom: 12px; }
-@media (max-width: 900px) { .site-page-score #roll-comparisons { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 520px) { .site-page-score #roll-comparisons { grid-template-columns: 1fr; } }

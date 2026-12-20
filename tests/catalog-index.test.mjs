@@ -406,7 +406,7 @@ test('actual main import/restore retains baseline and reuses the same index', as
     Object.defineProperty(file, 'files', { value: [{ text: async () => fixture.transfers.export.json }] });
     page.runtime.resetCounts(); file.dispatchEvent(new Event('change'));
     for (let i = 0; i < 200 && document.querySelector('#profile-message').textContent.includes('正在載入'); i++) {
-      [...document.querySelectorAll('dialog button')].find(b => b.textContent === '套用至畫布')?.click();
+      [...document.querySelectorAll('dialog button')].find(b => b.textContent === '套用至當前配裝')?.click();
       await new Promise(resolve => setTimeout(resolve, 5));
     }
     assert.match(document.querySelector('#profile-message').textContent, /已匯入/);

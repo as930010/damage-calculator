@@ -14,9 +14,12 @@ const status = byId('loadout-status');
 const workspace = byId('score-workspace');
 const editor = byId('transform-lines');
 const output = byId('score-output');
+const preview = byId('score-preview');
+const [previewScore, previewGain] = preview.querySelectorAll('strong');
 const comparisons = byId('roll-comparisons');
 const rollFilter = byId('roll-filter');
 const filterStatus = byId('roll-filter-status');
+const rollToggle = byId<HTMLButtonElement>('roll-toggle');
 const reload = byId<HTMLButtonElement>('reload-loadout');
 const battleDefense = createBattleDefenseStore(window);
 const defenseEditor = createBattleDefenseEditor(battleDefense, new URL(document.querySelector<HTMLAnchorElement>('.site-tabs a[href*="buff-simulator"]')!.href));
@@ -52,12 +55,18 @@ function showScore() {
   }
   try {
     const score = evaluate(simulation);
+    previewScore.textContent = score.pr.toFixed(2);
+    previewGain.textContent = pct(score.gain);
+    preview.hidden = false;
     output.innerHTML = `<div class="score-verdict">
       <div><span>變換分數</span><small>相對頂變換的提升比例</small></div>
       <strong>${score.pr.toFixed(2)}</strong>
       <p class="score-grade">${escapeHtml(score.grade)}</p>
     </div><dl class="score-metrics"><dt>目前提升幅度</dt><dd>${pct(score.gain)}</dd></dl>`;
-  } catch (error) { output.textContent = message(error); }
+  } catch (error) {
+    preview.hidden = true;
+    output.textContent = message(error);
+  }
 }
 function rollLabel(rule: Context['rules'][number], value: number) {
   const digits = String(rule.step).split('.')[1]?.length ?? 0;
@@ -92,12 +101,30 @@ function referenceGroup(title: string, lines: readonly Selection[], gain: number
   }).join('');
   return `<section><h3>${title}</h3><dl>${rows}</dl><p>參考提升幅度：${pct(gain)}</p></section>`;
 }
+function visibleCards() {
+  return [...comparisons.querySelectorAll<HTMLDetailsElement>('details.roll-card:not([hidden])')];
+}
+function syncRollToggle() {
+  const cards = visibleCards();
+  rollToggle.disabled = !cards.length;
+  const label = cards.length && cards.every(card => card.open) ? '全部收合' : '全部展開';
+  if (rollToggle.textContent !== label) rollToggle.textContent = label;
+}
+rollToggle.addEventListener('click', () => {
+  const cards = visibleCards();
+  const expand = cards.some(card => !card.open);
+  for (const card of cards) card.open = expand;
+  syncRollToggle();
+});
+comparisons.addEventListener('toggle', syncRollToggle, true);
+
 function filterRollComparisons() {
   const selected = new Set([...rollFilter.querySelectorAll<HTMLInputElement>('input:checked')].map(input => input.value));
   const cards = comparisons.querySelectorAll<HTMLElement>('.roll-card');
   for (const card of cards) card.hidden = !selected.has(card.dataset.rollChoice ?? '');
   comparisons.toggleAttribute('data-filtered', selected.size === 1);
-  filterStatus.textContent = `已選擇 ${selected.size}／${cards.length} 種屬性`;
+  filterStatus.textContent = `已選 ${selected.size}／${cards.length}`;
+  syncRollToggle();
 }
 
 rollFilter.addEventListener('change', filterRollComparisons);
@@ -138,9 +165,14 @@ function showLoadout(next: Context) {
     label.append(input, document.createTextNode(rule.label));
     return label;
   }));
+  const expanded = new Set(Array.from(comparisons.querySelectorAll<HTMLDetailsElement>('details[open]'), card => card.dataset.rollChoice));
   comparisons.innerHTML = next.comparisons.map(({ rule, gains }) => {
     const rows = rule.rolls.map((roll, i) => `<tr><td>${rollLabel(rule, roll)}</td><td>${pct(gains[i])}</td></tr>`).reverse();
-    return `<div class="roll-card" data-roll-choice="${escapeHtml(rule.choice)}"><table><caption>${escapeHtml(rule.label)}</caption><thead><tr><th scope="col">數值</th><th scope="col">提升幅度</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+    const valid = gains.filter((gain): gain is number => gain !== null && Number.isFinite(gain));
+    const best = valid.length ? pct(Math.max(...valid)) : '—';
+    return `<details class="roll-card" data-roll-choice="${escapeHtml(rule.choice)}"${expanded.has(rule.choice) ? ' open' : ''}>
+      <summary><span>${escapeHtml(rule.label)}</span><small>最高提升 <strong>${best}</strong></small></summary>
+      <table><caption>${escapeHtml(rule.label)}</caption><thead><tr><th scope="col">數值</th><th scope="col">提升幅度</th></tr></thead><tbody>${rows.join('')}</tbody></table></details>`;
   }).join('');
   filterRollComparisons();
   workspace.hidden = false;
@@ -166,6 +198,13 @@ editor.addEventListener('change', event => {
   showScore();
 });
 
+function addCalculatorLink(parent: HTMLElement) {
+  const link = document.createElement('a');
+  link.href = '../';
+  link.className = 'site-inpage-link';
+  link.textContent = '前往傷害計算機';
+  parent.append(' ', link);
+}
 function refresh(force: boolean) {
   if (!data) return;
   try {
@@ -173,7 +212,7 @@ function refresh(force: boolean) {
     if (!force && savedRaw === raw) return;
     savedRaw = raw;
     state = parseState(raw) ?? undefined;
-    if (!state) throw new Error('尚未取得有效的已保存配裝。請先到傷害計算機設定職業、武器與屬性。');
+    if (!state) throw new Error('尚未取得配裝。請先設定職業、武器與關卡。');
     drafts.clear();
     activate();
   } catch (error) {
@@ -181,6 +220,7 @@ function refresh(force: boolean) {
     simulation = [];
     workspace.hidden = true;
     status.textContent = error instanceof SyntaxError ? '已保存的配裝無法解析，請回首頁確認。' : message(error);
+    addCalculatorLink(status);
   }
 }
 function activate() {
@@ -192,16 +232,22 @@ function activate() {
     defenseEditor.setEquipment(equipmentDefenseRates(equipment.damage?.result, equipment.attributes?.stats.defenseIgnorePct?.finalTotal));
     showLoadout(mode === 'weapon' ? readRatingLoadout(data, state, battleDefense.rate, battleDefense.defenseIgnoreAdditive) : readArmorRatingLoadout(data, state, part, battleDefense.rate, battleDefense.defenseIgnoreAdditive));
     editor.hidden = false;
+    byId('configuration-rating').hidden = false;
+    workspace.querySelector<HTMLElement>('.score-jump')!.hidden = false;
     byId('roll-disclosure').hidden = false;
   } catch (error) {
     context = undefined;
     editor.hidden = true;
+    preview.hidden = true;
+    byId('configuration-rating').hidden = true;
+    workspace.querySelector<HTMLElement>('.score-jump')!.hidden = true;
     output.textContent = '';
     byId('score-bounds').textContent = '';
     byId('roll-disclosure').hidden = true;
     byId('target-status').textContent = message(error);
     status.textContent = state ? `${state.Job} · ${mode === 'armor' ? '防具' : '武器'}屬性變換` : message(error);
     workspace.hidden = !state;
+    addCalculatorLink(state ? byId('target-status') : status);
   }
 }
 const modes = [...document.querySelectorAll<HTMLButtonElement>('[data-mode]')];

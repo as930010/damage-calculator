@@ -23,6 +23,7 @@ const savedStateKey = 'dab-loadout-v1';
 const savedSearchKey = 'dab-ice-optimizer-result-v1';
 const conditionsKey = 'dab-ice-optimizer-conditions-v2';
 const status = document.querySelector<HTMLElement>('#optimizer-status')!;
+const emptyLoadout = document.querySelector<HTMLElement>('#optimizer-empty')!;
 const progress = document.querySelector<HTMLElement>('#optimizer-progress')!;
 const results = document.querySelector<HTMLElement>('#optimizer-results')!;
 const titleNumberFormatter = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 5 });
@@ -75,7 +76,7 @@ const searchRevision = () => `${dataRevision()}|${workerUrl()}|defense:${battleD
 const setRunning = (running: boolean) => {
   if (running && startButton.dataset.searchState !== 'running') setStartState('running');
   else if (!running && startButton.dataset.searchState === 'running') setStartState('idle');
-  startButton.disabled = running || !gameData || !conditionsValid;
+  startButton.disabled = running || !gameData || !conditionsValid || !emptyLoadout.hidden;
   cancelButton.disabled = !running;
   clearButton.disabled = running || !results.childElementCount;
 };
@@ -195,6 +196,7 @@ function refreshFixedItems() {
 
 function validateConditions() {
   if (!gameData) return;
+  emptyLoadout.hidden = Boolean(readSavedRaw());
   try {
     requiredIceSetNames(gameData, conditions);
     const state = readState(gameData.classes.classes.find(entry => entry.active)?.id ?? 'DaB');
@@ -363,11 +365,13 @@ function renderResults(data: GameData,
       }
     }
     const names = [...sets, ...pieces];
-    return names.length ? `${total}%　${names.join('、')}` : `${total}%`;
+    return { total, detail: names.length ? `${total}%　${names.join('、')}` : `${total}%` };
   };
   const baseline = document.createElement('p');
   baseline.className = 'optimizer-caveat optimizer-baseline';
-  baseline.textContent = `目前配裝基準傷害：${formatNumber(search.baselineDamage)} · 冷卻減少 ${rightIceCooldown(data, base.values)}%`;
+  const baselineCooldown = document.createElement('span');
+  baselineCooldown.textContent = `冷卻減少 ${rightIceCooldown(data, base.values)}%`;
+  baseline.append(`目前配裝基準傷害：${formatNumber(search.baselineDamage)} `, baselineCooldown);
   results.append(baseline);
   const baselineProjection = running ? null : projectDamage(data, base);
   for (const [index, item] of search.results.entries()) {
@@ -454,6 +458,16 @@ function renderResults(data: GameData,
       const enabledSets = alternative.seriesIds.map(id => identity.series.get(id)!.name).join('、') || '無';
       const detail = document.createElement('details');
       const summary = document.createElement('summary');
+      const cooldowns = grouped.map(describeCooldown);
+      const totals = [...new Set(cooldowns.map(entry => entry.total + '%'))];
+      const preview = document.createElement('span');
+      preview.className = 'optimizer-cooldown';
+      preview.textContent = '冷卻減少 ' + totals.join(' / ');
+      if (conditions.minimumCooldownReductionPct) {
+        const minimum = document.createElement('small');
+        minimum.textContent = `需求 ≥ ${conditions.minimumCooldownReductionPct}%`;
+        preview.append(minimum);
+      }
       resultControlKeys.set(summary, grouped.map(outfitUiKey));
       const list = document.createElement('dl');
       const add = (label: string, value: string) => {
@@ -467,8 +481,8 @@ function renderResults(data: GameData,
         const field = group.differingField;
         const changedLabel = labels.get(field) ?? field;
         const variantName = (item: IceResultAlternative) => catalogLabel(data, field, item.choices[field]) || '未裝備';
-        const cooldowns = grouped.map(describeCooldown);
         summary.textContent = `查看穿搭（${changedLabel}有 ${grouped.length} 種等傷害替代）`;
+        summary.append(preview);
         for (const entry of ice) {
           const value = entry.selectionField === field
             ? grouped.map(item => variantName(item) + (item.isBaseline ? '（目前配裝）' : '')).join(' / ')
@@ -476,9 +490,9 @@ function renderResults(data: GameData,
           add(labels.get(entry.selectionField) ?? entry.selectionField, value);
         }
         add('啟用套效', enabledSets);
-        const sameCooldown = cooldowns.every(text => text === cooldowns[0]);
-        add('冷卻減少', sameCooldown ? cooldowns[0] :
-          grouped.map((item, index) => `${variantName(item)}：${cooldowns[index]}`).join(' / '));
+        const sameCooldown = cooldowns.every(entry => entry.detail === cooldowns[0].detail);
+        add('冷卻減少', sameCooldown ? cooldowns[0].detail :
+          grouped.map((item, index) => `${variantName(item)}：${cooldowns[index].detail}`).join(' / '));
         detail.append(summary, list);
 
         const differenceRows = baselineProjection
@@ -533,10 +547,11 @@ function renderResults(data: GameData,
       summary.textContent = alternatives.length > 1
         ? `方案 ${alternativeIndex + 1}${alternative.isBaseline ? '（目前配裝）' : ''} · 查看完整穿搭`
         : alternative.isBaseline ? '查看目前配裝' : '查看完整穿搭';
+      summary.append(preview);
       for (const entry of ice) add(labels.get(entry.selectionField) ?? entry.selectionField,
         catalogLabel(data, entry.selectionField, alternative.choices[entry.selectionField]));
       add('啟用套效', enabledSets);
-      add('冷卻減少', describeCooldown(alternative));
+      add('冷卻減少', cooldowns[0].detail);
       detail.append(summary, list);
       const values = { ...base.values, ...alternative.choices };
       data.rightIceSets.selectionFields.forEach((field, setIndex) => {
@@ -584,10 +599,7 @@ function startSearch() {
   if (!conditionsValid) return;
   const searchConditions = snapshotIceSearchConstraints(conditions);
   const raw = readSavedRaw();
-  if (!raw) {
-    status.textContent = '尚無已保存配裝。請先返回傷害計算機完成配置，並確認頁面顯示「已儲存於此裝置」。';
-    return;
-  }
+  if (!raw) return;
   const source = workerUrl();
   if (!source || !dataRevision()) {
     status.textContent = '正式搜尋資源尚未準備完成。';
@@ -628,7 +640,7 @@ function startSearch() {
       const message = event.data;
       if (message.type === 'progress' && message.progress) {
         const item = message.progress;
-        progress.textContent = `完整傷害計算 ${formatNumber(item.evaluated + (item.completedEvaluated ?? 0))} 次；已搜尋次數 ${formatNumber(item.budgetUsed + (item.completedBudget ?? 0))} / 100,000；${item.strategy ?? 'A'}：${item.phase}；目前最佳傷害 ${item.bestDamage === null ? '尚未找到' : formatNumber(item.bestDamage)}。`;
+        progress.textContent = `完整傷害計算 ${formatNumber(item.evaluated + (item.completedEvaluated ?? 0))} 次；已搜尋 ${formatNumber(item.budgetUsed + (item.completedBudget ?? 0))} / 100,000；${item.strategy ?? 'A'}：${item.phase}；目前最佳傷害 ${item.bestDamage === null ? '尚未找到' : formatNumber(item.bestDamage)}。`;
         if (item.results && searchBaseState) {
           renderResults(gameData!, { baselineDamage: item.baselineDamage,
             baselineInScope: item.baselineInScope, results: item.results }, searchBaseState, true);
@@ -642,7 +654,7 @@ function startSearch() {
             baseRaw: searchBaseRaw, baseState: searchBaseState, result: message.result }));
         } catch { /* Keep the visible result even when session storage is unavailable. */ }
         status.textContent = describeIceSearchStatus(message.result);
-        progress.textContent = `完整傷害計算 ${formatNumber(message.result.evaluated)} 次；已搜尋次數 ${formatNumber(message.result.budgetUsed)} / 100,000；比較基準傷害 ${formatNumber(message.result.baselineDamage)}。`;
+        progress.textContent = `完整傷害計算 ${formatNumber(message.result.evaluated)} 次；已搜尋 ${formatNumber(message.result.budgetUsed)} / 100,000。`;
       } else if (message.type === 'error') {
         stopWorker();
         status.textContent = message.message ?? '搜尋失敗。';
@@ -681,13 +693,18 @@ clearButton.addEventListener('click', () => {
   status.textContent = '試算已清空；原配裝未變更。';
   setRunning(false);
 });
+window.addEventListener('pageshow', event => {
+  if (event.persisted) validateConditions();
+});
 window.addEventListener('storage', event => {
   if (event.key !== savedStateKey && event.key !== null) return;
   if (worker) stopWorker();
   resetStartState();
   resultValid = false;
   results.querySelectorAll<HTMLButtonElement>('.optimizer-apply').forEach(button => { button.disabled = true; });
-  status.textContent = '偵測到另一個分頁更新配裝。原試算仍可檢視，但需重新搜尋後才能套用。';
+  status.textContent = results.childElementCount
+    ? '配裝已變更。原試算仍可檢視，請重新搜尋後再套用。'
+    : '配裝已更新。';
   validateConditions();
 });
 
@@ -719,9 +736,7 @@ loadGameData().then(data => {
   refreshConditionOptions(); validateConditions();
   setRunning(false);
   const raw = readSavedRaw();
-  status.textContent = raw
-    ? '已讀取目前儲存在此裝置的配裝；左冰維持目前設定。'
-    : '尚無已保存配裝。請先在傷害計算機完成配置並儲存。';
+  status.textContent = raw ? '已讀取目前配裝，左冰維持原設定。' : '';
   try {
     const saved = JSON.parse(sessionStorage.getItem(savedSearchKey) ?? 'null') as {
       revision?: string; baseRaw?: string; baseState?: LoadoutState; result?: IceSearchResult;
@@ -759,9 +774,9 @@ loadGameData().then(data => {
       searchDefenseRate = battleDefense.rate; searchDefenseAdditive = battleDefense.defenseIgnoreAdditive;
       resultValid = raw === saved.baseRaw;
       renderResults(data, saved.result, saved.baseState);
-      progress.textContent = `完整傷害計算 ${formatNumber(saved.result.evaluated)} 次；已搜尋次數 ${formatNumber(saved.result.budgetUsed ?? 0)} / ${saved.result.hybrid ? '100,000' : '50,000'}；比較基準傷害 ${formatNumber(saved.result.baselineDamage)}。`;
+      progress.textContent = `完整傷害計算 ${formatNumber(saved.result.evaluated)} 次；已搜尋 ${formatNumber(saved.result.budgetUsed ?? 0)} / ${saved.result.hybrid ? '100,000' : '50,000'}。`;
       status.textContent = resultValid
-        ? `已還原本次分頁的試算結果；${describeIceSearchStatus(saved.result)}`
+        ? `已還原試算結果。${describeIceSearchStatus(saved.result)}`
         : '已還原先前試算供檢視；配裝已變更，請重新搜尋後再套用。';
     } else if (saved) {
       sessionStorage.removeItem(savedSearchKey);

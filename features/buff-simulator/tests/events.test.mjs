@@ -82,6 +82,13 @@ function work(h, expected) {
 
 // The archived results retain their original IEEE-754 tails. Compare only engine numbers
 // within a few machine epsilons; keep the HTML, storage and result structure exact.
+function archivedResultHash(h) {
+  // Compare the complete original breakdown against its historical digest.
+  // Validate the source labels separately below.
+  const original = h.query('#results').cloneNode(true);
+  original.querySelectorAll('.result-source').forEach(node => node.remove());
+  return createHash('sha256').update(original.innerHTML).digest('hex');
+}
 function matchArchivedNumbers(actual, expected) {
   if (typeof actual === 'number' && typeof expected === 'number'
     && Math.abs(actual - expected) <= 16 * Number.EPSILON * Math.max(1, Math.abs(expected))) return expected;
@@ -97,7 +104,7 @@ for (const [name, setup] of Object.entries(scenarios)) {
     const actual = capture(h);
     actual.results = matchArchivedNumbers(actual.results, fixtures[name].results);
     assert.deepEqual(actual.results, fixtures[name].results);
-    assert.equal(actual.resultHtmlHash, fixtures[name].resultHtmlHash);
+    assert.equal(archivedResultHash(h), fixtures[name].resultHtmlHash);
     assert.deepEqual(actual.saved, fixtures[name].saved);
     const selectedCodes = name === 'configuredSingle' ? ['DaB', 'NP']
       : name === 'configuredChallenge' ? ['DaB', 'NP', 'SU'] : [];
@@ -105,6 +112,22 @@ for (const [name, setup] of Object.entries(scenarios)) {
   });
 }
 
+
+test('team source labels follow checked options, valid members and all three live breakdowns', async t => {
+  const h = await open(t);
+  assert.match(h.query('.result-source').textContent, /僅配置效果 · 0\/6/);
+  const option = h.query('[data-option]');
+  edit(h, '[data-option]', !option.checked);
+  assert.equal(h.query('.option-count').textContent, `已勾選 ${h.app.querySelectorAll('[data-option]:checked').length} 項`);
+  scenarios.configuredChallenge(h);
+  const cards = [...h.app.querySelectorAll('.result-card')];
+  assert.deepEqual(cards.map(c => c.querySelector('.result-source').textContent), ['已選職業 · 2/4 人','已選職業 · 2/4 人','已選職業 · 4/8 人']);
+  assert.equal(h.app.querySelector('.team-comparison'), null);
+  assert.deepEqual(cards.map(card => card.querySelector('h3').textContent), ['第一隊・分路', '第二隊・分路', '八人同場']);
+  assert.ok(cards.every(card => card.querySelector('.total-multiplier strong').textContent.endsWith('%')));
+  h.clickMode('single');
+  assert.equal(h.app.querySelector('.team-comparison'), null);
+});
 
 test('Buff mode tabs keep one sequential stop and move focus with the selected panel', async t => {
   const h = await open(t);
@@ -186,7 +209,7 @@ test('skill and result disclosures resume their last state after leaving the pag
 test('invalid storage and disabled storage leave the calculator usable', async t => {
   for (const saved of ['{', { version: 999 }, { version: 1, mode: 'bad', membersByTeam: { single: [null] }, bossReductions: { single: 1 } }]) {
     const h = await open(t, { saved });
-    assert.equal(createHash('sha256').update(h.query('#results').innerHTML).digest('hex'), fixtures.defaultSingle.resultHtmlHash);
+    assert.equal(archivedResultHash(h), fixtures.defaultSingle.resultHtmlHash);
   }
   const h = await open(t, { storageThrows: true }); h.reset();
   edit(h, '[data-member]', 'DaB');
@@ -510,7 +533,7 @@ for (const [name, corrupt] of Object.entries({
       ? { ok: true, json: async () => corrupt(await response.json()) } : response });
     await h.openSkills();
     assert.ok(h.app.querySelector('[data-skill-retry]'));
-    assert.equal(capture(h).resultHtmlHash, fixtures.defaultSingle.resultHtmlHash);
+  assert.equal(archivedResultHash(h), fixtures.defaultSingle.resultHtmlHash);
     h.query('[data-skill-retry]').click(); await h.settleSkills();
     assert.equal(h.app.querySelectorAll('.skill-entry').length, 251);
     assert.equal(skillRequests(h), 2);
@@ -945,7 +968,7 @@ test('The standalone damage panel precedes the roster and details use the same o
     assert.equal(panel.nextElementSibling, roster);
     assert.equal(h.app.querySelectorAll('[data-damage-basis]').length, 1);
     assert.equal(panel.querySelectorAll('input:not(:disabled)').length, 2);
-    assert.equal(panel.querySelector('#damage-basis-help').textContent, 'Boss傷害請填面板%數。如果職業有影響致命傷害、Boss傷害的Buff時請自行扣除，避免重複計算。');
+    assert.equal(panel.querySelector('#damage-basis-help').textContent, 'Boss 傷害請填面板值。若職業 Buff 已提高致命傷害或 Boss 傷害，請先扣除加成，避免重複計算。');
     assert.ok(h.app.querySelectorAll('.calculation-details').length > 0);
     for (const details of h.app.querySelectorAll('.calculation-details')) {
       const rows = [...details.querySelectorAll('.detail-row > span')].map(row => row.textContent);
