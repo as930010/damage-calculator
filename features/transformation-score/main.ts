@@ -1,3 +1,4 @@
+import { migrateStoredBossDefense } from '../buff-simulator/frontend/boss-defense-migration.ts';
 import { createBattleDefenseStore } from '../../frontend/battle-defense-state.ts';
 import { createBattleDefenseEditor, equipmentDefenseRates } from '../../frontend/battle-defense-ui.ts';
 import { createDisclosurePreferences } from '../../frontend/disclosure-preferences.ts';
@@ -279,4 +280,5 @@ async function load() {
 reload.addEventListener('click', () => void load());
 window.addEventListener('storage', event => { if (event.key === stateKey || event.key === null) refresh(false); });
 window.addEventListener('pageshow', () => refresh(false));
+migrateStoredBossDefense();
 void load();

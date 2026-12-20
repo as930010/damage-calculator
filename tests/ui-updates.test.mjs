@@ -948,7 +948,7 @@ test('import synchronizes all stage controls with actual calculation State and e
   const page = await uiPage();
   try {
     await assertStageSync(page, stateA);
-    await page.importState({ ...stateB, values: { ...stateB.values, 'Stage.BossDEF': '83.94' } });
+    await page.importState({ ...stateB, values: { ...stateB.values, 'Stage.BossDEF': '83.94' } }, Date.parse('2026-12-19T00:00:00Z'));
     await assertStageSync(page, stateB);
     const json = await page.exportJson();
     const { decodeSingle } = await page.runtime.load('frontend/loadout-archive.ts');
@@ -1381,7 +1381,7 @@ test('reload restores the imported stage and its damage, including legacy decima
   const page = await uiPage();
   let restored;
   try {
-    await page.importState({ ...stateB, values: { ...stateB.values, 'Stage.BossDEF': '96.01' } });
+    await page.importState({ ...stateB, values: { ...stateB.values, 'Stage.BossDEF': '96.01' } }, Date.parse('2026-12-19T00:00:00Z'));
     restored = page.readState();
   } finally { page.close(); }
   const reload = await uiPage(restored);
@@ -1887,19 +1887,17 @@ test('sticky shortcuts share one summary, one history and the original baseline 
   } finally { page.close(); }
 });
 
-test('custom Boss defense survives direct entry and JSON restore; only retired presets change', async () => {
+test('custom Boss defense including retired presets survives direct entry and new JSON restore', async () => {
   const page = await uiPage();
   try {
-    for (const [raw, expected] of [['83.94', '83.91'], ['96.01', '95.86'], ['83.95', '83.95'], ['96.02', '96.02']]) {
+    for (const raw of ['83.94', '96.01', '83.95', '96.02']) {
       enter(page, 'Boss防禦', raw);
-      const state = { ...stateA, values: { ...stateA.values, 'Stage.BossDEF': expected } };
+      const state = { ...stateA, values: { ...stateA.values, 'Stage.BossDEF': raw } };
       await assertStageSync(page, state);
-      if (raw === expected) {
-        const json = await page.exportJson();
-        enter(page, 'Boss防禦', '50');
-        await page.importJson(JSON.stringify(json));
-        await assertStageSync(page, state);
-      }
+      const json = await page.exportJson();
+      enter(page, 'Boss防禦', '50');
+      await page.importJson(JSON.stringify(json), Date.parse('2030-01-01T00:00:00Z'));
+      await assertStageSync(page, state);
     }
     for (const invalid of ['96.021', '83..95', '100.01']) {
       const input = enter(page, 'Boss防禦', invalid);

@@ -260,28 +260,14 @@ export function parseStateDocument(raw: string | null): LoadoutState | null {
     ...(bossHealthCondition ? { bossHealthCondition } : {}),
   };
 }
-export function replacementBossDefense(value: string | number | undefined): number | undefined {
-  if (value === '83.94' || value === 83.94) return 83.91;
-  if (value === '96.01' || value === 96.01) return 95.86;
-  return undefined;
-}
-
 // Keep custom percentages in percentage points, including their original precision.
 export function resolveBossDefenseInput(raw: string): string | null {
   if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(raw) || Number(raw) > 100) return null;
-  return replacementBossDefense(raw)?.toString() ?? raw;
-}
-
-// Upgrade only retired presets, after validating the original saved document.
-export function upgradeBossDefense(values: LoadoutState['values']) {
-  const old = values['Stage.BossDEF'];
-  const next = replacementBossDefense(old);
-  if (next !== undefined) values['Stage.BossDEF'] = typeof old === 'string' ? String(next) : next;
+  return raw;
 }
 
 export function parseState(raw: string | null): LoadoutState | null {
   const state = parseStateDocument(raw);
-  if (state) upgradeBossDefense(state.values);
   return state ? upgradeCatalogState(state) : null;
 }
 export function readState(defaultClass: string): LoadoutState {

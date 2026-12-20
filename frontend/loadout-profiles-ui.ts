@@ -1,3 +1,4 @@
+import { bossDefenseCutoff, migrateBossDefense } from '../features/buff-simulator/frontend/boss-defense-migration.ts';
 import { LoadoutProfiles, isProfileDirty, exportProfileBackup, exportNamedProfile, readProfileArchive, profileBackupLimit, profilesKey,
   type ProfileResult, type SavedLoadoutProfile } from './loadout-profiles.ts';
 import { parseArchiveJson } from './loadout-archive.ts';
@@ -418,11 +419,14 @@ export function mountProfileManager(options: Options) {
     });
   }
 
-  async function importArchive(archive: Record<string, unknown>, check: () => void, signal: AbortSignal) {
+  async function importArchive(archive: Record<string, unknown>, lastModified: number, check: () => void, signal: AbortSignal) {
+    // Profile updatedAt is the edit time, not the time the backup was made.
+    const legacy = Number.isFinite(lastModified) && lastModified > 0 && lastModified < bossDefenseCutoff;
     const applied = readOnly ? '已匯入並套用至當前配裝，範例模式不會儲存。' : '已匯入並套用至當前配裝，草稿已儲存。';
     if (archive.format === 'damage-calculator-loadout') {
       const imported = await options.readLoadout(archive);
       check();
+      if (legacy) migrateBossDefense(imported.state);
       const fields = [...new Set(imported.clearedFields)];
       const partial = fields.length ? fields.length + ' 個無法對應或重複的欄位已留空（' +
         fields.slice(0,5).join('、') + (fields.length > 5 ? '…' : '') + '）。' : '';
@@ -451,6 +455,10 @@ export function mountProfileManager(options: Options) {
     if (readOnly && !single) throw Error('範例模式無法匯入整個配置庫。');
     const store = readProfileArchive(archive);
     for (const profile of store.profiles) {
+      if (legacy) {
+        migrateBossDefense(profile.loadout);
+        migrateBossDefense(profile.baseline);
+      }
       try { await options.validate(profile); }
       catch (error) { throw Error('「' + profile.name + '」' + (error instanceof Error ? error.message : '遊戲資料無效。') + ' 尚未匯入任何配置。'); }
       if (signal.aborted) return;
@@ -500,7 +508,7 @@ export function mountProfileManager(options: Options) {
       if (input.size > profileBackupLimit) throw Error('檔案上限為 5 MB。');
       const json = await input.text();
       check();
-      const result = await importArchive(parseArchiveJson(json), check, request.signal);
+      const result = await importArchive(parseArchiveJson(json), input.lastModified, check, request.signal);
       if (!request.signal.aborted) reportImport(result ?? '已取消匯入。');
     } catch (error) {
       if (request.signal.aborted) return;

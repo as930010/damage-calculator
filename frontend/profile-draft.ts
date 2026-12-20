@@ -1,3 +1,4 @@
+import { migrateStoredBossDefense } from '../features/buff-simulator/frontend/boss-defense-migration.ts';
 import { parseState, type LoadoutState } from './state.ts';
 import { snapshot } from './loadout-profiles.ts';
 
@@ -46,6 +47,7 @@ export class ProfileDraft {
     if (readOnly) return;
     try {
       this.notice = recoverProfileDraft(this.storage());
+      migrateStoredBossDefense(this.storage());
       this.expected = this.read();
       this.profileId = association(this.expected[2]);
     } catch (error) { this.error = error instanceof Error ? error.message : '無法讀取工作草稿。'; }

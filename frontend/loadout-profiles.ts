@@ -2,7 +2,7 @@ import { headCooldownStoneAttribute } from '../calculation/equipment-effects.ts'
 import { archiveLimit, encodeLibrary, decodeLibrary, parseArchiveJson } from './loadout-archive.ts';
 import { isFieldId } from './field-ids.ts';
 import { upgradeCatalogState } from './legacy-catalog.ts';
-import { parseStateDocument, upgradeBossDefense, type LoadoutState } from './state.ts';
+import { parseStateDocument, type LoadoutState } from './state.ts';
 import { invalidBeastSkillFields } from '../calculation/beast-armor-skill.ts';
 import { invalidWeaponEngravingFields } from '../calculation/weapon-engravings.ts';
 
@@ -73,7 +73,6 @@ export function snapshot(value: unknown, options: { readPreviousHeadCooldown?: b
   // Preserve blank editing fields and numeric strings after the shared parser validates them.
   parsed.values = candidate.values;
   if (canonical(parsed) !== raw) throw new ProfileError('invalid-data', '配裝必須是完整有效的 配裝狀態。');
-  upgradeBossDefense(parsed.values);
   return upgradeCatalogState(parsed);
 }
 function profileName(value: string): string {

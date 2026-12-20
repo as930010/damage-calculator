@@ -4,7 +4,7 @@ import { createCatalogIndex, type CatalogData, type CatalogIndex } from './catal
 export { equipmentTransferCode } from './catalog-index.ts';
 import { isResonanceInputField, parseResonancePoints } from '../calculation/resonance-input.ts';
 import { codeForFieldId, fieldIdForCode, isFieldId } from './field-ids.ts';
-import { resolveBossDefenseInput, upgradeBossDefense, normalizePortraitAwakeningSplit, normalizeTranscendenceSkillDamageShare, type LoadoutState } from './state.ts';
+import { resolveBossDefenseInput, normalizePortraitAwakeningSplit, normalizeTranscendenceSkillDamageShare, type LoadoutState } from './state.ts';
 import { resolveUnsignedInteger } from './direct-input.ts';
 import { canonicalizeNumber } from './numeric-input.ts';
 import { normalizeTransformationValues } from '../calculation/transformation-selections.ts';
@@ -359,7 +359,6 @@ function readFieldPayload(raw: unknown, current: LoadoutState, data: TransferDat
     }
   }
 
-  upgradeBossDefense(values);
   const uniqueCleared = [...new Set(clearedFields)];
   const cleanedTransforms = normalizeTransformationValues(index.transformationDocument, values, index.transformationRules);
   uniqueCleared.push(...cleanedTransforms.fields.filter(field => !uniqueCleared.includes(field)));

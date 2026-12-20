@@ -23,6 +23,29 @@ function libraryFixture() {
  const a=ok(lib.createProfile('角色 A',original,original)),b=ok(lib.createProfile('角色 B',other,null));
  return {...f,lib,a,b};
 }
+test('first visit migrates existing Boss defenses only once across profiles, draft, baseline and both team modes',()=>{
+ const map=new Map();
+ const storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
+ const loadout={...original,values:{...original.values,'Stage.BossDEF':'83.94'}};
+ const baseline={...original,values:{...original.values,'Stage.BossDEF':96.01}};
+ const team='buff-team-simulator.state.v1', library='damage-calculator.profiles.v1';
+ const before=new Map([
+  ['dab-loadout-v1',JSON.stringify(loadout)],['dab-baseline-v1',JSON.stringify(baseline)],
+  [library,JSON.stringify({schemaVersion:1,profiles:[{loadout,baseline}]})],
+  [team,JSON.stringify({version:1,bossReductions:{single:83.94/100,challenge:0.9601}})]
+ ]);
+ const setOldValues=()=>before.forEach((raw,key)=>map.set(key,raw));
+ setOldValues();
+ new ProfileDraft(()=>storage);
+ const read=key=>JSON.parse(map.get(key));
+ const [profile]=read(library).profiles;
+ for(const state of [read('dab-loadout-v1'),profile.loadout]) assert.equal(state.values['Stage.BossDEF'],'83.91');
+ for(const state of [read('dab-baseline-v1'),profile.baseline]) assert.equal(state.values['Stage.BossDEF'],95.86);
+ assert.deepEqual(read(team).bossReductions,{single:0.8391,challenge:0.9586});
+ setOldValues();
+ new ProfileDraft(()=>storage);
+ before.forEach((raw,key)=>assert.equal(map.get(key),raw));
+});
 test('draft association survives reopening without loading saved profile over unsaved edits',()=>{
  const {storage,map,draft}=fixture();assert.equal(draft.write(other,null,'A'),true);
  const again=new ProfileDraft(()=>storage);assert.equal(again.profileId,'A');assert.equal(JSON.parse(map.get('dab-loadout-v1')).Job,'KE');assert.equal(map.has('dab-baseline-v1'),false);assert.equal(map.has(draftJournalKey),false);

@@ -1,10 +1,11 @@
+import { migrateStoredBossDefense } from '../../buff-simulator/frontend/boss-defense-migration.ts';
 import { rightIceCooldown, type CooldownSource } from '../../../frontend/right-ice-cooldown.ts';
 import { legacyCatalogId } from '../../../frontend/legacy-catalog.ts';
 import { catalogLabel, catalogIdentity } from '../../../frontend/catalog-identity.ts';
 import { createBattleDefenseStore } from '../../../frontend/battle-defense-state.ts';
 import { loadGameData, formatNumber } from '../../../frontend/data.ts';
 import { renderFinalDamageNumber } from '../../../frontend/damage-summary-view.ts';
-import { readState, replacementBossDefense } from '../../../frontend/state.ts';
+import { readState } from '../../../frontend/state.ts';
 import { projectDamage as projectDamageBase } from '../../../frontend/projection.ts';
 import { stageIceOptimizerHandoff } from '../../../frontend/ice-optimizer-handoff.ts';
 import type { GameData } from '../../../frontend/data.ts';
@@ -72,7 +73,7 @@ const dataRevision = () => {
   return path.split('/').pop() ?? '';
 };
 const workerUrl = () => document.querySelector<HTMLMetaElement>('meta[name="optimizer-worker-url"]')?.content ?? '';
-const searchRevision = () => `${dataRevision()}|${workerUrl()}|defense:${battleDefense.rate}${battleDefense.defenseIgnoreAdditive ? "|ignore:" + battleDefense.defenseIgnoreAdditive : ""}`;
+const searchRevision = () => `boss-defense-v2|${dataRevision()}|${workerUrl()}|defense:${battleDefense.rate}${battleDefense.defenseIgnoreAdditive ? "|ignore:" + battleDefense.defenseIgnoreAdditive : ""}`;
 const setRunning = (running: boolean) => {
   if (running && startButton.dataset.searchState !== 'running') setStartState('running');
   else if (!running && startButton.dataset.searchState === 'running') setStartState('idle');
@@ -716,6 +717,7 @@ battleDefense.subscribeCalculation(() => {
 });
 
 loadGameData().then(data => {
+  migrateStoredBossDefense();
   gameData = data;
   try {
     const current = sessionStorage.getItem(conditionsKey);
@@ -745,7 +747,6 @@ loadGameData().then(data => {
       || rightIceCooldown(data, saved.baseState.values) >= conditions.minimumCooldownReductionPct;
     if (conditionsValid && saved?.revision === searchRevision() && typeof saved.baseRaw === 'string'
       && saved.baseState?.values
-      && replacementBossDefense(saved.baseState.values['Stage.BossDEF']) === undefined
       && saved.result?.scope === 'three-set-3x3-bounded'
       && Number.isFinite(saved.result.baselineDamage)
       && saved.result.baseline && Number.isFinite(saved.result.baseline.damage)

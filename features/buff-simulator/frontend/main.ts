@@ -1,3 +1,4 @@
+import { migrateStoredBossDefense } from './boss-defense-migration.ts';
 import { attributePercent, mountDamageBasis, damageBasisMarkup } from './damage-basis-ui.ts';
 import { damageDraftJournalKey, damageDraftKey } from './damage-basis-state.ts';
 import { initializeSkillSelections } from '../calculation/class-skill-definitions.ts';
@@ -734,6 +735,7 @@ async function start(): Promise<void> {
     }));
     membersByTeam[team] = Array(team === "single" ? 6 : 4).fill("");
   }
+  migrateStoredBossDefense();
   restoreSavedState();
   restoreDisclosures();
   shell();

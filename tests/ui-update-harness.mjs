@@ -63,13 +63,13 @@ export async function uiPage(state = stateA, baseline = stateA, options = {}) {
   document.addEventListener('click', event => { if (event.target.closest('a[download]')) event.preventDefault(); });
   return { ...page, evaluated, data: options.data ?? gameData,
     readState: () => JSON.parse(page.dom.window.localStorage.getItem('dab-loadout-v1')),
-    async importState(state) {
+    async importState(state, lastModified) {
       const transfer = await page.runtime.load('frontend/loadout-transfer.ts');
-      return this.importJson(transfer.serializeLoadout(state, options.data ?? gameData).json);
+      return this.importJson(transfer.serializeLoadout(state, options.data ?? gameData).json, lastModified);
     },
-    async importJson(json) {
+    async importJson(json, lastModified) {
       const input = document.querySelector('#profile-backup-file');
-      Object.defineProperty(input, 'files', { configurable: true, value: [{ text: async () => json }] });
+      Object.defineProperty(input, 'files', { configurable: true, value: [{ lastModified, text: async () => json }] });
       input.dispatchEvent(new page.dom.window.Event('change'));
       for (let i = 0; i < 200 && document.querySelector('#profile-message').textContent.includes('正在載入'); i++) {
         const apply = [...document.querySelectorAll('dialog button')].find(button => button.textContent === '套用至當前配裝');
