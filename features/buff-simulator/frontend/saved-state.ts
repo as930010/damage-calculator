@@ -58,7 +58,11 @@ export function parseSavedSimulatorState(raw: string | null, catalog: CoreCatalo
   }
   for (const mode of ['single', 'challenge'] as const) {
     const value = saved.bossReductions?.[mode];
-    if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value < 1) result.bossReductions[mode] = value;
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value < 1) {
+      // The percent input stores fractions, including round-off from division by 100.
+      result.bossReductions[mode] = Math.abs(value - 0.8394) <= Number.EPSILON ? 0.8391
+        : Math.abs(value - 0.9601) <= Number.EPSILON ? 0.9586 : value;
+    }
   }
   const preferences = normalizeSkillSelections(saved.classSkillVersionPreferences, [...catalog.classSkillVersions.values()].flat());
   if (preferences) result.classSkillVersionPreferences = preferences;

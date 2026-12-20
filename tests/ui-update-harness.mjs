@@ -24,7 +24,7 @@ export const stageFields = [
 ];
 export const stateA = structuredClone(sample);
 export const stateB = { ...structuredClone(sample), values: { ...sample.values,
-  'Stage.Adapt': '80', 'Stage.CritRatePenalty': '10', 'Stage.BossDEF': '83.94' } };
+  'Stage.Adapt': '80', 'Stage.CritRatePenalty': '10', 'Stage.BossDEF': '83.91' } };
 
 // Only scenarios asserting version-specific values opt into this pair.
 export const publishedData = referenceGameData(gameData);

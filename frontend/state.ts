@@ -260,8 +260,22 @@ export function parseStateDocument(raw: string | null): LoadoutState | null {
     ...(bossHealthCondition ? { bossHealthCondition } : {}),
   };
 }
+export function replacementBossDefense(value: string | number | undefined): number | undefined {
+  if (value === '83.94' || value === 83.94) return 83.91;
+  if (value === '96.01' || value === 96.01) return 95.86;
+  return undefined;
+}
+
+// Upgrade only retired presets, after validating the original saved document.
+export function upgradeBossDefense(values: LoadoutState['values']) {
+  const old = values['Stage.BossDEF'];
+  const next = replacementBossDefense(old);
+  if (next !== undefined) values['Stage.BossDEF'] = typeof old === 'string' ? String(next) : next;
+}
+
 export function parseState(raw: string | null): LoadoutState | null {
   const state = parseStateDocument(raw);
+  if (state) upgradeBossDefense(state.values);
   return state ? upgradeCatalogState(state) : null;
 }
 export function readState(defaultClass: string): LoadoutState {

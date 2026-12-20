@@ -948,7 +948,7 @@ test('import synchronizes all stage controls with actual calculation State and e
   const page = await uiPage();
   try {
     await assertStageSync(page, stateA);
-    await page.importState(stateB);
+    await page.importState({ ...stateB, values: { ...stateB.values, 'Stage.BossDEF': '83.94' } });
     await assertStageSync(page, stateB);
     const json = await page.exportJson();
     const { decodeSingle } = await page.runtime.load('frontend/loadout-archive.ts');
@@ -1278,7 +1278,7 @@ test('public sample import/undo/redo restores omitted optional settings without 
     assert.deepEqual(page.evaluated.at(-1), original);
     assert.equal(document.querySelector('#redo').disabled, false); assert.equal(document.querySelector('#undo').disabled, true);
     document.querySelector('#redo').click();
-    assert.equal(document.querySelector('input[aria-label="Boss防禦"]').value, '83.94');
+    assert.equal(document.querySelector('input[aria-label="Boss防禦"]').value, stateB.values['Stage.BossDEF']);
   } finally { page.close(); }
 });
 
@@ -1381,10 +1381,13 @@ test('reload restores the imported stage and its damage, including legacy decima
   const page = await uiPage();
   let restored;
   try {
-    await page.importState(stateB); restored = page.readState();
+    await page.importState({ ...stateB, values: { ...stateB.values, 'Stage.BossDEF': '96.01' } });
+    restored = page.readState();
   } finally { page.close(); }
   const reload = await uiPage(restored);
-  try { await assertStageSync(reload, stateB); } finally { reload.close(); }
+  try {
+    await assertStageSync(reload, { ...stateB, values: { ...stateB.values, 'Stage.BossDEF': '95.86' } });
+  } finally { reload.close(); }
 });
 
 test('missing stage fields retain the existing import policy rather than copying prior controls', async () => {

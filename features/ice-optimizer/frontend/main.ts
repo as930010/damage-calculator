@@ -4,7 +4,7 @@ import { catalogLabel, catalogIdentity } from '../../../frontend/catalog-identit
 import { createBattleDefenseStore } from '../../../frontend/battle-defense-state.ts';
 import { loadGameData, formatNumber } from '../../../frontend/data.ts';
 import { renderFinalDamageNumber } from '../../../frontend/damage-summary-view.ts';
-import { readState } from '../../../frontend/state.ts';
+import { readState, replacementBossDefense } from '../../../frontend/state.ts';
 import { projectDamage as projectDamageBase } from '../../../frontend/projection.ts';
 import { stageIceOptimizerHandoff } from '../../../frontend/ice-optimizer-handoff.ts';
 import type { GameData } from '../../../frontend/data.ts';
@@ -745,6 +745,7 @@ loadGameData().then(data => {
       || rightIceCooldown(data, saved.baseState.values) >= conditions.minimumCooldownReductionPct;
     if (conditionsValid && saved?.revision === searchRevision() && typeof saved.baseRaw === 'string'
       && saved.baseState?.values
+      && replacementBossDefense(saved.baseState.values['Stage.BossDEF']) === undefined
       && saved.result?.scope === 'three-set-3x3-bounded'
       && Number.isFinite(saved.result.baselineDamage)
       && saved.result.baseline && Number.isFinite(saved.result.baseline.damage)
