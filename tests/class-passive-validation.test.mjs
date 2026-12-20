@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { calculateCombatRates } from '../dist/calculation/engine.js';
 import { resolveClassDamagePassiveContributions } from '../dist/calculation/class-damage-passives.js';
+import { projectDamage } from '../dist/frontend/projection.js';
+import published from './fixtures/class-damage-passives-v6.03.09.json' with { type: 'json' };
 
 const readJson = async path => JSON.parse(await readFile(new URL(`../data/${path}`, import.meta.url), 'utf8'));
 const classes = ['ES', 'BQ', 'DE'];
@@ -75,8 +77,31 @@ test('爆擊與極大化超過 100% 時僅以 100% 實戰機率計算', async ()
   assert.equal(actual.extremization.finalRate, 1);
 });
 
-test('職業致命傷害被動依使用者指定加算值與覆寫值保存', async () => {
-  const document = await readJson('class-damage-passives.json');
+test('目前各職業的三種被動與正式建置及實際傷害投影一致', async () => {
+  const current = await readJson('class-damage-passives.json');
+  const data = JSON.parse(await readFile(new URL('../dist/data/game-data.json', import.meta.url), 'utf8'));
+  assert.deepEqual(data.classDamagePassives, current);
+  const ids = data.classes.classes.map(entry => entry.id).sort();
+  for (const field of ['critDamagePctByClass', 'bossDamagePctByClass', 'multiplicativeCritDamagePctByClass']) {
+    assert.deepEqual(Object.keys(current[field]).sort(), ids);
+  }
+  const sample = await readJson('examples/public-example-2026-09-28.json');
+  for (const id of ids) {
+    const result = projectDamage(data, { ...sample, Job: id }).result;
+    const prefix = 'class-passive:' + id + ':';
+    const boss = current.bossDamagePctByClass[id];
+    const products = current.multiplicativeCritDamagePctByClass[id];
+    assert.equal(result.classCritDamagePassivePct, current.critDamagePctByClass[id], id);
+    const sources = result.attributes.stats.bossDamagePct.sharedSources.filter(s => s.sourceId === prefix + 'boss-damage');
+    assert.deepEqual(sources.map(s => s.valuePct), boss === 0 ? [] : [boss], id);
+    const factors = result.multiplicativeCritDamage.factors.filter(s => s.sourceId.startsWith(prefix + 'multiplicative-crit-damage:'));
+    assert.deepEqual(factors.map(s => s.valuePct), products.filter(v => v !== 0), id);
+    assert.ok(Number.isFinite(result.finalDamage.finalDamage) && result.finalDamage.finalDamage > 0, id);
+  }
+});
+
+test('v6.03.09 職業致命傷害被動依使用者指定加算值與覆寫值保存', async () => {
+  const document = published;
   const classesDocument = await readJson('classes.json');
   const expected = {
     KE: 8, IM: 20, GE: 20, MM: 27, AN: 50, TW: 30, PR: 48, FB: 20, RH: 10, NI: 10,
@@ -90,8 +115,8 @@ test('職業致命傷害被動依使用者指定加算值與覆寫值保存', as
   assert.deepEqual(Object.keys(document.critDamagePctByClass).sort(), classesDocument.classes.map(entry => entry.id).sort());
 });
 
-test('Boss 傷害被動只保留明確提供的增幅', async () => {
-  const document = await readJson('class-damage-passives.json');
+test('v6.03.09 Boss 傷害被動只保留明確提供的增幅', async () => {
+  const document = published;
   const classesDocument = await readJson('classes.json');
   const expected = { IM: 20, TW: 10, PR: 24, RE: 20, CU: 15, CS: 20, CA: 12, CC: 20, CeT: 10, VI: 15, AD: 3, BMa: 15, PO: 10, RI: 10, RS: 10, LI: 8, CEL: 25, MO: 15, AV: 15, MI: 12.5 };
   for (const [classId, valuePct] of Object.entries(document.bossDamagePctByClass)) assert.equal(valuePct, expected[classId] ?? 0, classId);
@@ -101,7 +126,7 @@ test('Boss 傷害被動只保留明確提供的增幅', async () => {
 });
 
 test('RM、LA、HE、EW、TB、BMa、MN、CU、PO 的乘算爆傷為獨立乘積來源', async () => {
-  const document = await readJson('class-damage-passives.json');
+  const document = published;
   const classesDocument = await readJson('classes.json');
   const expected = { DB: [30], MP: [15], RM: [20], LA: [5], HE: [28], EW: [20], CT: [23], IN: [23], DA: [23], DE: [23], TB: [10], BMa: [10], MN: [10, 15], CU: [5], PO: [10] };
   for (const [classId, values] of Object.entries(document.multiplicativeCritDamagePctByClass)) assert.deepEqual(values, expected[classId] ?? [], classId);

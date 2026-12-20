@@ -20,3 +20,7 @@ online-current-export.xlsx
 /audit-results/
 
 site-dist/
+
+# Local maintenance tools
+/*.cmd
+/scripts/release*.mjs

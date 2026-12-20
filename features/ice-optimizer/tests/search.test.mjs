@@ -414,10 +414,10 @@ test('DN skill conversion survives the ice search baseline and candidate loadout
   }
 });
 
-test('CeL ice search baseline and candidate damage use the updated 25-point Boss passive', async () => {
+test('CeL ice search baseline and candidate damage use the configured Boss passive', async () => {
   const state = { ...iceScenario(data, base, 6), Job: 'CEL' };
   const oldData = structuredClone(data);
-  oldData.classDamagePassives.bossDamagePctByClass.CEL = 20;
+  oldData.classDamagePassives.bossDamagePctByClass.CEL -= 5;
   const damage = (game, loadout) => projectDamage(game, loadout).result.finalDamage.finalDamage;
   const actual = await searchIce(data, state, () => {});
   assert.equal(actual.baselineDamage, damage(data, state));

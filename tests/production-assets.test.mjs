@@ -1,3 +1,4 @@
+import { readSitePage } from '../scripts/site-shell.mjs';
 import { seasonalStylesheetLink } from '../scripts/theme-resources.mjs';
 import { JSDOM } from 'jsdom';
 import { shareSimulatorCss, integrateThemes } from '../scripts/site-resources.mjs';
@@ -10,7 +11,7 @@ import { build } from 'esbuild';
 import { productionAssets, validateAssets, contentHash, writeProduction, cleanOutput } from '../scripts/production-assets.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const options = { root, compiled: resolve(root, 'dist') };
+const options = { root, compiled: resolve(root, 'dist'), html: await readSitePage() };
 let built;
 const baseline = () => built ??= productionAssets(options);
 
@@ -76,7 +77,7 @@ test('a seasonal CSS edit changes only its URL; removing its HTML link omits its
     if (a.source === 'seasonal-effects.css') assert.notEqual(a.path, b.path);
     else assert.equal(a.path, b.path);
   }
-  const html = (await readFile(join(root, 'index.html'), 'utf8')).replace(/\s*<link[^>]+seasonal-effects\.css[^>]+>/, '');
+  const html = options.html.replace(/\s*<link[^>]+seasonal-effects\.css[^>]+>/, '');
   const without = await productionAssets({ ...options, html });
   assert.deepEqual(without.manifest.css.map(item => item.source), ['styles.css', 'polish.css', 'site-shell.css', 'equipment-workspace.css']);
   assert.ok(![...without.files.keys()].some(name => name.includes('seasonal')));
@@ -165,10 +166,10 @@ test('production manifest covers exact emitted files, both pages, and GitHub Pag
 
 async function integratedFixture(seasonal) {
   const omitSeasonal = html => html.replace(/\s*<link[^>]+seasonal-effects\.css[^>]+>/, '');
-  const mainHtml = await readFile(join(root, 'index.html'), 'utf8');
+  const mainHtml = options.html;
   const main = await productionAssets({ ...options, html: seasonal ? mainHtml : omitSeasonal(mainHtml) });
   const buffRoot = join(root, 'features/buff-simulator');
-  const buffHtml = await readFile(join(buffRoot, 'index.html'), 'utf8');
+  const buffHtml = await readSitePage('features/buff-simulator/index.html');
   const cssOverrides = Object.fromEntries(await Promise.all(['site-shell.css', 'seasonal-effects.css'].map(async name =>
     [name, await readFile(join(root, 'frontend', name), 'utf8')])));
   const buff = await productionAssets({ root: buffRoot, compiled: join(buffRoot, 'dist'), buff: true,

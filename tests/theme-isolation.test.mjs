@@ -1,3 +1,4 @@
+import { readSitePage } from '../scripts/site-shell.mjs';
 import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -7,7 +8,7 @@ import { JSDOM } from "jsdom";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const [indexHtml, buildScript, sharedStyles, mainSource] = await Promise.all([
-  readFile(resolve(root, "index.html"), "utf8"),
+  readSitePage(),
   readFile(resolve(root, "scripts/build.mjs"), "utf8"),
   readFile(resolve(root, "frontend/styles.css"), "utf8"),
   readFile(resolve(root, "frontend/main.ts"), "utf8"),
@@ -114,7 +115,7 @@ test("activity theme is optional and its complete removal leaves a buildable cor
 test("source HTML defaults to original when scripts never execute", async () => {
   for (const file of ['index.html', 'features/buff-simulator/index.html',
     'features/ice-optimizer/index.html', 'features/transformation-score/index.html']) {
-    const dom = new JSDOM(await readFile(resolve(root, file), "utf8"));
+    const dom = new JSDOM(await readSitePage(file));
     try {
       const { document } = dom.window;
       const links = [...document.querySelectorAll('link[rel="stylesheet"]')];
@@ -257,7 +258,7 @@ test("Buff uses the current shared header and mobile navigation without activity
   const [buff, shell, html] = await Promise.all([
     readFile(resolve(root, "features/buff-simulator/frontend/styles.css"), "utf8"),
     readFile(resolve(root, "frontend/site-shell.css"), "utf8"),
-    readFile(resolve(root, "features/buff-simulator/index.html"), "utf8"),
+    readSitePage("features/buff-simulator/index.html"),
   ]);
   for (const width of widths) {
     const dom = new JSDOM(html);

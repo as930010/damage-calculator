@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import publishedPassives from './fixtures/class-damage-passives-v6.03.09.json' with { type: 'json' };
 import { projectAttributes, projectCombatRates, projectDamage, resolveLoadoutSources } from '../dist/frontend/projection.js';
 import { criticalTierRate, extremizationTierRate } from '../dist/calculation/probability.js';
 import { parseState } from '../dist/frontend/state.js';
@@ -580,6 +581,7 @@ test('單技傷電路板、芯片、武器變換、共鳴、聖獸與賦靈錄�
 });
 test('RM uses the common crit base and the converted sword preserves old loadout damage', async () => {
   const data = await loadData();
+  data.classDamagePassives = publishedPassives;
   const values = {
     "Weapon.ENHC": 'Lv.8',
     "Left.Armor.Upper.ENHC": 'Lv.8', "Left.Armor.Bottom.ENHC": 'Lv.8',
@@ -742,6 +744,7 @@ test('mixed Nephron and Billion keep shared innerwear bonuses, set effects, circ
 
 test('職業加算爆傷、乘算爆傷與 Boss 傷害按獨立公式投影', async () => {
   const data = await loadData();
+  data.classDamagePassives = publishedPassives;
   const values = {
     'Weapon.ENHC': 'Lv.8',
     'Left.Armor.Upper.ENHC': 'Lv.8', 'Left.Armor.Bottom.ENHC': 'Lv.8',

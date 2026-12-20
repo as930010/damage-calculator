@@ -1,3 +1,4 @@
+import { readSitePage } from './site-shell.mjs';
 import { seasonalStylesheetLink } from './theme-resources.mjs';
 import { shareSimulatorCss, integrateThemes } from './site-resources.mjs';
 import { isPublishableDataFile, publicGameData } from './public-game-data.mjs';
@@ -54,7 +55,7 @@ await writeFile(join(output, "data", "game-data.json"), bundledDataJson);
 const dataRevision = createHash("sha256").update(bundledDataJson).digest("hex").slice(0, 16);
 const revisionResult = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root, encoding: "utf8" });
 const buildRevision = revisionResult.status === 0 ? `${revisionResult.stdout.trim()}-${dataRevision}` : `build-${Date.now()}-${dataRevision}`;
-const sourceIndexHtml = await readFile(join(root, "index.html"), "utf8");
+const sourceIndexHtml = await readSitePage();
 const stylesheetFiles = [...sourceIndexHtml.matchAll(/href="\.\/frontend\/([^"?]+\.css)(?:\?[^"]*)?"/g)]
   .map((match) => match[1]);
 if (!stylesheetFiles.length || new Set(stylesheetFiles).size !== stylesheetFiles.length) {
@@ -86,7 +87,7 @@ if (simulatorBuild.error) throw simulatorBuild.error;
 if (simulatorBuild.status !== 0) process.exit(simulatorBuild.status ?? 1);
 await cp(join(root, "features", "buff-simulator", "dist"), join(output, "buff-simulator"), { recursive: true });
 await writeFile(join(output, ".nojekyll"), "");
-const optimized = await productionAssets({ root, compiled: output });
+const optimized = await productionAssets({ root, compiled: output, html: sourceIndexHtml });
 const simulatorRoot = join(root, 'features', 'buff-simulator', 'site-dist');
 async function includeSimulator(dir, prefix) {
   for (const item of await readdir(dir, { withFileTypes: true })) {
@@ -99,7 +100,7 @@ await includeSimulator(simulatorRoot, 'buff-simulator/');
 const shellCssPath = optimized.manifest.css.find(item => item.source === 'site-shell.css')?.path;
 const seasonalCssPath = optimized.manifest.css.find(item => item.source === 'seasonal-effects.css')?.path;
 if (!shellCssPath || !optimized.files.has(shellCssPath)) throw new Error('Missing shared site shell CSS');
-const optimizerTemplate = await readFile(join(root, 'features', 'ice-optimizer', 'index.html'), 'utf8');
+const optimizerTemplate = await readSitePage('features/ice-optimizer/index.html');
 const shellLink = 'href="./frontend/site-shell.css"';
 const optimizerStyleLink = 'href="./frontend/styles.css"';
 const optimizerSeasonalLink = seasonalStylesheetLink('__OPTIMIZER_SEASONAL_CSS_URL__');
@@ -172,7 +173,7 @@ const scoreCss = `assets/transformation-score-${contentHash(scoreStyles)}.css`;
 optimized.files.set(scoreCss, scoreStyles);
 optimized.manifest.files[scoreCss] = { bytes: scoreStyles.length, hash: contentHash(scoreStyles) };
 optimized.manifest.css.push({ source: 'transformation-score/styles.css', path: scoreCss });
-const scoreTemplate = await readFile(join(scoreDirectory, 'index.html'), 'utf8');
+const scoreTemplate = await readSitePage('features/transformation-score/index.html');
 const scoreHtml = Buffer.from(scoreTemplate
   .replace(shellLink, `href="../${shellCssPath}"`)
   .replace('href="./styles.css"', `href="../${scoreCss}"`)
@@ -190,6 +191,8 @@ optimized.files.set(buffPage, Buffer.from(optimized.files.get(buffPage).toString
 shareSimulatorCss(optimized);
 await integrateThemes(root, optimized);
 optimized.manifest.pages = ['buff-simulator/asset-manifest.json'];
+// A hotfix can keep the same footer. Identify the actual Pages deployment.
+if (process.env.GITHUB_ACTIONS === 'true') optimized.manifest.commit = process.env.GITHUB_SHA;
 optimized.files.set('asset-manifest.json', Buffer.from(JSON.stringify(optimized.manifest, null, 2)+'\n'));
 await writeProduction(root, optimized.files);
 console.log('Built deployment in site-dist/; dist/ retains Node test modules. Run pnpm run preview.');

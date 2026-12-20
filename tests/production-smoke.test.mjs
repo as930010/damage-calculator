@@ -1,3 +1,4 @@
+import { readSitePage, supportLinks } from '../scripts/site-shell.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -11,7 +12,8 @@ import { scenarios, capture } from '../features/buff-simulator/tests/scenarios.m
 test('source and production expose a keyboard shortcut to the main workspace on all four pages', async () => {
   for (const route of ['', 'ice-optimizer/', 'transformation-score/', 'buff-simulator/']) {
     for (const pagePath of [route ? 'features/' + route : '', 'site-dist/' + route]) {
-      const html = await readFile(join(root, pagePath, 'index.html'), 'utf8');
+      const html = pagePath.startsWith('site-dist/') ? await readFile(join(root, pagePath, 'index.html'), 'utf8')
+        : await readSitePage(pagePath + 'index.html');
       const { window } = new JSDOM(html);
       try {
         const link = window.document.querySelector('a[href], button, input, select, [tabindex="0"]');
@@ -373,6 +375,17 @@ test('production transformation score follows the active loadout and keeps simul
 });
 
 test('four source and production pages retain unique metadata and current footer version', async () => {
+  assert.match(supportLinks.payment, /^https:\/\/p\.opay\.tw\/[A-Za-z0-9]+$/);
+  assert.match(supportLinks.qr, /^https:\/\/qr\.opay\.tw\/[A-Za-z0-9]+$/);
+  assert.match(supportLinks.qrImage, /^https:\/\/payment\.opay\.tw\/Upload\/TWQRSticker\/\d{8}\/\d+\/\d+\.png$/);
+  const newest = JSDOM.fragment(await readFile(join(root, 'index.html'), 'utf8')).querySelector('.site-release-list > li');
+  const version = newest.querySelector('strong').textContent;
+  const date = newest.querySelector('time').dateTime;
+  assert.match(version, /^v\d+\.\d{2}\.\d{2}$/);
+  assert.match(date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(new Date(date).toISOString().slice(0, 10), date);
+  assert.equal(newest.querySelector('time').textContent, date);
+  assert.ok(newest.querySelector('p').textContent.trim());
   const pages = [
     ['index.html', 'index.html', '', '配裝模擬器', /艾爾之光.*配裝/],
     ['features/transformation-score/index.html', 'transformation-score/index.html', 'transformation-score/', '屬性變換評分', /武器變換.*PR/],
@@ -382,7 +395,9 @@ test('four source and production pages retain unique metadata and current footer
   for (const production of [false, true]) {
     const descriptions = [];
     for (const [source, output, path, title, purpose] of pages) {
-      const dom = new JSDOM(await readFile(join(root, production ? 'site-dist/' + output : source), 'utf8'));
+      const html = production ? await readFile(join(root, 'site-dist', output), 'utf8') : await readSitePage(source);
+      assert.doesNotMatch(html, /<!-- site-(header|footer|support) -->/);
+      const dom = new JSDOM(html, { url: 'https://example.test/damage-calculator/' + path });
       try {
         const doc = dom.window.document;
         assert.equal(doc.title, title);
@@ -393,14 +408,21 @@ test('four source and production pages retain unique metadata and current footer
         const canonical = doc.querySelectorAll('head link[rel="canonical"]');
         assert.equal(canonical.length, 1);
         assert.equal(canonical[0].href, 'https://as930010.github.io/damage-calculator/' + path);
+        assert.equal(doc.querySelectorAll('header.site-header').length, 1);
+        assert.equal(doc.querySelectorAll('footer.site-footer').length, 1);
+        assert.equal(doc.querySelectorAll('.live-dot').length, path ? 0 : 1);
+        const tabs = [...doc.querySelectorAll('.site-tabs a')];
+        assert.deepEqual(tabs.map(a => a.pathname), ['', 'ice-optimizer/', 'transformation-score/', 'buff-simulator/']
+          .map(route => '/damage-calculator/' + route));
+        assert.deepEqual(tabs.filter(a => a.getAttribute('aria-current') === 'page').map(a => a.href), [doc.URL]);
         const support = doc.querySelector('.site-header > .site-header-support');
         assert.equal(support?.querySelector('.site-header-support-copy > span')?.textContent, '支持開發');
         assert.ok(support.previousElementSibling.matches('.site-developer'));
         assert.ok(support.nextElementSibling.matches('.site-nav-wrap'));
         assert.equal(support.closest('details, [hidden]'), null);
-        assert.equal(support.querySelector('.site-header-support-payment').href, 'https://p.opay.tw/OMne8');
-        assert.equal(support.querySelector('.site-header-support-qr').href, 'https://qr.opay.tw/e53MQ');
-        assert.equal(support.querySelector('.site-header-support-qr img').src, 'https://payment.opay.tw/Upload/TWQRSticker/20261213/1/2521711.png');
+        assert.equal(support.querySelector('.site-header-support-payment').href, supportLinks.payment);
+        assert.equal(support.querySelector('.site-header-support-qr').href, supportLinks.qr);
+        assert.equal(support.querySelector('.site-header-support-qr img').src, supportLinks.qrImage);
         if (path === '') {
           const original = doc.querySelector('.site-credits-notes .site-support');
           assert.ok(original);
@@ -409,10 +431,10 @@ test('four source and production pages retain unique metadata and current footer
           assert.equal(original.querySelector('.site-support-qr > a').href, support.querySelector('.site-header-support-qr').href);
           assert.equal(original.querySelector('.site-support-qr img').src, support.querySelector('.site-header-support-qr img').src);
         }
-        assert.equal(doc.querySelector('.footer-version bdi').textContent, 'v6.03.09');
+        assert.equal(doc.querySelector('.footer-version bdi').textContent, version);
         const updated = doc.querySelector('.footer-updated time');
-        assert.equal(updated.dateTime, '2026-12-14');
-        assert.equal(updated.textContent, '2026-12-14');
+        assert.equal(updated.dateTime, date);
+        assert.equal(updated.textContent, date);
       } finally { dom.window.close(); }
     }
     assert.equal(new Set(descriptions).size, 4);
@@ -421,6 +443,7 @@ test('four source and production pages retain unique metadata and current footer
 
 test('release history preserves published entries and prepends new versions without replacing history', async () => {
   const { createHash } = await import('node:crypto');
+  let sourceEntries;
   for (const path of ['index.html', 'site-dist/index.html']) {
     const dom = new JSDOM(await readFile(join(root, path), 'utf8'));
     try {
@@ -429,7 +452,11 @@ test('release history preserves published entries and prepends new versions with
       const allEntries = [...list.children].map(li => [
         li.querySelector('strong').textContent, li.querySelector('time').dateTime, li.querySelector('p').textContent,
       ]);
-      assert.deepEqual(allEntries.slice(0, 7), [
+      if (sourceEntries) assert.deepEqual(allEntries, sourceEntries);
+      else sourceEntries = allEntries;
+      const anchor = allEntries.findIndex(([version]) => version === 'v6.03.09');
+      assert.ok(anchor >= 0);
+      assert.deepEqual(allEntries.slice(anchor, anchor + 7), [
         ['v6.03.09', '2026-12-14', '新增屬性效益排行功能'],
         ['v6.02.11', '2026-12-13', '優化UI使畫面更加精簡並優化存檔功能'],
         ['v6.02.06', '2026-12-13', '優化配置傷害的顯示方式，全頁皆可查看並快捷操作'],
@@ -438,7 +465,7 @@ test('release history preserves published entries and prepends new versions with
         ['v5.03.04', '2026-12-09', '新增雙重極限魔法石、挑戰標誌'],
         ['v5.02.05', '2026-12-08', '新增制壓稱號功能、修正 DB、MP 被動技能致命傷害計算方式'],
       ]);
-      const entries = allEntries.slice(7);
+      const entries = allEntries.slice(anchor + 7);
       const versions = entries.map(entry => entry[0]);
       assert.equal(new Set(allEntries.map(entry => entry[0])).size, allEntries.length, 'versions are unique within release history');
       assert.deepEqual(entries[0], ['v5.01.18', '2026-11-27', '擴充隊伍技能轉換設定、記憶技能型態選擇、修正技能參照與隊伍配置介面']);

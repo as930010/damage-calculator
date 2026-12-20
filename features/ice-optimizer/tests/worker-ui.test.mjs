@@ -1,7 +1,7 @@
 import { catalogLabel } from '../../../dist/frontend/catalog-identity.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readSitePage } from '../../../scripts/site-shell.mjs';
 import { JSDOM } from 'jsdom';
 import { createRuntime, gameData, sample } from '../../../tests/loadout-evaluation-harness.mjs';
 import { generateIceSearchStructures } from '../../../dist/features/ice-optimizer/frontend/search.js';
@@ -9,7 +9,7 @@ import { projectDamage } from '../../../dist/frontend/projection.js';
 import { iceScenario } from './scenarios.mjs';
 
 test('即時排名、取消、過期訊息及套用要求均使用同一份搜尋快照', async t => {
-  const html = (await readFile(new URL('../index.html', import.meta.url), 'utf8'))
+  const html = (await readSitePage('features/ice-optimizer/index.html'))
     .replace('__OPTIMIZER_GAME_DATA_URL__', '../data/game-data.test.json')
     .replace('__OPTIMIZER_WORKER_URL__', '../assets/worker.test.js');
   const dom = new JSDOM(html, { url: 'https://optimizer.test/damage-calculator/ice-optimizer/' });
@@ -325,7 +325,7 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
 });
 
 test('LA additive ignore is captured by Worker and invalidates running search when only additive changes',async()=>{
-  const html=(await readFile(new URL('../index.html',import.meta.url),'utf8')).replace('__OPTIMIZER_GAME_DATA_URL__','../data/game-data.test.json').replace('__OPTIMIZER_WORKER_URL__','../assets/worker.test.js');
+  const html=(await readSitePage('features/ice-optimizer/index.html')).replace('__OPTIMIZER_GAME_DATA_URL__','../data/game-data.test.json').replace('__OPTIMIZER_WORKER_URL__','../assets/worker.test.js');
   const dom=new JSDOM(html,{url:'https://optimizer.test/damage-calculator/ice-optimizer/'});
   dom.window.localStorage.setItem('dab-loadout-v1',JSON.stringify(iceScenario(gameData,sample,17)));
   const key='damage-calculator.battle-defense.v1',snapshot={mode:'single',target:'single',rate:.915,sources:[],sourceRevision:'x',dataRevision:'x',importedAt:'2026-11-08',defenseIgnoreAdditive:.05,defenseIgnoreSources:['職業：LA']};

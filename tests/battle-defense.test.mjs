@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import publishedPassives from './fixtures/class-damage-passives-v6.03.09.json' with { type: 'json' };
 import { JSDOM } from 'jsdom';
 import { combineDefenseRates, combineExternalSources, parseDefensePercentage, isDefensePercentageDraft } from '../dist/calculation/battle-defense.js';
 import { calculateFinalDamage } from '../dist/calculation/final-damage.js';
@@ -425,8 +426,8 @@ test('DN conversion adds ordinary critical damage once in average, single-pants 
     const normal = { ...base, bossHealthCondition: condition };
     const enabled = { ...normal, classSkillVersions: { [skill]: true } };
     const off = projectDamage(data, normal).result, on = projectDamage(data, enabled).result;
-    assert.equal(off.classCritDamagePassivePct, 60);
-    assert.equal(on.classCritDamagePassivePct, 60);
+    assert.equal(off.classCritDamagePassivePct, data.classDamagePassives.critDamagePctByClass.DN);
+    assert.equal(on.classCritDamagePassivePct, data.classDamagePassives.critDamagePctByClass.DN);
     close(on.attributes.stats.critDamagePct.finalTotal - off.attributes.stats.critDamagePct.finalTotal, 11.5);
     assert.deepEqual(on.combatRates, off.combatRates);
     assert.deepEqual(on.multiplicativeCritDamage, off.multiplicativeCritDamage);
@@ -450,6 +451,7 @@ test('DN conversion adds ordinary critical damage once in average, single-pants 
 
 test('The beneficiary bridge returns just the effective working-draft percentages', () => {
   const copy = structuredClone(data);
+  copy.classDamagePassives = publishedPassives;
   const role = { ...structuredClone(state), Job: 'DN', lowerwearAlternativeEnabled: false,
     classSkillVersions: { 'DN.FieldPowerConverted': true } };
   const original = projectBeneficiaryDamage(copy, JSON.stringify(role));
@@ -473,6 +475,7 @@ test('The beneficiary bridge returns just the effective working-draft percentage
   assert.throws(() => projectBeneficiaryDamage(copy, 'invalid'), /格式無效/);
 });
 test('CeL uses the same 25-point Boss passive in the calculator, baseline and rating', () => {
+  const data = { ...json('../dist/data/game-data.json'), classDamagePassives: publishedPassives };
   const loadout = { ...state, Job: 'CEL' };
   const current = projectDamage(data, loadout).result;
   const sources = current.attributes.stats.bossDamagePct.sharedSources.filter(source => source.sourceId === 'class-passive:CEL:boss-damage');

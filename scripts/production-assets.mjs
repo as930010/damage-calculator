@@ -45,7 +45,7 @@ async function dataFiles(directory, prefix = 'data') {
 
 /** Bundle already compiled ESM once. Returns files in memory for version/update tests. */
 export async function productionAssets({ root, compiled, buff = false, html, cssOverrides = {}, dataOverrides = {}, treeShaking = true, plugin }) {
-  html ??= await readFile(join(root, 'index.html'), 'utf8');
+  if (!html || html.includes('<!-- site-')) throw new Error('Expected rendered HTML before asset generation');
   const files = new Map(), data = {}, css = [];
   for (const [path, original] of await dataFiles(join(compiled, 'data'))) {
     const bytes = dataOverrides[path] ?? original;

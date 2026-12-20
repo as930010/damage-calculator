@@ -1,3 +1,4 @@
+import { readSitePage } from '../scripts/site-shell.mjs';
 import { readFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
 import { resolve, dirname, relative } from 'node:path';
@@ -5,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { createHash } from 'node:crypto';
+import publishedPassives from './fixtures/class-damage-passives-v6.03.09.json' with { type: 'json' };
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const gameData = JSON.parse(await readFile(resolve(root, 'dist/data/game-data.json'), 'utf8'));
@@ -13,6 +15,7 @@ export const sample = JSON.parse(await readFile(resolve(root, 'data/examples/pub
 /** Compare historical hashes with the original stat roster and raid-set labels. */
 export function historicalEvaluationData() {
   const data = structuredClone(gameData);
+  data.classDamagePassives = structuredClone(publishedPassives);
   data.attributes.attributes = data.attributes.attributes.filter(({ key }) => key !== 'cooldownResetPct');
   for (const entry of [...data.catalogs['equipment/right-ice.json'].items, ...data.rightIceSets.effects]) {
     delete entry.cooldownReductionPct;
@@ -132,8 +135,9 @@ export async function createRuntime({ dom, data = gameData, sourceReader, transf
   };
 }
 
+let homePage;
 export async function createPage(state, baseline, options = {}) {
-  const html = await readFile(resolve(root, 'index.html'), 'utf8');
+  const html = await (homePage ??= readSitePage());
   const dom = new JSDOM(html, { url: options.url ?? 'https://loadout.test/', pretendToBeVisual: true });
   dom.window.localStorage.setItem('dab-loadout-v1', JSON.stringify(state));
   if (baseline) dom.window.localStorage.setItem('dab-baseline-v1', JSON.stringify(baseline));

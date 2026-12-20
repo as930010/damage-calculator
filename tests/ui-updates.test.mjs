@@ -6,6 +6,7 @@ import { gameData } from './loadout-evaluation-harness.mjs';
 import { uiPage, stateA, stateB, stageFields, enter, assertStageSync, measureDom, workloadActions } from './ui-update-harness.mjs';
 import { createRuntime } from './loadout-evaluation-harness.mjs';
 import { JSDOM } from 'jsdom';
+import publishedPassives from './fixtures/class-damage-passives-v6.03.09.json' with { type: 'json' };
 
 test('Battle defense editor has its own disclosure key and does not change loadout/history', async () => {
   const page = await uiPage();
@@ -1016,7 +1017,7 @@ test('expanded result cards remain expanded and formula sources refresh after a 
 });
 
 test('MN second multiplicative crit source is labeled 硝基馬達 without changing either multiplier', async () => {
-  const page = await uiPage();
+  const page = await uiPage(stateA, stateA, { data: { ...gameData, classDamagePassives: publishedPassives } });
   try {
     selectPicker(page, '職業', 'MN');
     const { document } = page.dom.window;
@@ -1027,13 +1028,25 @@ test('MN second multiplicative crit source is labeled 硝基馬達 without chang
 });
 
 test('CU critical damage shows 解放意志 5% multiplicative and 精神集中 15% additive sources', async () => {
-  const page = await uiPage();
+  const page = await uiPage(stateA, stateA, { data: { ...gameData, classDamagePassives: publishedPassives } });
   try {
     selectPicker(page, '職業', 'CU');
     const { document } = page.dom.window;
     const rows = [...document.querySelectorAll('#results .stat-source-row')].map(node => node.textContent);
     assert.ok(rows.some(text => text.includes('解放意志') && text.includes('×1.05')));
     assert.ok(rows.some(text => text.includes('精神集中') && text.includes('+15%')));
+  } finally { page.close(); }
+});
+
+test('調整職業被動後，來源數值會跟著遊戲資料更新', async () => {
+  const data = structuredClone(gameData);
+  data.classDamagePassives.critDamagePctByClass.CU = 17.5;
+  data.classDamagePassives.multiplicativeCritDamagePctByClass.CU = [8];
+  const page = await uiPage({ ...stateA, Job: 'CU' }, null, { data });
+  try {
+    const card = page.dom.window.document.querySelector('[data-disclosure-key="stat:critDamagePct"]');
+    assert.match(card.textContent, /精神集中\+17\.5%/);
+    assert.match(card.textContent, /解放意志×1\.08/);
   } finally { page.close(); }
 });
 
@@ -1899,7 +1912,8 @@ test('invalid stage values keep the last committed value and clear the error on 
 
 test('DN shows separate passive and converted critical damage, with baseline and restored selections', async () => {
   const state = { ...structuredClone(stateA), Job: 'DN' };
-  const page = await uiPage(state);
+  const data = { ...gameData, classDamagePassives: publishedPassives };
+  const page = await uiPage(state, stateA, { data });
   let reloaded;
   const skill = 'DN.FieldPowerConverted';
   const checkbox = target => target.dom.window.document.querySelector('input[data-class-skill-version="' + skill + '"]');
@@ -1927,7 +1941,7 @@ test('DN shows separate passive and converted critical damage, with baseline and
     assert.equal(saved.classSkillVersions[skill], true);
     checkbox(page).click();
     await page.importJson(JSON.stringify(saved)); assert.equal(checkbox(page).checked, true);
-    reloaded = await uiPage(page.readState()); assert.equal(checkbox(reloaded).checked, true);
+    reloaded = await uiPage(page.readState(), stateA, { data }); assert.equal(checkbox(reloaded).checked, true);
     delete saved.classSkillVersions;
     await page.importJson(JSON.stringify(saved)); assert.equal(checkbox(page).checked, false);
   } finally { page.close(); reloaded?.close(); }

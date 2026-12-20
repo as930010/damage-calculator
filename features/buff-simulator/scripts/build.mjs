@@ -1,3 +1,4 @@
+import { readSitePage } from '../../../scripts/site-shell.mjs';
 import { cleanOutput, productionAssets, writeProduction } from '../../../scripts/production-assets.mjs';
 import { isPublishableDataFile, publicGameData } from '../../../scripts/public-game-data.mjs';
 import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
@@ -43,7 +44,7 @@ await compactRuntimeJson(join(output, "data"));
 await cp(join(root, "frontend", "styles.css"), join(output, "frontend", "styles.css"));
 const sharedShellCss = await readFile(join(root, '..', '..', 'frontend', 'site-shell.css'), 'utf8');
 await writeFile(join(output, 'frontend', 'site-shell.css'), sharedShellCss);
-const buffHtml = await readFile(join(root, 'index.html'), 'utf8');
+const buffHtml = await readSitePage('features/buff-simulator/index.html');
 const hasSeasonalLink = buffHtml.includes('href="./frontend/seasonal-effects.css"');
 const cssOverrides = { 'site-shell.css': sharedShellCss };
 if (hasSeasonalLink) {
@@ -51,8 +52,8 @@ if (hasSeasonalLink) {
   await writeFile(join(output, 'frontend', 'seasonal-effects.css'), sharedSeasonalCss);
   cssOverrides['seasonal-effects.css'] = sharedSeasonalCss;
 }
-await cp(join(root, "index.html"), join(output, "index.html"));
+await writeFile(join(output, "index.html"), buffHtml);
 await writeFile(join(output, ".nojekyll"), "");
-await writeProduction(root, (await productionAssets({ root, compiled: output, buff: true,
+await writeProduction(root, (await productionAssets({ root, compiled: output, buff: true, html: buffHtml,
   cssOverrides })).files);
 console.log('Buff deployment built in site-dist/; Node modules in dist/.');
