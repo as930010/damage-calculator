@@ -4,6 +4,13 @@ export const bossDefenseCutoff = Date.parse('2026-12-20T21:43:51.187Z');
 type Snapshot = { values: Record<string, string | number> };
 const presets = [[83.94, 83.91], [96.01, 95.86]] as const;
 
+export function migrateImportedBossDefense(updatedAt: unknown, loadout: Snapshot, baseline?: Snapshot | null) {
+  if (typeof updatedAt === 'string' && Date.parse(updatedAt) < bossDefenseCutoff) {
+    migrateBossDefense(loadout);
+    migrateBossDefense(baseline);
+  }
+}
+
 export function migrateBossDefense(state?: Snapshot | null): boolean {
   if (!state?.values) return false;
   const value = state.values['Stage.BossDEF'];

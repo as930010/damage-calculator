@@ -4,7 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { FIELD_ID_TO_CODE, fieldIdForCode, codeForFieldId } from '../dist/frontend/field-ids.js';
 import { decodeSingle, encodeSingle, encodeLibrary } from '../dist/frontend/loadout-archive.js';
 import { exportWorkingLoadout, parseLoadoutJson } from '../dist/frontend/loadout-transfer.js';
-import { LoadoutProfiles, parseProfileBackup, profilesKey, snapshot } from '../dist/frontend/loadout-profiles.js';
+import { LoadoutProfiles, exportNamedProfile, exportProfileBackup, parseProfileBackup, profilesKey, snapshot } from '../dist/frontend/loadout-profiles.js';
 import { createCatalogIndex } from '../dist/frontend/catalog-index.js';
 import { gameData, createRuntime } from './loadout-evaluation-harness.mjs';
 import { uiPage } from './ui-update-harness.mjs';
@@ -17,6 +17,30 @@ const library = { ...historicalLibrary, profiles: historicalLibrary.profiles.map
 })) };
 const instance = library.profiles[0].loadout;
 const catalog = createCatalogIndex(gameData);
+
+test('archive updatedAt takes precedence and historical libraries migrate each profile and baseline independently', t => {
+  const old = '2026-12-19T00:00:00.000Z', recent = '2026-12-22T00:00:00.000Z';
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(recent) });
+  const state = value => ({ ...instance, values: { ...instance.values, 'Stage.BossDEF': value } });
+  const profile = (id, updatedAt, loadout, baseline) => ({
+    id, name: id, createdAt: old, updatedAt, loadout: state(loadout), baseline: state(baseline),
+  });
+  const profiles = [profile('A', old, '83.94', '96.01'), profile('B', recent, '83.94', '96.01'),
+    profile('C', old, '83.95', '96.02')];
+  const store = { schemaVersion: 1, activeProfileId: null, profiles };
+  const draft = JSON.parse(exportWorkingLoadout(profiles[0].loadout));
+  const single = JSON.parse(exportNamedProfile(profiles[0]));
+  const all = JSON.parse(exportProfileBackup(store));
+  for (const file of [draft, single, all]) assert.equal(file.updatedAt, recent);
+  assert.deepEqual(decodeSingle(draft), profiles[0].loadout);
+  assert.deepEqual(parseProfileBackup(JSON.stringify(all)), store);
+  assert.deepEqual(parseProfileBackup(JSON.stringify(single)).profiles, [profiles[0]]);
+  delete all.updatedAt;
+  delete single.updatedAt;
+  const migrated = profile('A', old, '83.91', '95.86');
+  assert.deepEqual(parseProfileBackup(JSON.stringify(single)).profiles, [migrated]);
+  assert.deepEqual(parseProfileBackup(JSON.stringify(all)).profiles, [migrated, profiles[1], profiles[2]]);
+});
 
 test('suppression title preserves absent and explicit boolean values in strict snapshots', () => {
   const legacy = structuredClone(instance);
@@ -114,7 +138,8 @@ function reversed(value) {
   return value;
 }
 
-for (const seed of [1597, 65537, 20261118]) test('seed ' + seed + ': typed round trips and deterministic dictionaries, snapshots and deltas', () => {
+for (const seed of [1597, 65537, 20261118]) test('seed ' + seed + ': typed round trips and deterministic dictionaries, snapshots and deltas', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T00:00:00Z') });
   let random = seed;
   const draw = n => { random = (Math.imul(random, 1664525) + 1013904223) >>> 0; return Math.floor(random / 2 ** 32 * n); };
   const fields = [...catalog.equipmentMappings.values()];

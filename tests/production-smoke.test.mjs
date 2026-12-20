@@ -122,7 +122,10 @@ test('production main matches source results and preserves lazy transfer, stage,
     assert.equal(page.requests.length, 1); assert.equal(page.requests[0].cache, 'force-cache');
     assert.match(page.requests[0].path, /^data\/game-data\.[a-f0-9]+\.json$/);
     assert.ok(!page.runtime.loadedFiles().some(name => name.includes('loadout-transfer-')));
-    assert.deepEqual(await page.exportJson(true), await source.exportJson());
+    const { updatedAt: builtTime, ...builtDraft } = await page.exportJson(true);
+    const { updatedAt: sourceTime, ...sourceDraft } = await source.exportJson();
+    for (const stamp of [builtTime, sourceTime]) assert.equal(new Date(stamp).toISOString(), stamp);
+    assert.deepEqual(builtDraft, sourceDraft);
     assert.equal(page.runtime.loadedFiles().filter(name => name.includes('loadout-transfer-')).length, 1);
     await page.importJson(sourceTransfer.serializeLoadout(stateB, gameData).json);
     await source.importState(stateB);

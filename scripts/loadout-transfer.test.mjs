@@ -128,7 +128,8 @@ test("older loadout exports default skill damage share to 100% transcendence", (
   assert.equal(imported.transcendenceSkillDamageSharePct, 100);
 });
 
-test('new optional potion and raid settings normalize legacy omissions and retain explicit enabled values', () => {
+test('new optional potion and raid settings normalize legacy omissions and retain explicit enabled values', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T00:00:00Z') });
   const exported = serializeLoadout(semanticState(state), data);
   const legacy = JSON.parse(exported.json);
   assert.equal(legacy.nutProtectionPotionEnabled, false);
@@ -296,7 +297,8 @@ test("malformed JSON and unsupported format versions are rejected", () => {
   assert.throws(() => parseLoadoutJson(JSON.stringify({ format: "damage-calculator-loadout", formatVersion: 99 }), state, data), /不支援/);
 });
 
-test('unrelated effect zero values round-trip without false warnings while invalid values remain reported', () => {
+test('unrelated effect zero values round-trip without false warnings while invalid values remain reported', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T00:00:00Z') });
   const source = { ...state, schemaVersion: 4, Job: 'FP', values: {}, classSkillVersions: { 'FP.FatalShotConverted': false, 'DN.FieldPowerConverted': true } };
   normalizeOptionalEffectValues(source.values, catalogIndex);
   const custom = 'MasterBeast.Head.CustomValue';

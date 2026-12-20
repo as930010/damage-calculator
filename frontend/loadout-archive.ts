@@ -38,8 +38,9 @@ export function parseArchiveJson(raw: string): RecordValue {
     throw error;
   }
 }
-function emit(payload: unknown): string {
-  const json = stable(payload);
+function emit(payload: RecordValue): string {
+  // The archive has its own timestamp. Keep each profile's edit time intact.
+  const json = stable({ ...payload, updatedAt: new Date().toISOString() });
   if (utf8.encode(json).length > archiveLimit) fail('此備份超過 5 MB，請分別匯出配置。');
   return json;
 }
@@ -94,7 +95,7 @@ export function encodeSingle(state: LoadoutState): string {
 export function decodeSingle(file: RecordValue): LoadoutState {
   if (file.format !== 'damage-calculator-loadout' || (file.formatVersion !== 4 && file.formatVersion !== 5)) fail('不支援的配裝版本。');
   const words = dictionary(file);
-  const { format, formatVersion, fieldMapVersion, valueCodecVersion, strings, ...block } = file;
+  const { format, formatVersion, fieldMapVersion, valueCodecVersion, strings, updatedAt, ...block } = file;
   if (block.schemaVersion !== (formatVersion === 4 ? 3 : 4)) fail('配裝版本與快照格式不符。');
   const state = decodeBlock(block, words);
   if (cellSize(state) > expandedLimit) fail('還原後的配裝資料過大。');

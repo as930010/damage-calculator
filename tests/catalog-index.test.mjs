@@ -46,14 +46,15 @@ function normalizeCapturedImport(snapshot, catalogIndex = index) {
   return expected;
 }
 
-// Extend the pre-feature transfer contract only by the two new default-off settings.
-// All original numeric field codes, values, omissions and their order stay fixed.
-function expectedTransfer(snapshot) {
+// Check the dynamic timestamp separately while retaining exact legacy bytes and order.
+function assertTransfer(actual, snapshot) {
+  const { updatedAt } = JSON.parse(actual.json);
+  assert.equal(new Date(updatedAt).toISOString(), updatedAt);
   const expected = structuredClone(snapshot);
   const { transcendenceSkillDamageSharePct, ...payload } = JSON.parse(expected.json);
   expected.json = JSON.stringify({ ...payload, nutProtectionPotionEnabled: false,
-    nephronRaidEnabled: false, transcendenceSkillDamageSharePct }) + '\n';
-  return expected;
+    nephronRaidEnabled: false, transcendenceSkillDamageSharePct, updatedAt }) + '\n';
+  assert.deepEqual(normalize(actual), expected);
 }
 
 // Pin the historical order and independently verify the entire current option list.
@@ -143,8 +144,8 @@ test('ordered field choices match the complete catalog and each dependent input'
 test('complete/incomplete exports retain exact compact v3 JSON, order and omissions', () => {
   for (const [state, expected] of [[complete, fixture.transfers.export], [incomplete, fixture.transfers.incompleteExport]]) {
     const before = digest(state);
-    assert.deepEqual(normalize(transfer.serializeLoadout(state, gameData, index)), expectedTransfer(expected));
-    assert.deepEqual(normalize(transfer.serializeLoadout(state, gameData)), expectedTransfer(expected));
+    assertTransfer(transfer.serializeLoadout(state, gameData, index), expected);
+    assertTransfer(transfer.serializeLoadout(state, gameData), expected);
     assert.equal(digest(state), before);
   }
 });
@@ -317,7 +318,7 @@ test('warm complete export/import reuse equipment, validation and candidate indi
   transfer.serializeLoadout(complete, observed.data, prepared);
   transfer.parseLoadoutJson(fixture.transfers.export.json, complete, observed.data, prepared);
   observed.reset(); runtime.resetCounts();
-  assert.deepEqual(normalize(transfer.serializeLoadout(complete, observed.data, prepared)), expectedTransfer(fixture.transfers.export));
+  assertTransfer(transfer.serializeLoadout(complete, observed.data, prepared), fixture.transfers.export);
   assert.equal(runtime.counts.resolveFieldChoices, fixture.workload.export.candidateQueries);
   assert.equal(observed.counts.elementReads ?? 0, 0);
   observed.reset(); runtime.resetCounts();

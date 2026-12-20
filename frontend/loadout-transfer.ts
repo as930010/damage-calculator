@@ -15,6 +15,7 @@ import { normalizeClassSkillVersions } from '../calculation/class-skill-versions
 
 import { decodeSingle, encodeSingle, parseArchiveJson } from './loadout-archive.ts';
 import { readProfileArchive, snapshot } from './loadout-profiles.ts';
+import { migrateImportedBossDefense } from '../features/buff-simulator/frontend/boss-defense-migration.ts';
 
 type TransferData = CatalogData;
 export function exportWorkingLoadout(state: LoadoutState): string {
@@ -172,7 +173,7 @@ function legacyPayload(state: LoadoutState, data: TransferData, suppliedIndex?: 
 
 export function serializeLoadout(state: LoadoutState, data: TransferData, index?: CatalogIndex) {
   const {payload, omittedFields} = legacyPayload(state, data, index);
-  return { json: JSON.stringify(payload) + '\n', omittedFields };
+  return { json: JSON.stringify({ ...payload, updatedAt: new Date().toISOString() }) + '\n', omittedFields };
 }
 
 export function invalidLoadoutFields(state: LoadoutState, data: TransferData, index: CatalogIndex): string[] {
@@ -182,7 +183,9 @@ export function invalidLoadoutFields(state: LoadoutState, data: TransferData, in
 }
 
 export function deserializeLoadout(raw: unknown, current: LoadoutState, data: TransferData, suppliedIndex?: CatalogIndex): LoadoutImportResult {
-  return readFieldPayload(raw, current, data, suppliedIndex, false);
+  const imported = readFieldPayload(raw, current, data, suppliedIndex, false);
+  if (isRecord(raw)) migrateImportedBossDefense(raw.updatedAt, imported.state);
+  return imported;
 }
 
 function readFieldPayload(raw: unknown, current: LoadoutState, data: TransferData, suppliedIndex: CatalogIndex | undefined, currentIds: boolean): LoadoutImportResult {
@@ -398,6 +401,7 @@ export function readLoadoutArchive(raw: JsonRecord, current: LoadoutState, data:
     const state = snapshot(decoded, { readPreviousHeadCooldown: true });
     const clearedFields = Object.keys(decoded.values).filter(field => !Object.hasOwn(state.values, field));
     assertCatalogSelections(data, state.values);
+    migrateImportedBossDefense(raw.updatedAt, state);
     return { state, clearedFields, exact: true };
   }
   return deserializeLoadout(raw, current, data, suppliedIndex);

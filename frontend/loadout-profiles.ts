@@ -1,5 +1,6 @@
 import { headCooldownStoneAttribute } from '../calculation/equipment-effects.ts';
 import { archiveLimit, encodeLibrary, decodeLibrary, parseArchiveJson } from './loadout-archive.ts';
+import { migrateImportedBossDefense } from '../features/buff-simulator/frontend/boss-defense-migration.ts';
 import { isFieldId } from './field-ids.ts';
 import { upgradeCatalogState } from './legacy-catalog.ts';
 import { parseStateDocument, type LoadoutState } from './state.ts';
@@ -289,9 +290,13 @@ export function exportNamedProfile(profile: SavedLoadoutProfile): string {
   return encodeLibrary(validateProfileStore({schemaVersion: 1, activeProfileId: null, profiles: [profile]}), true);
 }
 export function readProfileArchive(file: Record<string, unknown>): LoadoutProfileStore {
-  if (file.format === 'damage-calculator-profiles' && file.version === 1)
-    return validateProfileStore(file.library as LoadoutProfileStore);
-  return validateProfileStore(decodeLibrary(file));
+  const store = validateProfileStore(file.format === 'damage-calculator-profiles' && file.version === 1
+    ? file.library as LoadoutProfileStore : decodeLibrary(file));
+  // Older libraries can contain profiles saved on either side of the cutoff.
+  for (const profile of store.profiles) {
+    migrateImportedBossDefense(file.updatedAt ?? profile.updatedAt, profile.loadout, profile.baseline);
+  }
+  return store;
 }
 export function parseProfileBackup(raw: string): LoadoutProfileStore {
   return readProfileArchive(parseArchiveJson(raw));
