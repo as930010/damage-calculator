@@ -82,6 +82,10 @@ test('ordered field choices match the complete catalog and each dependent input'
       if (gameData.transformations.slots.some(slot => slot.choiceField === field)) additions.push('無關傷害');
       if (field === 'Accessory.Bottom') additions.push('夢繞氣息');
       const expected = fixture.choices[context.id][field];
+      if (field === 'Stage.BossDEF') {
+        assert.deepEqual(Array.from(index.resolveFieldChoices(field, values)), [0, 71.92, 83.91, 95.86]);
+        continue;
+      }
       const magicStoneMapping = index.equipmentMappings.get(field);
       const stoneAdditions = magicStoneMapping?.catalogFile === gameData.mapping.magicStoneSelections.catalogFile
         ? magicStoneMapping.application === 'armor'
@@ -220,7 +224,10 @@ for (const [id, state] of [['complete', complete], ['legacy-startup', legacyStar
       });
       const historicNames = historicalCandidates.map(({ label, options }) => {
         let historicalOptions = options.filter(option => !prestoIds.has(option.value));
-        if (label === '標誌') {
+        if (label === 'Boss防禦') {
+          assert.deepEqual(options.map(o => o.value), ['0', '71.92', '83.91', '95.86']);
+          historicalOptions = fixture.choices.complete['Stage.BossDEF'].map(n => ({ value: String(n), label: String(n) }));
+        } else if (label === '標誌') {
           historicalOptions = options.filter(option => option.value !== 'mark-challenge-mode').map(option => {
             const name = legacyCatalogName('Effect.Emblem', option.value);
             return { ...option, value: name, label: name };

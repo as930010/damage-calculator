@@ -133,7 +133,7 @@ function showLoadout(next: Context) {
   context = next;
   simulation = (drafts.get(draftKey()) ?? next.actual).map(line => ({ ...line }));
   const { job, rules } = next;
-  status.textContent = `${job.name} · ${'targetLabel' in next ? next.targetLabel + ' 內布隆' : '武器'} +${next.enhancement} · ${mode === 'weapon' ? '不含武器變換' : '不含目標防具變換'}攻擊力等級 ${formatter.format(next.attackLevel)} · 強烈 ${next.weighting.strongSharePct}%／超越 ${next.weighting.transcendenceSharePct}% · Boss 防禦 ${next.bossDefense}%`;
+  status.textContent = `${job.name} · ${'targetLabel' in next ? next.targetLabel + ' 內布隆' : '武器'} +${next.enhancement} · ${mode === 'weapon' ? '不含武器變換' : '不含目標防具變換'}攻擊力等級 ${formatter.format(next.attackLevel)} · 強烈 ${formatter.format(next.weighting.strongSharePct)}%／超越 ${formatter.format(next.weighting.transcendenceSharePct)}% · Boss 防禦 ${next.bossDefense}%`;
   if (next.warnings.length) status.textContent += ' ' + next.warnings.join(' ');
   const fields = editor.querySelectorAll('fieldset');
   fields.forEach((field, i) => { (field as HTMLFieldSetElement).hidden = i >= simulation.length; });

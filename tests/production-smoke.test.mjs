@@ -279,6 +279,11 @@ test('production transformation score follows the active loadout and keeps simul
     localStorage.setItem(savedKey, active);
     document.querySelector('#reload-loadout').click();
     await waitFor(() => !workspace.hidden, 'load the saved active equipment');
+    localStorage.setItem(savedKey, JSON.stringify({ ...sample, transcendenceSkillDamageSharePct: 96.01 }));
+    document.querySelector('#reload-loadout').click();
+    assert.match(document.querySelector('#loadout-status').textContent, /強烈 3\.99%／超越 96\.01%/);
+    localStorage.setItem(savedKey, active);
+    document.querySelector('#reload-loadout').click();
     const current = () => document.querySelector('.score-verdict strong').textContent;
     assert.match(document.querySelector('#score-output').textContent, /變換分數/);
     assert.ok(document.querySelector('.score-grade').textContent.trim());

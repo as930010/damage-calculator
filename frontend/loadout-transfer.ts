@@ -57,6 +57,8 @@ const stageFields = ['Stage.Adapt', 'Stage.CritRatePenalty', 'Stage.BossDEF'] as
 function matchesFieldChoice(field: string, value: string | number, choices: readonly (string | number)[], index: CatalogIndex): boolean {
   const circuit = index.circuitAttributes.get(field);
   if (circuit) return circuit.has(String(value));
+  // Retired decimal presets remain valid in saved configurations.
+  if (field === 'Stage.BossDEF' && ['83.94', '96.01'].includes(String(value))) return true;
   return choices.some(option => String(option) === String(value))
     || (stageFields.some(id => id === field) && Number.isFinite(Number(value)) && resolveUnsignedInteger(String(value)) !== null);
 }

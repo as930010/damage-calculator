@@ -156,5 +156,5 @@ test('一般平衡調整不得覆寫屬性上限、武器強化倍率和傷害�
   assert.equal(rules.actionSpeed.multiplicativeCap, 0.4);
   assert.equal(rules.controlTime.capSeconds, 15);
   assert.equal(rules.controlTime.secondsPerResistancePoint, 0.01);
-  assert.equal(rules.challenge.defenseBreakCoefficient, 0.9601);
+  assert.equal(rules.challenge.defenseBreakCoefficient, 0.9586);
 });
