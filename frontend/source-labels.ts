@@ -42,7 +42,7 @@ function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabel
     'fixed-effect:title-adaptability': '稱號',
     'fixed-effect:title-defense-ignore': '稱號',
     'class-passive:RM:multiplicative-crit-damage:1': 'RM [轉換]暴擊劍',
-    'fixed-effect:red-upper-crit-damage': '百億紅上衣、暴上',
+    'fixed-effect:red-upper-crit-damage': '百億套效',
     'fixed-effect:maestro-aura': 'MAESTRO光環',
     'special-potion:nut-protection': '努特的庇護',
     'nephron-raid:grett-medal': '內布隆襲擊戰',
@@ -128,7 +128,14 @@ function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabel
     return slot ? `電路板 ${slotId}：${String(state.values[slot.attributeField] ?? '')} ${fmt(Number(state.values[slot.valueField] ?? 0) * 100)}%` : `電路板來源待確認（${sourceId}）`;
   }
   if (sourceId === '立繪、覺醒:Effect.PortraitAwakening') return '立繪、覺醒';
-  if (sourceId.startsWith('color-set:')) return `百億套效：${sourceId.slice('color-set:'.length)}`;
+  if (sourceId.startsWith('color-set:')) {
+    const [, color, part] = sourceId.split(':');
+    if (part === 'gloves-circuit') {
+      const formula = data.colorSetEffects.options.find(option => option.name === color)?.calculatedStat;
+      if (formula) return `百億${color}套效：手套電路板單技傷 × ${fmt(formula.inputMultiplier)}`;
+    }
+    return `百億套效：${color}`;
+  }
   if (sourceId.startsWith('master-beast:')) {
     const [, part, detail] = sourceId.split(':');
     const partNames: Record<string, string> = { head: '頭飾', ring: '指環' };

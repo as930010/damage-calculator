@@ -4,7 +4,8 @@ import test from 'node:test';
 import { resolveEquipmentItemContribution } from '../dist/calculation/equipment-catalog.js';
 import { readState } from '../dist/frontend/state.js';
 import { resolveLoadoutSources } from '../dist/frontend/projection.js';
-import { resolveAccessoryEffectOptions, resolveColorSetEffect, resolveRaidSetEffects, resolveResonanceEffects, resolveSpiritRecordEffects } from '../dist/calculation/equipment-effects.js';
+import { sourceLabel } from '../dist/frontend/source-labels.js';
+import { resolveAccessoryEffectOptions, resolveColorSetEffects, resolveRaidSetEffects, resolveResonanceEffects, resolveSpiritRecordEffects } from '../dist/calculation/equipment-effects.js';
 import { rightIceCooldown } from '../dist/frontend/right-ice-cooldown.js';
 import { parseCoreCatalog } from '../features/buff-simulator/frontend/data-loader.ts';
 import { resolveSavedMembers } from '../features/buff-simulator/frontend/saved-state.ts';
@@ -102,17 +103,46 @@ test('飾品鑑定、顏色套效及固定／可選／條件增益按目前的�
     }
   }
   for (const option of json('data/color-set-effects.json').options) {
-    if (option.stats) assert.deepEqual(resolveColorSetEffect(live.colorSetEffects, option.name).stats, option.stats);
+    if (option.stats) assert.deepEqual(resolveColorSetEffects(live.colorSetEffects, option.name).map(s => s.stats), [option.stats]);
   }
   const params = json('data/parameters.json');
   for (const effect of [...params.fixedEffects, ...params.optionalEffects, ...params.conditionalEffects]) {
     const state = readState('KE');
     if (effect.stateKey) state[effect.stateKey] = true;
-    if (effect.requiredSelection) state.values[effect.requiredSelection.settingKey] = effect.requiredSelection.value;
-    if (effect.settingKey) state.values[effect.settingKey] = effect.selectorValue;
-    const contributions = resolveLoadoutSources(live, state).sources.shared.filter(s => s.sourceId === effect.sourceId);
-    assert.deepEqual(contributions.map(source => source.stats), [effect.stats], effect.sourceId);
+    const key = effect.requiredSelection?.settingKey ?? effect.settingKey;
+    for (const choice of [effect.requiredSelection?.value ?? effect.selectorValue].flat()) {
+      if (key) state.values[key] = choice;
+      const contributions = resolveLoadoutSources(live, state).sources.shared.filter(s => s.sourceId === effect.sourceId);
+      assert.deepEqual(contributions.map(source => source.stats), [effect.stats], effect.sourceId);
+    }
   }
+});
+
+test('百億套效乘算暴傷只套用於紅、藍，綠套的手套電路板獨立乘算', () => {
+  const { settingKey, options } = live.colorSetEffects;
+  const formula = options.find(option => option.name === '綠').calculatedStat;
+  assert.equal(sourceLabel('fixed-effect:red-upper-crit-damage', live, readState('KE')), '百億套效');
+  assert.match(sourceLabel('color-set:綠:gloves-circuit', live, readState('KE')), /手套電路板單技傷/);
+  const gloves = live.circuits.inputs.find(slot => slot.slot === 'gloves');
+  const sources = (color, value) => {
+    const state = readState('KE');
+    state.values[settingKey] = color;
+    if (value) {
+      state.values[gloves.attributeField] = formula.requiredAttribute;
+      state.values[gloves.valueField] = value;
+    }
+    return resolveLoadoutSources(live, state).sources.shared;
+  };
+  for (const color of ['', '紅', '藍', '綠']) {
+    const shared = sources(color, 0.134);
+    assert.equal(shared.filter(s => s.sourceId === 'fixed-effect:red-upper-crit-damage').length,
+      ['紅', '藍'].includes(color) ? 1 : 0);
+    const factors = shared.filter(s => s.sourceId.startsWith('color-set:綠'))
+      .map(s => 1 + s.stats.multiplicativeDamagePct / 100);
+    assert.deepEqual(factors, color === '綠'
+      ? [formula.baseMultiplier, 1 + 0.134 * formula.inputValueToPoints * formula.inputMultiplier / 100] : []);
+  }
+  assert.deepEqual(sources('綠').filter(s => s.sourceId.startsWith('color-set:')).map(s => s.sourceId), ['color-set:綠']);
 });
 
 test('每個職業的 Buff、挑戰模式覆寫及原版／轉換技能均使用當期 JSON', () => {

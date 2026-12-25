@@ -23,6 +23,10 @@ export interface AttributeMetadata {
   key: string; name: string; unit: "flat" | "percent"; active: boolean;
   aggregation: "sum" | "product"; calculationScope: string; cap?: AttributeRule["cap"];
 }
+export interface RequiredSelection {
+  settingKey: string;
+  value: string | readonly string[];
+}
 export interface GameData {
   layout: LayoutDocument;
   classes: { classes: { id: string; name: string; active: boolean; attackType: "physical" | "magical" }[] };
@@ -30,13 +34,13 @@ export interface GameData {
   parameters: {
     characterBase: Record<string, number>;
     characterBaseByClass?: Readonly<Record<string, Readonly<Record<string, number>>>>;
-    fixedEffects: StatContribution[];
+    fixedEffects: (StatContribution & { requiredSelection?: RequiredSelection })[];
     conditionalEffects: { sourceId: string; settingKey: string; selectorValue: string; stats: Readonly<Record<string, number>> }[];
     optionalEffects: {
       sourceId: string;
       stateKey: "petSkillAttackEnabled" | "nutProtectionPotionEnabled" | "nephronRaidEnabled" | "suppressionTitleEnabled";
       defaultEnabled: boolean;
-      requiredSelection?: { settingKey: string; value: string };
+      requiredSelection?: RequiredSelection;
       stats: Readonly<Record<string, number>>;
     }[];
     critDamageProductBasePct: number;

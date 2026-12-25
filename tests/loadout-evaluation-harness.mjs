@@ -185,7 +185,9 @@ export function resultHtml(document) {
 export function historicalResultHtml(document) {
   return Object.fromEntries(Object.entries(resultHtml(document))
     .map(([section, content]) => {
-      let historical = content?.replaceAll('聖獸迷鏡變換', '聖獸迷鏡效果') ?? null;
+      let historical = content?.replaceAll('聖獸迷鏡變換', '聖獸迷鏡效果')
+        .replaceAll('<span>百億套效</span>', '<span>百億紅上衣、暴上</span>')
+        .replaceAll('（百億套效）', '（百億紅上衣、暴上）') ?? null;
       if (section === 'results' && historical !== null) {
         // Restore the original source labels for historical HTML snapshots.
         for (const { name } of gameData.spiritRecord.branchBonuses) {

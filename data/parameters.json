@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "dataUpdatedAt": "2026-10-07",
+  "dataUpdatedAt": "2026-12-26",
   "characterBase": {
     "physicalAttack": 1202,
     "magicalAttack": 1202,
@@ -40,6 +40,10 @@
     },
     {
       "sourceId": "fixed-effect:red-upper-crit-damage",
+      "requiredSelection": {
+        "settingKey": "Left.Armor.SetColor",
+        "value": ["紅", "藍"]
+      },
       "stats": {
         "multiplicativeCritDamagePct": 10
       }

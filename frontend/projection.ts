@@ -7,12 +7,12 @@ import { resolveWeaponTransformationsFromFields } from "../calculation/weapon-tr
 import { beastArmorSkillFields, beastRingSkills, readBeastSkillSelection } from "../calculation/beast-armor-skill.ts";
 import { resolveWeaponEngravingSources } from "../calculation/weapon-engravings.ts";
 import { abyssWeapon, resolveWeaponEnhancementMilestones, selectedWeapon, selectedWeaponGrowth } from "../calculation/weapon-types.ts";
-import { type CooldownContribution, damageContributions, circuitBoardStatKeys, resolveAccessoryEffectOptions, resolveArmorAppraisals, resolveAtmaSetEffects, resolveChipContribution, resolveCircuitBoardEffects, resolveColorSetEffect, resolveMasterBeastEffects, resolveNamedStatOption, resolveRaidSetEffects, resolveResonanceEffects, resolveRightIceSetEffects, resolveSpiritRecordEffects, resolveSpiritRecordSelections, resolveWeaponGrowth } from "../calculation/equipment-effects.ts";
+import { type CooldownContribution, damageContributions, circuitBoardStatKeys, resolveAccessoryEffectOptions, resolveArmorAppraisals, resolveAtmaSetEffects, resolveChipContribution, resolveCircuitBoardEffects, resolveColorSetEffects, resolveMasterBeastEffects, resolveNamedStatOption, resolveRaidSetEffects, resolveResonanceEffects, resolveRightIceSetEffects, resolveSpiritRecordEffects, resolveSpiritRecordSelections, resolveWeaponGrowth } from "../calculation/equipment-effects.ts";
 import type { AttributeRule, CharacterAttributeResult, StatContribution } from "../calculation/types.ts";
 import { calculateLoadoutCombatRates, prepareLoadoutAttributes, evaluatePreparedLoadout, type LoadoutCalculationInput } from "../calculation/loadout-engine.ts";
 import { resolveClassDamagePassiveContributions } from "../calculation/class-damage-passives.ts";
 import { applyClassSkillVersions, resolveClassSkillVersionContributions } from '../calculation/class-skill-versions.ts';
-import type { GameData } from "./data.ts";
+import type { GameData, RequiredSelection } from "./data.ts";
 import { DEFAULT_TRANSCENDENCE_SKILL_DAMAGE_SHARE_PCT, normalizePortraitAwakeningSplit, type LoadoutState } from "./state.ts";
 import { readCircuitBoardRows, validateCircuitBoardRows, type CircuitBoardRow } from "./circuit-board-rows.ts";
 
@@ -61,10 +61,14 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
     },
   });
   const inner = resolveInnerwearSources(data.innerwear, data.attack, state.Job, values, state.lowerwearAlternativeEnabled);
+  const selectionMatches = (rule?: RequiredSelection) => !rule || (typeof rule.value === 'string'
+    ? text(rule.settingKey) === rule.value : rule.value.includes(text(rule.settingKey)));
   const configuredEffects: StatContribution[] = [
+    ...data.parameters.fixedEffects
+      .filter(effect => selectionMatches(effect.requiredSelection))
+      .map(({ sourceId, stats }) => ({ sourceId, stats })),
     ...data.parameters.optionalEffects
-      .filter(effect => (state[effect.stateKey] ?? effect.defaultEnabled)
-        && (!effect.requiredSelection || text(effect.requiredSelection.settingKey) === effect.requiredSelection.value))
+      .filter(effect => (state[effect.stateKey] ?? effect.defaultEnabled) && selectionMatches(effect.requiredSelection))
       .map(({ sourceId, stats }) => ({ sourceId, stats })),
     ...data.parameters.conditionalEffects
       .filter(effect => text(effect.settingKey) === effect.selectorValue)
@@ -75,7 +79,7 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
       { sourceId: "character-base", stats: characterBaseStats },
       ...resolveClassDamagePassiveContributions(data.classDamagePassives, state.Job),
       ...resolveClassSkillVersionContributions(state.Job, state.classSkillVersions),
-      ...data.parameters.fixedEffects, ...configuredEffects, ...equipment.shared, ...inner.shared,
+      ...configuredEffects, ...equipment.shared, ...inner.shared,
     ],
     lowerwearA: [...equipment.lowerwearA, ...inner.lowerwearA], lowerwearB: [...equipment.lowerwearB, ...inner.lowerwearB],
   };
@@ -172,13 +176,13 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
     }
   }
   for (const entry of resolveCircuitBoardEffects(data.circuits, circuits)) if (entry.contribution) groups[entry.wearSet].push(entry.contribution);
-  const colorSetOption = data.colorSetEffects.options.find(option => option.name === text(data.colorSetEffects.settingKey));
+  const selectedColor = text(data.colorSetEffects.settingKey);
+  const colorSetOption = data.colorSetEffects.options.find(option => option.name === selectedColor);
   const requiredCircuitAttribute = colorSetOption?.calculatedStat?.requiredAttribute ?? "";
   const requiredCircuitValue = (circuitRowsBySlot.get("gloves") ?? [])
     .filter(row => row.attribute === requiredCircuitAttribute)
     .reduce((total, row) => total + (row.percentageValue ?? 0), 0);
-  const colorSet = resolveColorSetEffect(data.colorSetEffects, text(data.colorSetEffects.settingKey), requiredCircuitAttribute, requiredCircuitValue);
-  if (colorSet) groups.shared.push(colorSet);
+  groups.shared.push(...resolveColorSetEffects(data.colorSetEffects, selectedColor, requiredCircuitAttribute, requiredCircuitValue));
   if (isAbyssWeapon) groups.shared.push(...resolveWeaponEnhancementMilestones(data.growth, weaponEnhancementLevel));
   else groups.shared.push(...resolveWeaponTransformationsFromFields(data.transformations, values));
   groups.shared.push(...resolveWeaponEngravingSources(values, data.attack.weaponEnhancementFactors));

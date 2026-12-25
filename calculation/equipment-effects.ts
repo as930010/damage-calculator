@@ -725,22 +725,25 @@ export function resolveAccessoryEffectOptions(
 }
 
 /** Resolve fixed armor set effects and the circuit-dependent green formula. */
-export function resolveColorSetEffect(
+export function resolveColorSetEffects(
   document: ColorSetEffectDocument,
   selectedName: string | null | undefined,
   sourceAttribute: string | null | undefined,
   sourceValue: number | null | undefined,
-): StatContribution | null {
-  if (selectedName == null || selectedName.trim() === "") return null;
+): StatContribution[] {
+  if (selectedName == null || selectedName.trim() === "") return [];
   const option = document.options.find((candidate) => candidate.name === selectedName);
   if (!option) throw new RangeError(`百億/內布隆套效「${selectedName}」沒有對應的計算資料。`);
-  if (option.stats) return { sourceId: `color-set:${selectedName}`, stats: option.stats };
+  const sourceId = `color-set:${selectedName}`;
+  if (option.stats) return [{ sourceId, stats: option.stats }];
   if (!option.calculatedStat) throw new RangeError(`百億/內布隆套效「${selectedName}」沒有計算規則。`);
   const formula = option.calculatedStat;
   const rawValue = sourceAttribute === formula.requiredAttribute ? sourceValue ?? 0 : 0;
   if (!Number.isFinite(rawValue)) throw new TypeError(`${formula.inputValueLabel} 必須是有限數值。`);
-  const sourcePoints = rawValue * formula.inputValueToPoints;
-  const sourceRatio = sourcePoints / 100;
-  const outputPct = (formula.baseMultiplier * (1 + sourceRatio * formula.inputMultiplier) - 1) * 100;
-  return { sourceId: `color-set:${selectedName}`, stats: { [formula.outputKey]: outputPct } };
+  const effects = [{ sourceId, stats: { [formula.outputKey]: (formula.baseMultiplier - 1) * 100 } }];
+  const circuitPct = rawValue * formula.inputValueToPoints * formula.inputMultiplier;
+  if (circuitPct !== 0) {
+    effects.push({ sourceId: sourceId + ':gloves-circuit', stats: { [formula.outputKey]: circuitPct } });
+  }
+  return effects;
 }
