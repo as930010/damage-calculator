@@ -1535,7 +1535,7 @@ test('canvas completion refreshes stone dependencies while retaining buttons, In
 });
 
 test('old team-data snapshots warn without changing loadout/history; only explicit re-import updates damage',async()=>{
-  const buffRoot=new URL('../features/buff-simulator/data/',import.meta.url),payloads={};
+  const buffRoot=new URL('../dist/buff-simulator/data/',import.meta.url),payloads={};
   const names={classes:'classes',classEffects:'class-effects',effectTypes:'effect-types',loadoutOptions:'loadout-options',calculationParameters:'calculation-parameters'};
   for(const[key,name]of Object.entries(names))payloads[key]=referenceBuff(name, JSON.parse(await readFile(new URL(name+'.json',buffRoot),'utf8')));
   const raw=JSON.stringify({version:1,mode:'single',membersByTeam:{single:['VI']},optionsByTeam:{single:{}},bossReductions:{single:.7192}});
@@ -1588,7 +1588,7 @@ test('LA snapshot summary and damage update together; switching away removes add
 
 async function referenceTestPage({savedMode='single',single=['LA'],first=['LA'],second=['IM'],snapshot=null,fetchGate}={}) {
   const names={classes:'classes',classEffects:'class-effects',effectTypes:'effect-types',loadoutOptions:'loadout-options',calculationParameters:'calculation-parameters'};
-  const payloads=Object.fromEntries(await Promise.all(Object.values(names).map(async name=>[name,referenceBuff(name, JSON.parse(await readFile(new URL('../features/buff-simulator/data/'+name+'.json',import.meta.url),'utf8')))])));
+  const payloads=Object.fromEntries(await Promise.all(Object.values(names).map(async name=>[name,referenceBuff(name, JSON.parse(await readFile(new URL('../dist/buff-simulator/data/'+name+'.json',import.meta.url),'utf8')))])));
   const options=Object.fromEntries(payloads['loadout-options'].filter(o=>o.userInput?.kind!=='percentage' && o.id!=='incense-defense-break').map(o=>[o.id,false]));
   const saved={version:1,mode:savedMode,membersByTeam:{single,first,second},optionsByTeam:{single:options,first:options,second:{...options,'incense-defense-break':false}},bossReductions:{single:.7192,challenge:.9601}};
   const env={schemaVersion:1,mode:'team',manualPercentage:'0',sources:[],teamSnapshot:snapshot};

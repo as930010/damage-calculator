@@ -1,3 +1,4 @@
+import { buildClassData } from "./class-data.mjs";
 import { upgradeCatalogState } from "../dist/frontend/legacy-catalog.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -25,6 +26,7 @@ const [classes, mapping, simulatorInputs, masterBeast, layout, attack, innerwear
 const catalogFiles = [...new Set([...mapping.selections.map((item) => item.catalogFile), mapping.magicStoneSelections.catalogFile])];
 const catalogs = Object.fromEntries(await Promise.all(catalogFiles.map(async (file) => [file, await read(`data/${file}`)])));
 const data = { classes, mapping, simulatorInputs, masterBeast, catalogs, layout, attack, innerwear, nephronArmor, appraisals, chips, chipSlots, circuits, transformations, growth, weaponAppraisals, weaponGrades, giantStones, colorSetEffects, spiritRecord, otherEffects, pets, rightIceSets, accessoryEffects };
+Object.assign(data, buildClassData(data));
 const catalogIndex = createCatalogIndex(data);
 const semanticState = (value) => {
   const values = Object.fromEntries(Object.entries(upgradeCatalogState(value).values).filter(([fieldId]) => isFieldId(fieldId)));

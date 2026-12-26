@@ -1,370 +1,732 @@
 [
   {
-    "id": "ke",
     "code": "KE",
-    "name": "KE",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "shield": 0.2,
+      "superArmor": 1
+    },
+    "skillVersions": {
+      "KE.ArmorBreakConverted": {
+        "normal": {
+          "effects": {
+            "defenseBreak": 0.12
+          }
+        },
+        "converted": {
+          "effects": {
+            "defenseBreak": 0.2,
+            "attackReduction": -0.12
+          }
+        }
+      }
+    }
   },
   {
-    "id": "rm",
     "code": "RM",
-    "name": "RM",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.2,
+      "resistanceReduction": 220
+    }
   },
   {
-    "id": "im",
     "code": "IM",
-    "name": "IM",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.2
+    }
   },
   {
-    "id": "ge",
     "code": "GE",
-    "name": "GE",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.2,
+      "shield": 0.08,
+      "resistanceReduction": 130
+    }
   },
   {
-    "id": "as",
     "code": "AS",
-    "name": "AS",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.2
+    }
   },
   {
-    "id": "oz",
     "code": "OZ",
-    "name": "OZ",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.12,
+      "defenseBreak": 0.2,
+      "attackReduction": 0.2,
+      "resistanceReduction": 195,
+      "mpRecoveryPerSecond": 0.08571428571428572,
+      "actionSpeedMultiplicative": 0.1
+    }
   },
   {
-    "id": "mm",
     "code": "MM",
-    "name": "MM",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.12,
+      "defenseBreak": 0.21
+    }
   },
   {
-    "id": "la",
     "code": "LA",
-    "name": "LA",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.05,
+      "multiplicativeCritDamage": 0.05,
+      "debuff": 0.05,
+      "defenseBreak": 0.1,
+      "shield": 0.32,
+      "mpRecoveryPerSecond": 0.02222222222,
+      "actionSpeedMultiplicative": 0.05,
+      "superArmor": 1,
+      "defenseIgnoreAdditive": 0.05
+    }
   },
   {
-    "id": "an",
     "code": "AN",
-    "name": "AN",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.12,
+      "defenseBreak": 0.195,
+      "mpRecoveryPerSecond": 0.06875,
+      "actionSpeedMultiplicative": 0.15
+    }
   },
   {
-    "id": "dab",
     "code": "DaB",
-    "name": "DaB",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.21
+    }
   },
   {
-    "id": "tw",
     "code": "TW",
-    "name": "TW",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.2,
+      "shield": 0.2,
+      "mpRecoveryPerSecond": 0.01875,
+      "roarBlock": 1
+    }
   },
   {
-    "id": "pr",
     "code": "PR",
-    "name": "PR",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.179675,
+      "defenseBreak": 0.1,
+      "shield": 0.1504,
+      "mpRecoveryPerSecond": 0.05,
+      "actionSpeedDiminishing": 0.1,
+      "debuffCleanse": 2,
+      "superArmor": 1
+    }
   },
   {
-    "id": "fb",
     "code": "FB",
-    "name": "FB",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.195
+    }
   },
   {
-    "id": "rh",
     "code": "RH",
-    "name": "RH",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.2,
+      "attackReduction": 0.225,
+      "resistanceReduction": 150
+    }
   },
   {
-    "id": "ni",
     "code": "NI",
-    "name": "NI",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.1,
+      "debuff": 0.12,
+      "shield": 0.045,
+      "resistanceReduction": 150,
+      "mpRecoveryPerSecond": 0.03636363636363636
+    }
   },
   {
-    "id": "re",
     "code": "RE",
-    "name": "RE",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.15,
+      "debuff": 0.1928816,
+      "defenseBreak": 0.1,
+      "resistanceReduction": 150,
+      "actionSpeedMultiplicative": 0.1
+    }
   },
   {
-    "id": "cu",
     "code": "CU",
-    "name": "CU",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.2,
+      "shield": 0.3
+    }
   },
   {
-    "id": "ce",
     "code": "CE",
-    "name": "CE",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.12,
+      "debuff": 0.12,
+      "shield": 0.2,
+      "resistanceReduction": 150,
+      "debuffCleanse": 1,
+      "superArmor": 2
+    }
   },
   {
-    "id": "cs",
     "code": "CS",
-    "name": "CS",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.2
+    }
   },
   {
-    "id": "ca",
     "code": "CA",
-    "name": "CA",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.2,
+      "roarBlock": 1,
+      "debuffCleanse": 1
+    }
   },
   {
-    "id": "cc",
     "code": "CC",
-    "name": "CC",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.2,
+      "shield": 0.5,
+      "attackReduction": 0.2,
+      "actionSpeedMultiplicative": 0.08,
+      "roarBlock": 1,
+      "debuffCleanse": 1
+    }
   },
   {
-    "id": "fp",
     "code": "FP",
-    "name": "FP",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.2
+    },
+    "skillVersions": {
+      "FP.FatalShotConverted": {
+        "normal": {
+          "effects": {
+            "actionSpeedMultiplicative": 0.18
+          }
+        },
+        "converted": {
+          "effects": {}
+        }
+      }
+    }
   },
   {
-    "id": "cet",
     "code": "CeT",
-    "name": "CeT",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.2,
+      "mpRecoveryPerSecond": 0.0109,
+      "superArmor": 3
+    },
+    "skillVersions": {
+      "CeT.TacticalFieldConverted": {
+        "normal": {
+          "effects": {
+            "shield": 0.2
+          }
+        },
+        "converted": {
+          "effects": {
+            "shield": 0.4,
+            "bossDamageAdditive": 0.12
+          }
+        }
+      }
+    }
   },
   {
-    "id": "dia",
     "code": "DiA",
-    "name": "DiA",
     "enabled": true,
-    "uniquenessGroup": "green-control"
+    "uniquenessGroup": "green-control",
+    "effects": {
+      "buff": 0.2544,
+      "defenseBreak": 0.15,
+      "shield": 0.2,
+      "cooldownAcceleration": 0.2,
+      "resistanceReduction": 150,
+      "mpRecoveryPerSecond": 0.2121212121,
+      "actionSpeedMultiplicative": 0.1,
+      "debuffCleanse": 3,
+      "superArmor": 3
+    }
   },
   {
-    "id": "vi",
     "code": "VI",
-    "name": "VI",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.1925,
+      "resistanceReduction": 150,
+      "actionSpeedMultiplicative": 0.1
+    }
   },
   {
-    "id": "br",
     "code": "BR",
-    "name": "BR",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.1925
+    }
   },
   {
-    "id": "sh",
     "code": "SH",
-    "name": "SH",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.07,
+      "defenseBreak": 0.1925
+    },
+    "skillVersions": {
+      "SH.NecromancyConverted": {
+        "normal": {
+          "effects": {
+            "buff": 0.05
+          }
+        },
+        "converted": {
+          "effects": {
+            "buff": 0.06
+          }
+        }
+      }
+    }
   },
   {
-    "id": "su",
     "code": "SU",
-    "name": "SU",
     "enabled": true,
-    "uniquenessGroup": "green-control"
+    "uniquenessGroup": "green-control",
+    "effects": {
+      "buff": 0.2544,
+      "defenseBreak": 0.15,
+      "shield": 0.28,
+      "cooldownAcceleration": 0.2,
+      "resistanceReduction": 150,
+      "mpRecoveryPerSecond": 0.21939393939393925,
+      "actionSpeedMultiplicative": 0.1,
+      "debuffCleanse": 3,
+      "superArmor": 3
+    }
   },
   {
-    "id": "es",
     "code": "ES",
-    "name": "ES",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.1,
+      "debuff": 0.08,
+      "defenseBreak": 0.2,
+      "attackReduction": -0.1,
+      "resistanceReduction": 100,
+      "actionSpeedDiminishing": 0.03
+    },
+    "skillVersions": {
+      "ES.WarPreludeConverted": {
+        "normal": {
+          "effects": {
+            "debuffCleanse": 3
+          }
+        },
+        "converted": {
+          "effects": {
+            "shield": 0.15
+          }
+        }
+      }
+    }
   },
   {
-    "id": "fl",
     "code": "FL",
-    "name": "FL",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.2
+    }
   },
   {
-    "id": "bq",
     "code": "BQ",
-    "name": "BQ",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.2,
+      "attackReduction": 0.4,
+      "resistanceReduction": 500
+    }
   },
   {
-    "id": "ad",
     "code": "AD",
-    "name": "AD",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.05,
+      "bossDamageAdditive": 0.03,
+      "debuff": 0.07,
+      "defenseBreak": 0.2,
+      "shield": 0.2,
+      "actionSpeedMultiplicative": 0.1,
+      "debuffCleanse": 1
+    }
   },
   {
-    "id": "db",
     "code": "DB",
-    "name": "DB",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.2,
+      "actionSpeedDiminishing": 0.2
+    }
   },
   {
-    "id": "dn",
     "code": "DN",
-    "name": "DN",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.0507,
+      "defenseBreak": 0.1
+    },
+    "skillVersions": {
+      "DN.FieldPowerConverted": {
+        "normal": {
+          "effects": {
+            "buff": 0.115,
+            "shield": 0.138
+          }
+        },
+        "converted": {
+          "effects": {
+            "buff": 0.092,
+            "critDamageAdditive": 0.115
+          }
+        }
+      }
+    }
   },
   {
-    "id": "mp",
     "code": "MP",
-    "name": "MP",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12
+    },
+    "skillVersions": {
+      "MP.MindBreakConverted": {
+        "normal": {
+          "effects": {
+            "magicalAttackReduction": 0.28
+          }
+        },
+        "converted": {
+          "effects": {
+            "defenseBreak": 0.196
+          }
+        }
+      }
+    }
   },
   {
-    "id": "om",
     "code": "OM",
-    "name": "OM",
     "enabled": true,
-    "uniquenessGroup": "green-control"
+    "uniquenessGroup": "green-control",
+    "effects": {
+      "buff": 0.2544,
+      "defenseBreak": 0.15,
+      "shield": 0.24,
+      "attackReduction": 0.2,
+      "cooldownAcceleration": 0.2,
+      "resistanceReduction": 150,
+      "mpRecoveryPerSecond": 0.2,
+      "actionSpeedMultiplicative": 0.1,
+      "debuffCleanse": 3,
+      "superArmor": 3
+    }
   },
   {
-    "id": "ct",
     "code": "CT",
-    "name": "CT",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.2096,
+      "attackReduction": 0.1
+    }
   },
   {
-    "id": "in",
     "code": "IN",
-    "name": "IN",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.2
+    }
   },
   {
-    "id": "da",
     "code": "DA",
-    "name": "DA",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.2
+    }
   },
   {
-    "id": "de",
     "code": "DE",
-    "name": "DE",
     "enabled": true,
-    "uniquenessGroup": "green-control"
+    "uniquenessGroup": "green-control",
+    "effects": {
+      "buff": 0.2544,
+      "defenseBreak": 0.15,
+      "shield": 0.2,
+      "cooldownAcceleration": 0.2,
+      "resistanceReduction": 150,
+      "mpRecoveryPerSecond": 0.2,
+      "actionSpeedMultiplicative": 0.1,
+      "roarBlock": 2,
+      "debuffCleanse": 3,
+      "superArmor": 3
+    }
   },
   {
-    "id": "tb",
     "code": "TB",
-    "name": "TB",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.1,
+      "debuff": 0.08,
+      "defenseBreak": 0.1,
+      "resistanceReduction": 100
+    }
   },
   {
-    "id": "bma",
     "code": "BMa",
-    "name": "BMa",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.2
+    }
   },
   {
-    "id": "mn",
     "code": "MN",
-    "name": "MN",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.2,
+      "resistanceReduction": 120
+    }
   },
   {
-    "id": "po",
     "code": "PO",
-    "name": "PO",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.08,
+      "debuff": 0.08,
+      "defenseBreak": 0.2,
+      "shield": 0.03,
+      "superArmor": 1
+    }
   },
   {
-    "id": "ri",
     "code": "RI",
-    "name": "RI",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.2,
+      "mpRecoveryPerSecond": 0.0263
+    }
   },
   {
-    "id": "bl",
     "code": "BL",
-    "name": "BL",
     "enabled": true,
-    "uniquenessGroup": "green-control"
+    "uniquenessGroup": "green-control",
+    "effects": {
+      "buff": 0.2544,
+      "defenseBreak": 0.15,
+      "shield": 0.28,
+      "cooldownAcceleration": 0.2,
+      "resistanceReduction": 150,
+      "mpRecoveryPerSecond": 0.203030303,
+      "actionSpeedMultiplicative": 0.1,
+      "debuffCleanse": 3,
+      "superArmor": 3
+    }
   },
   {
-    "id": "he",
     "code": "HE",
-    "name": "HE",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "multiplicativeCritDamage": 0.16,
+      "defenseBreak": 0.2,
+      "resistanceReduction": 100
+    }
   },
   {
-    "id": "bi",
     "code": "BI",
-    "name": "BI",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.1319,
+      "defenseBreak": 0.2,
+      "attackReduction": 0.13,
+      "mpRecoveryPerSecond": 0.1
+    }
   },
   {
-    "id": "ew",
     "code": "EW",
-    "name": "EW",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.2,
+      "resistanceReduction": 100,
+      "mpRecoveryPerSecond": 0.00625,
+      "debuffCleanse": 1
+    }
   },
   {
-    "id": "rs",
     "code": "RS",
-    "name": "RS",
     "enabled": true,
-    "uniquenessGroup": "green-control"
+    "uniquenessGroup": "green-control",
+    "effects": {
+      "buff": 0.2544,
+      "defenseBreak": 0.15,
+      "shield": 0.2,
+      "attackReduction": 0.15,
+      "cooldownAcceleration": 0.2,
+      "cooldownReductionSeconds": 1,
+      "resistanceReduction": 150,
+      "mpRecoveryPerSecond": 0.2,
+      "actionSpeedMultiplicative": 0.1,
+      "debuffCleanse": 3,
+      "superArmor": 3
+    }
   },
   {
-    "id": "nl",
     "code": "NL",
-    "name": "NL",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.2,
+      "defenseBreak": 0.1
+    }
   },
   {
-    "id": "tp",
     "code": "TP",
-    "name": "TP",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.2
+    }
   },
   {
-    "id": "li",
     "code": "LI",
-    "name": "LI",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "bossDamageAdditive": 0.08,
+      "debuff": 0.18,
+      "defenseBreak": 0.07
+    }
   },
   {
-    "id": "cel",
     "code": "CeL",
-    "name": "CeL",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "buff": 0.166,
+      "debuff": 0.04,
+      "defenseBreak": 0.15,
+      "shield": 0.25,
+      "mpRecoveryPerSecond": 0.07,
+      "roarBlock": 2,
+      "debuffCleanse": 3
+    }
   },
   {
-    "id": "np",
     "code": "NP",
-    "name": "NP",
     "enabled": true,
-    "uniquenessGroup": "green-control"
+    "uniquenessGroup": "green-control",
+    "effects": {
+      "buff": 0.2544,
+      "defenseBreak": 0.15,
+      "shield": 0.2,
+      "cooldownAcceleration": 0.2,
+      "resistanceReduction": 150,
+      "mpRecoveryPerSecond": 0.2,
+      "actionSpeedMultiplicative": 0.1,
+      "debuffCleanse": 3,
+      "superArmor": 3
+    }
   },
   {
-    "id": "mo",
     "code": "MO",
-    "name": "MO",
-    "enabled": true
-  },
-  {
-    "id": "gb",
-    "code": "GB",
-    "name": "GB",
-    "enabled": true
-  },
-  {
-    "id": "av",
-    "code": "AV",
-    "name": "AV",
     "enabled": true,
-    "uniquenessGroup": "green-control"
+    "effects": {
+      "buff": 0.2,
+      "resistanceReduction": 100
+    }
   },
   {
-    "id": "ac",
+    "code": "GB",
+    "enabled": true,
+    "effects": {
+      "buff": 0.2,
+      "resistanceReduction": 100
+    }
+  },
+  {
+    "code": "AV",
+    "enabled": true,
+    "uniquenessGroup": "green-control",
+    "effects": {
+      "buff": 0.2544,
+      "defenseBreak": 0.15,
+      "shield": 0.262,
+      "cooldownAcceleration": 0.2,
+      "resistanceReduction": 150,
+      "mpRecoveryPerSecond": 0.2,
+      "actionSpeedMultiplicative": 0.1,
+      "debuffCleanse": 3,
+      "superArmor": 3
+    }
+  },
+  {
     "code": "AC",
-    "name": "AC",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.2,
+      "debuffCleanse": 3
+    }
   },
   {
-    "id": "mi",
     "code": "MI",
-    "name": "MI",
-    "enabled": true
+    "enabled": true,
+    "effects": {
+      "debuff": 0.125,
+      "defenseBreak": 0.2,
+      "resistanceReduction": 125
+    }
+  },
+  {
+    "code": "EX",
+    "enabled": true,
+    "effects": {
+      "debuff": 0.12,
+      "defenseBreak": 0.2,
+      "resistanceReduction": 100
+    }
   }
 ]

@@ -1,3 +1,4 @@
+import { buildClassData } from "./class-data.mjs";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -26,6 +27,7 @@ async function readSourceData() {
     key,
     await read(`data/${file}`),
   ])));
+  Object.assign(expected, buildClassData(expected));
   const mapping = expected.mapping;
   const catalogFiles = [...new Set([...mapping.selections.map((entry) => entry.catalogFile), mapping.magicStoneSelections.catalogFile])];
   expected.catalogs = Object.fromEntries(await Promise.all(catalogFiles.map(async (file) => [file, await read(`data/${file}`)])));

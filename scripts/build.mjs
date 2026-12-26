@@ -1,3 +1,4 @@
+import { buildClassData } from "./class-data.mjs";
 import { readSitePage } from './site-shell.mjs';
 import { seasonalStylesheetLink } from './theme-resources.mjs';
 import { shareSimulatorCss, integrateThemes } from './site-resources.mjs';
@@ -44,6 +45,7 @@ const bundledData = Object.fromEntries(await Promise.all(Object.entries(GAME_DAT
   key,
   JSON.parse(await readFile(join(root, "data", file), "utf8")),
 ])));
+Object.assign(bundledData, buildClassData(bundledData));
 const mapping = bundledData.mapping;
 const catalogFiles = [...new Set([...mapping.selections.map((entry) => entry.catalogFile), mapping.magicStoneSelections.catalogFile])];
 bundledData.catalogs = Object.fromEntries(await Promise.all(catalogFiles.map(async (file) => [

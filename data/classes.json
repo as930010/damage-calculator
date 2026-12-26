@@ -1,726 +1,2112 @@
 {
   "schemaVersion": 2,
-  "dataUpdatedAt": "2026-09-25",
+  "dataUpdatedAt": "2026-12-26",
+  "methods": {
+    "diminishing": "遞減+",
+    "nonDiminishing": "非遞減+",
+    "multiplicative": "乘算x"
+  },
   "classes": [
     {
       "id": "KE",
-      "name": "KE",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 580,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 8,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "multiplicative",
+          "valuePct": 20
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 20
+        }
+      ],
+      "spiritRecord": {
+        "branch": "1支線",
+        "traits": [
+          "原始行動",
+          "貫徹正義的人"
+        ]
+      }
     },
     {
       "id": "RM",
-      "name": "RM",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 590
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 0,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [
+        20
+      ],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "multiplicative",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "2支線",
+        "traits": [
+          "屬性鍛鍊者",
+          "魔法特化"
+        ]
+      }
     },
     {
       "id": "IM",
-      "name": "IM",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 590,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 20,
+      "bossDamagePct": 20,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "diminishing",
+          "valuePct": 23
+        },
+        {
+          "id": "crit-2",
+          "method": "nonDiminishing",
+          "valuePct": 20
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "diminishing",
+          "valuePct": 23
+        }
+      ],
+      "spiritRecord": {
+        "branch": "3支線",
+        "traits": [
+          "警覺",
+          "巨人審判者"
+        ]
+      }
     },
     {
       "id": "GE",
-      "name": "GE",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 590
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 20,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "4支線",
+        "traits": [
+          "敏銳",
+          "貫徹正義的人"
+        ]
+      }
     },
     {
       "id": "AS",
-      "name": "AS",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 580
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 0,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "1支線",
+        "traits": [
+          "探索之人",
+          "屬性鍛鍊者"
+        ]
+      }
     },
     {
       "id": "OZ",
-      "name": "OZ",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 590
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 0,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "2支線",
+        "traits": [
+          "魔力守護",
+          "渴求"
+        ]
+      }
     },
     {
       "id": "MM",
-      "name": "MM",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 590,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 27,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "3支線",
+        "traits": [
+          "物理特化",
+          "時空"
+        ]
+      }
     },
     {
       "id": "LA",
-      "name": "LA",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 580,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 0,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [
+        5
+      ],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "4支線",
+        "traits": [
+          "探索之人",
+          "渴求"
+        ]
+      }
     },
     {
       "id": "AN",
-      "name": "AN",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 590,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 50,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "diminishing",
+          "valuePct": 20
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "diminishing",
+          "valuePct": 20
+        }
+      ],
+      "spiritRecord": {
+        "branch": "1支線",
+        "traits": [
+          "精靈的守護",
+          "警覺"
+        ]
+      }
     },
     {
       "id": "DaB",
-      "name": "DaB",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 580
       },
-      "critDamagePassivePct": 30
+      "critDamagePassivePct": 30,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "2支線",
+        "traits": [
+          "精靈的守護",
+          "敏銳"
+        ]
+      }
     },
     {
       "id": "TW",
-      "name": "TW",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 590,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 30,
+      "bossDamagePct": 10,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "3支線",
+        "traits": [
+          "精靈的守護",
+          "物理特化"
+        ]
+      }
     },
     {
       "id": "PR",
-      "name": "PR",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 580
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 48,
+      "bossDamagePct": 24,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "4支線",
+        "traits": [
+          "精靈的守護",
+          "魔法特化"
+        ]
+      }
     },
     {
       "id": "FB",
-      "name": "FB",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 590,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 20,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "1支線",
+        "traits": [
+          "原始行動",
+          "警覺"
+        ]
+      }
     },
     {
       "id": "RH",
-      "name": "RH",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 580
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 10,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "multiplicative",
+          "valuePct": 20
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 20
+        }
+      ],
+      "spiritRecord": {
+        "branch": "2支線",
+        "traits": [
+          "魔法特化",
+          "動武"
+        ]
+      }
     },
     {
       "id": "NI",
-      "name": "NI",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 590
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 10,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "multiplicative",
+          "valuePct": 20
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 20
+        }
+      ],
+      "spiritRecord": {
+        "branch": "3支線",
+        "traits": [
+          "痛也沒關係",
+          "巨人審判者"
+        ]
+      }
     },
     {
       "id": "RE",
-      "name": "RE",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 580,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 20,
+      "bossDamagePct": 20,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "4支線",
+        "traits": [
+          "渴求",
+          "物理特化"
+        ]
+      }
     },
     {
       "id": "CU",
-      "name": "CU",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 590
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 15,
+      "bossDamagePct": 15,
+      "multiplicativeCritDamagePct": [
+        5
+      ],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "diminishing",
+          "valuePct": 20
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "spiritRecord": {
+        "branch": "1支線",
+        "traits": [
+          "納斯德研究",
+          "敏銳"
+        ]
+      }
     },
     {
       "id": "CE",
-      "name": "CE",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 590,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 0,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "spiritRecord": {
+        "branch": "2支線",
+        "traits": [
+          "納斯德研究",
+          "探索之人"
+        ]
+      }
     },
     {
       "id": "CS",
-      "name": "CS",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 590
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 15,
+      "bossDamagePct": 20,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "diminishing",
+          "valuePct": 20
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "spiritRecord": {
+        "branch": "3支線",
+        "traits": [
+          "納斯德研究",
+          "戰場的天使"
+        ]
+      }
     },
     {
       "id": "CA",
-      "name": "CA",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 590,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 20,
+      "bossDamagePct": 12,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "spiritRecord": {
+        "branch": "4支線",
+        "traits": [
+          "敏銳",
+          "扭曲的視線"
+        ]
+      }
     },
     {
       "id": "CC",
-      "name": "CC",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 580,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 0,
+      "bossDamagePct": 20,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "1支線",
+        "traits": [
+          "貫徹正義的人",
+          "屬性鍛鍊者"
+        ]
+      }
     },
     {
       "id": "FP",
-      "name": "FP",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 580
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 10,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "diminishing",
+          "valuePct": 10
+        },
+        {
+          "id": "crit-2",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "2支線",
+        "traits": [
+          "警覺",
+          "魔法特化"
+        ]
+      }
     },
     {
       "id": "CeT",
-      "name": "CeT",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 580
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 0,
+      "bossDamagePct": 10,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "3支線",
+        "traits": [
+          "探索之人",
+          "巨人審判者"
+        ]
+      }
     },
     {
       "id": "DiA",
-      "name": "DiA",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 580,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 0,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "4支線",
+        "traits": [
+          "痛也沒關係",
+          "戰場的天使"
+        ]
+      }
     },
     {
       "id": "VI",
-      "name": "VI",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 580,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 15,
+      "bossDamagePct": 15,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "spiritRecord": {
+        "branch": "1支線",
+        "traits": [
+          "貫徹正義的人",
+          "貫徹的腳步"
+        ]
+      }
     },
     {
       "id": "BR",
-      "name": "BR",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 590
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 20,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "spiritRecord": {
+        "branch": "2支線",
+        "traits": [
+          "渴求",
+          "富足的腳步"
+        ]
+      }
     },
     {
       "id": "SH",
-      "name": "SH",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 590,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 20,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "spiritRecord": {
+        "branch": "3支線",
+        "traits": [
+          "魔力守護",
+          "熟練的腳步"
+        ]
+      }
     },
     {
       "id": "SU",
-      "name": "SU",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 580
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 25,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "spiritRecord": {
+        "branch": "4支線",
+        "traits": [
+          "痛也沒關係",
+          "交流的腳步"
+        ]
+      }
     },
     {
       "id": "ES",
-      "name": "ES",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 580,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 16,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "diminishing",
+          "valuePct": 10
+        },
+        {
+          "id": "crit-2",
+          "method": "multiplicative",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "diminishing",
+          "valuePct": 10
+        },
+        {
+          "id": "ext-2",
+          "method": "multiplicative",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "1支線",
+        "traits": [
+          "原始行動",
+          "貫徹正義的人"
+        ]
+      }
     },
     {
       "id": "FL",
-      "name": "FL",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 590
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 15,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 20
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 12
+        }
+      ],
+      "spiritRecord": {
+        "branch": "2支線",
+        "traits": [
+          "屬性鍛鍊者",
+          "敏銳"
+        ]
+      }
     },
     {
       "id": "BQ",
-      "name": "BQ",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 590,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 15,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 18
+        },
+        {
+          "id": "crit-2",
+          "method": "multiplicative",
+          "valuePct": 5
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 20
+        },
+        {
+          "id": "ext-2",
+          "method": "multiplicative",
+          "valuePct": 5
+        }
+      ],
+      "spiritRecord": {
+        "branch": "3支線",
+        "traits": [
+          "痛也沒關係",
+          "渴求"
+        ]
+      }
     },
     {
       "id": "AD",
-      "name": "AD",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 590
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 20,
+      "bossDamagePct": 3,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "4支線",
+        "traits": [
+          "警覺",
+          "敏銳"
+        ]
+      }
     },
     {
       "id": "DB",
-      "name": "DB",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 590
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 12,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [
+        30
+      ],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "multiplicative",
+          "valuePct": 20
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 20
+        }
+      ],
+      "spiritRecord": {
+        "branch": "1支線",
+        "traits": [
+          "魔法特化",
+          "動武"
+        ]
+      }
     },
     {
       "id": "DN",
-      "name": "DN",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 590,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 60,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "multiplicative",
+          "valuePct": 21
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "2支線",
+        "traits": [
+          "探索之人",
+          "納斯德研究"
+        ]
+      }
     },
     {
       "id": "MP",
-      "name": "MP",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 590
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 15,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [
+        15
+      ],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "3支線",
+        "traits": [
+          "時空",
+          "渴求"
+        ]
+      }
     },
     {
       "id": "OM",
-      "name": "OM",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 580,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 10,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "multiplicative",
+          "valuePct": 20
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 20
+        }
+      ],
+      "spiritRecord": {
+        "branch": "4支線",
+        "traits": [
+          "探索之人",
+          "物理特化"
+        ]
+      }
     },
     {
       "id": "CT",
-      "name": "CT",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 580,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 23,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [
+        23
+      ],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "diminishing",
+          "valuePct": 23
+        },
+        {
+          "id": "crit-2",
+          "method": "diminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "diminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "1支線",
+        "traits": [
+          "魔族",
+          "物理特化"
+        ]
+      }
     },
     {
       "id": "IN",
-      "name": "IN",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 580
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 25,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [
+        23
+      ],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "diminishing",
+          "valuePct": 23
+        },
+        {
+          "id": "crit-2",
+          "method": "diminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "diminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "2支線",
+        "traits": [
+          "魔族",
+          "敏銳"
+        ]
+      }
     },
     {
       "id": "DA",
-      "name": "DA",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 590,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 12,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [
+        23
+      ],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "diminishing",
+          "valuePct": 23
+        },
+        {
+          "id": "crit-2",
+          "method": "diminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "3支線",
+        "traits": [
+          "魔族",
+          "渴求"
+        ]
+      }
     },
     {
       "id": "DE",
-      "name": "DE",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 580
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 0,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [
+        23
+      ],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "diminishing",
+          "valuePct": 23
+        },
+        {
+          "id": "crit-2",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "4支線",
+        "traits": [
+          "魔族",
+          "痛也沒關係"
+        ]
+      }
     },
     {
       "id": "TB",
-      "name": "TB",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 580,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 10,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [
+        10
+      ],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "diminishing",
+          "valuePct": 21
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "diminishing",
+          "valuePct": 21
+        }
+      ],
+      "spiritRecord": {
+        "branch": "1支線",
+        "traits": [
+          "敏銳",
+          "巨人審判者"
+        ]
+      }
     },
     {
       "id": "BMa",
-      "name": "BMa",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 580,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 10,
+      "bossDamagePct": 15,
+      "multiplicativeCritDamagePct": [
+        10
+      ],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "multiplicative",
+          "valuePct": 24
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 24
+        }
+      ],
+      "spiritRecord": {
+        "branch": "2支線",
+        "traits": [
+          "物理特化",
+          "渴求"
+        ]
+      }
     },
     {
       "id": "MN",
-      "name": "MN",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 580
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 0,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [
+        10,
+        15
+      ],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "3支線",
+        "traits": [
+          "警覺",
+          "戰場的天使"
+        ]
+      }
     },
     {
       "id": "PO",
-      "name": "PO",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 580
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 20,
+      "bossDamagePct": 10,
+      "multiplicativeCritDamagePct": [
+        10
+      ],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "4支線",
+        "traits": [
+          "機械工學",
+          "探索之人"
+        ]
+      }
     },
     {
       "id": "RI",
-      "name": "RI",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 590,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 20,
+      "bossDamagePct": 10,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "spiritRecord": {
+        "branch": "1支線",
+        "traits": [
+          "貫徹正義的人",
+          "巨人審判者"
+        ]
+      }
     },
     {
       "id": "BL",
-      "name": "BL",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 580
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 25,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "spiritRecord": {
+        "branch": "2支線",
+        "traits": [
+          "魔法特化",
+          "痛也沒關係"
+        ]
+      }
     },
     {
       "id": "HE",
-      "name": "HE",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 590
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 0,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [
+        28
+      ],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "spiritRecord": {
+        "branch": "3支線",
+        "traits": [
+          "時空",
+          "渴求"
+        ]
+      }
     },
     {
       "id": "BI",
-      "name": "BI",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 580,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 27,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 23
+        }
+      ],
+      "spiritRecord": {
+        "branch": "4支線",
+        "traits": [
+          "渴求",
+          "扭曲的視線"
+        ]
+      }
     },
     {
       "id": "EW",
-      "name": "EW",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 590,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 15,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [
+        20
+      ],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "1支線",
+        "traits": [
+          "動武",
+          "敏銳"
+        ]
+      }
     },
     {
       "id": "RS",
-      "name": "RS",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 580
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 20,
+      "bossDamagePct": 10,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "diminishing",
+          "valuePct": 20
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "diminishing",
+          "valuePct": 20
+        }
+      ],
+      "spiritRecord": {
+        "branch": "2支線",
+        "traits": [
+          "魔力守護",
+          "痛也沒關係"
+        ]
+      }
     },
     {
       "id": "NL",
-      "name": "NL",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 590,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 15,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "3支線",
+        "traits": [
+          "物理特化",
+          "菈比的朋友"
+        ]
+      }
     },
     {
       "id": "TP",
-      "name": "TP",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 590
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 20,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "4支線",
+        "traits": [
+          "魔法特化",
+          "調皮王"
+        ]
+      }
     },
     {
       "id": "LI",
-      "name": "LI",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 590,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 20,
+      "bossDamagePct": 8,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "diminishing",
+          "valuePct": 20
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "diminishing",
+          "valuePct": 20
+        }
+      ],
+      "spiritRecord": {
+        "branch": "1支線",
+        "traits": [
+          "警覺",
+          "物理特化"
+        ]
+      }
     },
     {
       "id": "CEL",
-      "name": "CEL",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 590
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 20,
+      "bossDamagePct": 25,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "multiplicative",
+          "valuePct": 20
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "multiplicative",
+          "valuePct": 20
+        }
+      ],
+      "spiritRecord": {
+        "branch": "2支線",
+        "traits": [
+          "探索之人",
+          "巨人審判者"
+        ]
+      }
     },
     {
       "id": "NP",
-      "name": "NP",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 580,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 25,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "3支線",
+        "traits": [
+          "痛也沒關係",
+          "敏銳"
+        ]
+      }
     },
     {
       "id": "MO",
-      "name": "MO",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 590
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 15,
+      "bossDamagePct": 15,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "4支線",
+        "traits": [
+          "巨人審判者",
+          "扭曲的視線"
+        ]
+      }
     },
     {
       "id": "GB",
-      "name": "GB",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 590,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 20,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "1支線",
+        "traits": [
+          "納斯德研究",
+          "巨人審判者"
+        ]
+      }
     },
     {
       "id": "AV",
-      "name": "AV",
       "attackType": "physical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 580,
         "magical": 400
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 25,
+      "bossDamagePct": 15,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "diminishing",
+          "valuePct": 5
+        },
+        {
+          "id": "crit-2",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        },
+        {
+          "id": "ext-2",
+          "method": "diminishing",
+          "valuePct": 5
+        }
+      ],
+      "spiritRecord": {
+        "branch": "2支線",
+        "traits": [
+          "物理特化",
+          "痛也沒關係"
+        ]
+      }
     },
     {
       "id": "AC",
-      "name": "AC",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 590
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 26,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "3支線",
+        "traits": [
+          "魔法特化",
+          "敏銳"
+        ]
+      }
     },
     {
       "id": "MI",
-      "name": "MI",
       "attackType": "magical",
       "active": true,
-      "calculationReady": true,
       "attackCoefficients": {
         "physical": 400,
         "magical": 590
       },
-      "critDamagePassivePct": 0
+      "critDamagePassivePct": 24,
+      "bossDamagePct": 12.5,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "4支線",
+        "traits": [
+          "渴求",
+          "扭曲的視線"
+        ]
+      }
+    },
+    {
+      "id": "EX",
+      "attackType": "physical",
+      "active": true,
+      "attackCoefficients": {
+        "physical": 590,
+        "magical": 400
+      },
+      "critDamagePassivePct": 0,
+      "bossDamagePct": 0,
+      "multiplicativeCritDamagePct": [],
+      "critRate": [
+        {
+          "id": "crit-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "extremization": [
+        {
+          "id": "ext-1",
+          "method": "nonDiminishing",
+          "valuePct": 15
+        }
+      ],
+      "spiritRecord": {
+        "branch": "1支線",
+        "traits": []
+      }
     }
   ]
 }

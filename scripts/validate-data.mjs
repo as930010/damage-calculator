@@ -1,5 +1,6 @@
 import { parseClassCombatEffects } from '../calculation/class-effects.ts';
 import { parseCoreCatalog, parseSkillReferenceCatalog } from '../features/buff-simulator/frontend/data-loader.ts';
+import { buildBuffClassData } from '../features/buff-simulator/scripts/class-data.mjs';
 import { readdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
@@ -49,13 +50,11 @@ const requiredFields = {
   "data/accessory-special-effects.json": ["schemaVersion", "groups"],
   "data/armor-appraisals.json": ["schemaVersion", "options", "slots"],
   "data/atma-effects.json": ["schemaVersion", "activeWhenPieceCountEquals", "rules"],
-  "data/attack-parameters.json": ["schemaVersion", "classes", "weaponEnhancementFactors"],
+  "data/attack-parameters.json": ["schemaVersion", "weaponEnhancementFactors"],
   "data/attributes.json": ["schemaVersion", "attributes"],
   "data/chip-slots.json": ["schemaVersion", "slots"],
   "data/circuit-board-rules.json": ["schemaVersion", "statKeyByAttributeName", "inputs"],
-  "data/class-combat-effects.json": ["schemaVersion", "methods", "classes"],
-  "data/class-damage-passives.json": ["schemaVersion", "critDamagePctByClass", "bossDamagePctByClass", "multiplicativeCritDamagePctByClass"],
-  "data/classes.json": ["schemaVersion", "classes"],
+  "data/classes.json": ["schemaVersion", "methods", "classes"],
   "data/color-set-effects.json": ["schemaVersion", "settingKey", "options"],
   "data/combat-rate-source-rules.json": ["schemaVersion", "sources"],
   "data/equipment-layout.json": ["schemaVersion", "groups", "slots"],
@@ -98,7 +97,7 @@ for (const [name, fields] of Object.entries(requiredFields)) {
   const schemaVersion2Files = new Set([
     "data/accessory-special-effects.json", "data/armor-appraisals.json", "data/atma-effects.json",
     "data/attack-parameters.json", "data/attributes.json", "data/circuit-board-rules.json",
-    "data/class-combat-effects.json", "data/class-damage-passives.json", "data/classes.json",
+    "data/classes.json",
     "data/color-set-effects.json", "data/combat-rate-source-rules.json", "data/equipment/chips.json",
     "data/equipment/right-ice-set-effects.json", "data/giant-magic-stones.json", "data/innerwear-rules.json",
     "data/master-beast-effects.json", "data/nephron-armor-rules.json", "data/other-effect-options.json",
@@ -166,76 +165,47 @@ for (const [name, document] of documents) {
   visitArrays(document, name);
 }
 
-const classes = documents.get("data/classes.json")?.classes;
-const classIds = new Set(Array.isArray(classes) ? classes.map((entry) => entry.id) : []);
-if (!Array.isArray(classes) || classIds.size !== classes.length) errors.push("data/classes.json: 職業清單缺少 id 或有重複 id。");
-
-for (const classId of classIds) {
-  for (const file of ["data/attack-parameters.json", "data/class-combat-effects.json", "data/class-damage-passives.json"]) {
-    const document = documents.get(file);
-    const section = file === "data/attack-parameters.json" ? document?.classes
-      : file === "data/class-combat-effects.json" ? document?.classes
-        : document?.critDamagePctByClass;
-    if (!section || !(classId in section)) errors.push(`${file}: 缺少職業 ${classId} 的資料。`);
-  }
-}
-
-// Class selection and branch eligibility must describe the same complete roster.
+const roster = documents.get('data/classes.json');
 const spirit = documents.get('data/spirit-record-effects.json');
-const spiritClasses = spirit?.classSelectors?.classes;
-if (Array.isArray(spiritClasses) && Array.isArray(spirit?.branchBonuses)) {
-  const codes = spiritClasses.map(entry => entry.classCode);
-  if (new Set(codes).size !== codes.length || codes.length !== classIds.size || codes.some(code => !classIds.has(code))) errors.push('賦靈錄職業選項必須完整且不重複地涵蓋所有職業。');
-  const branches = spirit.branchBonuses.map(bonus => bonus.name);
-  if (new Set(branches).size !== branches.length || spiritClasses.some(entry => !branches.includes(entry.branch))) errors.push('賦靈錄支線名稱重複或職業支線未定義。');
-  for (const bonus of spirit.branchBonuses) {
-    const expected = spiritClasses.filter(entry => entry.branch === bonus.name).map(entry => entry.classCode);
-    const actual = bonus.eligibleClasses;
-    if (!Array.isArray(actual) || new Set(actual).size !== actual.length || actual.length !== expected.length || expected.some(code => !actual.includes(code))) errors.push('賦靈錄加成 ' + bonus.name + ' 的適用職業與職業選項支線不一致。');
-  }
-}
+const branches = spirit?.branchBonuses?.map(bonus => bonus.name) ?? [];
+if (!branches.length || new Set(branches).size !== branches.length) errors.push('賦靈錄支線缺少設定或名稱重複。');
 
-const combatFile = 'data/class-combat-effects.json';
-const combat = documents.get(combatFile);
-if (combat) {
-  try { parseClassCombatEffects(combat); }
-  catch (error) {
-    const field = error.message.split(' ')[0];
-    const keys = field.replace(/\[(\d+)\]/g, '.$1').split('.');
-    const value = keys.reduce((obj, key) => obj?.[key], combat);
-    if (field.endsWith('.valuePct')) invalidValue(combatFile + ' ' + field, value);
-    else errors.push(combatFile + ' 請檢查職業、效果 ID 與計算方式。' + error.message);
-  }
-  for (const id of Object.keys(combat.classes ?? {})) {
-    if (!classIds.has(id)) errors.push(combatFile + ' 包含未知職業 ' + id + '。');
-  }
-}
-
-const classDamagePassives = documents.get("data/class-damage-passives.json");
-if (classDamagePassives) {
-  for (const field of ["critDamagePctByClass", "bossDamagePctByClass"]) {
-    const section = classDamagePassives[field];
-    if (!section || typeof section !== "object" || Array.isArray(section)) {
-      errors.push("data/class-damage-passives.json: " + field + " 必須是物件。");
+if (!Array.isArray(roster?.classes) || !roster.classes.length) {
+  errors.push('data/classes.json: 職業清單不可為空。');
+} else {
+  const seen = new Set();
+  for (const [index, row] of roster.classes.entries()) {
+    const id = row?.id;
+    if (typeof id !== 'string' || !id.trim() || id !== id.trim() || seen.has(id.toUpperCase())) {
+      errors.push('data/classes.json: 職業清單第 ' + (index + 1) + ' 筆 id 為空、格式錯誤或重複。');
       continue;
     }
-    for (const classId of classIds) if (!(classId in section)) errors.push("data/class-damage-passives.json: " + field + " 缺少職業 " + classId + "。");
-    for (const [classId, value] of Object.entries(section)) {
-      if (!classIds.has(classId)) errors.push("data/class-damage-passives.json: " + field + " 包含未知職業 " + classId + "。");
-      if (typeof value !== "number" || !Number.isFinite(value)) invalidValue('data/class-damage-passives.json ' + field + '.' + classId, value);
+    seen.add(id.toUpperCase());
+    const path = 'data/classes.json ' + id + '.';
+    if (!['physical', 'magical'].includes(row.attackType)) invalidValue(path + 'attackType', row.attackType, 'physical 或 magical');
+    if (typeof row.active !== 'boolean') invalidValue(path + 'active', row.active, 'true 或 false');
+    for (const type of ['physical', 'magical']) {
+      const value = row.attackCoefficients?.[type];
+      if (!Number.isFinite(value)) invalidValue(path + 'attackCoefficients.' + type, value);
+    }
+    for (const key of ['critDamagePassivePct', 'bossDamagePct']) {
+      if (!Number.isFinite(row[key])) invalidValue(path + key, row[key]);
+    }
+    const products = row.multiplicativeCritDamagePct;
+    if (!Array.isArray(products) || !products.every(Number.isFinite)) {
+      invalidValue(path + 'multiplicativeCritDamagePct', products, '數字陣列，例如 [10, 15] 或 []');
+    }
+    const { branch, traits } = row.spiritRecord ?? {};
+    if (!branches.includes(branch)) invalidValue(path + 'spiritRecord.branch', branch, branches.join('、'));
+    if (!Array.isArray(traits) || !traits.every(t => typeof t === 'string' && t.trim()) || new Set(traits).size !== traits.length) {
+      invalidValue(path + 'spiritRecord.traits', traits, '不重複的特性名稱陣列');
     }
   }
-  const multiplicative = classDamagePassives.multiplicativeCritDamagePctByClass;
-  if (!multiplicative || typeof multiplicative !== "object" || Array.isArray(multiplicative)) {
-    errors.push("data/class-damage-passives.json: multiplicativeCritDamagePctByClass 必須是物件。");
-  } else {
-    for (const classId of classIds) if (!(classId in multiplicative)) errors.push("data/class-damage-passives.json: multiplicativeCritDamagePctByClass 缺少職業 " + classId + "。");
-    for (const [classId, values] of Object.entries(multiplicative)) {
-      if (!classIds.has(classId)) errors.push("data/class-damage-passives.json: multiplicativeCritDamagePctByClass 包含未知職業 " + classId + "。");
-      if (!Array.isArray(values) || values.some(value => typeof value !== "number" || !Number.isFinite(value))) {
-        invalidValue('data/class-damage-passives.json multiplicativeCritDamagePctByClass.' + classId, values, '數字陣列，例如 [10, 15] 或 []');
-      }
-    }
+  try {
+    parseClassCombatEffects({ schemaVersion: roster.schemaVersion, methods: roster.methods,
+      classes: Object.fromEntries(roster.classes.map(row => [row.id, row])) });
+  } catch (error) {
+    errors.push('data/classes.json 請檢查職業、效果 ID、計算方式及數值。' + error.message);
   }
 }
 
@@ -347,12 +317,16 @@ if (weaponGrades) {
 // Use the same parser as the Buff runtime; maintenance manifests are not inputs.
 try {
   const buffRoot = join(root, 'features', 'buff-simulator', 'data');
-  const payloads = Object.fromEntries(await Promise.all(Object.entries({classes:'classes',classEffects:'class-effects',effectTypes:'effect-types',loadoutOptions:'loadout-options',calculationParameters:'calculation-parameters'})
+  const { classes, classEffects, skillReference } = buildBuffClassData(
+    await readDocument(join(buffRoot, 'classes.json')),
+    await readDocument(join(buffRoot, 'skill-reference.json')),
+  );
+  const payloads = Object.fromEntries(await Promise.all(Object.entries({effectTypes:'effect-types',loadoutOptions:'loadout-options',calculationParameters:'calculation-parameters'})
     .map(async ([key,name]) => [key, await readDocument(join(buffRoot, name+'.json'))])));
-  for (const role of payloads.classEffects.classes ?? []) {
+  for (const role of classEffects.classes) {
     const check = (effects, field) => {
       for (const [key, value] of Object.entries(effects ?? {})) {
-        const where = 'features/buff-simulator/data/class-effects.json ' + role.code + '.' + field + '.' + key;
+        const where = 'features/buff-simulator/data/classes.json ' + role.code + '.' + field + '.' + key;
         const definition = payloads.effectTypes.find(type => type.key === key);
         if (!definition) errors.push(where + ' 未定義此增益，請核對 effect-types.json 的 key。');
         else if (!Number.isFinite(value)) invalidValue(where, value);
@@ -368,7 +342,7 @@ try {
       for (const [version, entry] of Object.entries(versions)) check(entry.effects, skill + '.' + version + '.effects');
     }
   }
-  const catalog = parseCoreCatalog(payloads);
+  const catalog = parseCoreCatalog({ ...payloads, classes, classEffects });
   const gameParameters = documents.get("data/parameters.json");
   const characterBaseCritPct = gameParameters?.characterBase?.critDamagePct;
   if (payloads.calculationParameters.criticalDamage.characterBasePercent !== characterBaseCritPct
@@ -376,7 +350,7 @@ try {
     || 100 + gameParameters?.critDamageProductBasePct !== characterBaseCritPct) {
     errors.push("隊伍乘算暴傷基底必須與傷害計算機的普通角色暴傷及扣除基準一致。");
   }
-  const skills = parseSkillReferenceCatalog(await readDocument(join(buffRoot, 'skill-reference.json')), catalog.classes);
+  const skills = parseSkillReferenceCatalog(skillReference, catalog.classes);
   for (const role of skills.roles) for (const skill of role.skills) if (skill.icon) {
     if (!/^skill-icons\/[\w-]+\.png$/.test(skill.icon)) throw new Error('Invalid skill icon path');
     await readFile(join(buffRoot, skill.icon));

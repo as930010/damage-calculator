@@ -87,6 +87,12 @@ test('ordered field choices match the complete catalog and each dependent input'
         assert.deepEqual(Array.from(index.resolveFieldChoices(field, values)), [0, 71.92, 83.91, 95.86]);
         continue;
       }
+      if (gameData.spiritRecord.classSelectors.settingKeys.includes(field)) {
+        const codes = Array.from(index.resolveFieldChoices(field, values));
+        assert.deepEqual(codes, gameData.classes.classes.map(role => role.id), field + ': current roster');
+        assert.deepEqual(codes.filter(code => expected.includes(code)), expected, field + ': historical class order');
+        continue;
+      }
       const magicStoneMapping = index.equipmentMappings.get(field);
       const stoneAdditions = magicStoneMapping?.catalogFile === gameData.mapping.magicStoneSelections.catalogFile
         ? magicStoneMapping.application === 'armor'

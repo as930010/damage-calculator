@@ -1,7 +1,6 @@
-import { referenceDocument } from './balance-reference.mjs';
+import { readReferenceJson as readJson } from './balance-reference.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import publishedPassives from './fixtures/class-damage-passives-v6.03.09.json' with { type: 'json' };
 import { projectAttributes, projectCombatRates, projectDamage, resolveLoadoutSources } from '../dist/frontend/projection.js';
 import { criticalTierRate, extremizationTierRate } from '../dist/calculation/probability.js';
@@ -12,7 +11,6 @@ import { normalizePortraitAwakeningSplit } from '../dist/frontend/state.js';
 import { resolveInnerwearSources } from '../dist/calculation/innerwear.js';
 import { resolveMasterBeastEffects, resolveRightIceSetEffects, resolveSpiritRecordEffects, resolveSpiritRecordSelections } from '../dist/calculation/equipment-effects.js';
 
-const readJson = async path => referenceDocument(path, JSON.parse(await readFile(new URL(`../data/${path}`, import.meta.url), 'utf8')));
 
 async function loadData() {
   const [layout, classes, attributes, parameters, mapping, attack, innerwear, nephronArmor, appraisals, chips,
@@ -921,12 +919,14 @@ test('強/排褲不可將相同條件電路板效果重複計入，強者與排�
   assert.throws(() => projectAttributes(data, { ...validState, values: invalidChipValues }), /下衣與強\/排褲不可同時使用.*芯片/);
 });
 
-test('TB、DN、TW 與全部 60 職業的賦靈錄支線加成完整且門檻正確',async()=>{
+test('TB、DN、TW 與全部職業的賦靈錄支線加成完整且門檻正確',async()=>{
   const data=await loadData(),doc=data.spiritRecord,rows=doc.classSelectors.classes;
-  assert.equal(rows.length,60);assert.equal(new Set(rows.map(r=>r.classCode)).size,60);
+  assert.equal(rows.length,data.classes.classes.length);
+  assert.equal(new Set(rows.map(r=>r.classCode)).size,rows.length);
   assert.deepEqual([...new Set(rows.map(r=>r.classCode))].sort(),data.classes.classes.map(c=>c.id).sort());
-  const groups=['1支線','2支線','3支線','4支線'];
-  for(const group of groups){const expected=rows.filter(r=>r.branch===group).map(r=>r.classCode).sort(),bonus=doc.branchBonuses.find(b=>b.name===group);assert.equal(expected.length,15);assert.deepEqual([...bonus.eligibleClasses].sort(),expected);}
+  const groups=new Set(rows.map(row=>row.branch));
+  assert.deepEqual([...groups].sort(),doc.branchBonuses.map(b=>b.name).sort());
+  for(const group of groups){const expected=rows.filter(r=>r.branch===group).map(r=>r.classCode).sort(),bonus=doc.branchBonuses.find(b=>b.name===group);assert.deepEqual([...bonus.eligibleClasses].sort(),expected);}
   for(const job of data.classes.classes){
     const row=rows.find(r=>r.classCode===job.id);
     const same=rows.filter(r=>r.branch===row.branch).slice(0,6).map(r=>r.classCode);

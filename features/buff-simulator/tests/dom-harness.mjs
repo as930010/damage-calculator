@@ -3,9 +3,17 @@ import { readFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
 import { SourceTextModule, SyntheticModule, createContext } from 'node:vm';
 import { JSDOM, VirtualConsole } from 'jsdom';
+import { buildBuffClassData } from '../scripts/class-data.mjs';
 
 const buildRoot = new URL('../dist/', import.meta.url);
 const sourceRoot = new URL('../', import.meta.url);
+const readSource = async path => JSON.parse(await readFile(new URL('data/' + path, sourceRoot), 'utf8'));
+const generated = buildBuffClassData(await readSource('classes.json'), await readSource('skill-reference.json'));
+export function sourceData(path) {
+  const doc = { 'classes.json': generated.classes, 'class-effects.json': generated.classEffects,
+    'skill-reference.json': generated.skillReference }[path];
+  return doc ? structuredClone(doc) : readSource(path);
+}
 export const storageKey = 'buff-team-simulator.state.v1';
 export const disclosureStorageKey = 'buff-team-simulator.disclosures.v1';
 
@@ -67,7 +75,8 @@ export async function boot({ saved = null, savedDisclosures = null, storageThrow
     fetch: async url => {
       const path = new URL(String(url)).pathname.split('/data/')[1];
       requests.push(path);
-      const response = { ok: true, json: async () => mapData(path, JSON.parse(await readFile(new URL(`data/${path}`, root), 'utf8'))) };
+      const response = { ok: true, json: async () => mapData(path, root === sourceRoot
+        ? await sourceData(path) : JSON.parse(await readFile(new URL(`data/${path}`, root), 'utf8'))) };
       return /^skill-reference[.-]/.test(path) ? (fetchSkill ? fetchSkill(response) : response) : (fetchCore ? fetchCore(path, response) : response);
     },
   });

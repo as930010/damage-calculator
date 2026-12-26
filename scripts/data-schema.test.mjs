@@ -6,7 +6,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = async path => JSON.parse(await readFile(join(root, path), "utf8"));
-const [effects, inputOptions, colorSet, parameters, resonance, spiritRecord, weaponAppraisals, weaponGrades, weaponGrowth, giantStones, armorAppraisals, atma, chips, combatRate, masterBeast, raidSets, accessoryEffects, attack, attributes, circuits, classCombat, classPassives, classes, innerwear, nephron, pets, rightIce, equipmentLayout] = await Promise.all([
+const { classCombatEffects: classCombat, classDamagePassives: classPassives } = await read("dist/data/game-data.json");
+const [effects, inputOptions, colorSet, parameters, resonance, spiritRecord, weaponAppraisals, weaponGrades, weaponGrowth, giantStones, armorAppraisals, atma, chips, combatRate, masterBeast, raidSets, accessoryEffects, attack, attributes, circuits, classes, innerwear, nephron, pets, rightIce, equipmentLayout] = await Promise.all([
   read("data/other-effect-options.json"),
   read("data/simulator-input-options.json"),
   read("data/color-set-effects.json"),
@@ -27,8 +28,6 @@ const [effects, inputOptions, colorSet, parameters, resonance, spiritRecord, wea
   read("data/attack-parameters.json"),
   read("data/attributes.json"),
   read("data/circuit-board-rules.json"),
-  read("data/class-combat-effects.json"),
-  read("data/class-damage-passives.json"),
   read("data/classes.json"),
   read("data/innerwear-rules.json"),
   read("data/nephron-armor-rules.json"),

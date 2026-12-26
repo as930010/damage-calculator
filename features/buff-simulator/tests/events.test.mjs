@@ -13,7 +13,7 @@ import { cappedMultiplicativeBonus, rankSupport } from '../calculation/aggregati
 import { calculateControlTimes } from '../calculation/control-time.ts';
 import { calculateProductStat } from '../../../calculation/multiplicative.ts';
 import { calculateTeam, calculateChallenge } from '../calculation/engine.ts';
-import { boot as bootWithData, fixturesUrl, storageKey } from './dom-harness.mjs';
+import { boot as bootWithData, fixturesUrl, sourceData, storageKey } from './dom-harness.mjs';
 import { capture, edit, scenarios } from './scenarios.mjs';
 
 // Recorded from the unmodified 54f16fb production build before event routing changes.
@@ -541,12 +541,22 @@ for (const [name, corrupt] of Object.entries({
 }
 
 const corePayloads = Object.fromEntries(await Promise.all(Object.entries({classes:'classes',classEffects:'class-effects',effectTypes:'effect-types',loadoutOptions:'loadout-options',calculationParameters:'calculation-parameters'})
-  .map(async([key,name])=>[key,referenceBuff(name, JSON.parse(await readFile(new URL('../data/'+name+'.json',import.meta.url),'utf8')))])));
+  .map(async([key,name])=>[key,referenceBuff(name, await sourceData(name+'.json'))])));
 const closeNumber = (a,b) => assert.ok(Math.abs(a-b)<1e-12*Math.max(1,Math.abs(b)), `${a} != ${b}`);
 
-test('All 60 classes preserve default effects outside the documented balance corrections', () => {
+test('New classes stay out of historical Buff snapshots without changing the live roster', () => {
+  const extra = { id: 'testextra', code: 'TestExtra', name: 'TestExtra', enabled: true };
+  const live = [...corePayloads.classes, extra];
+  const historical = referenceBuff('classes.json', live);
+  assert.deepEqual(historical, corePayloads.classes);
+  assert.equal(live.at(-1), extra);
+  assert.equal(parseCoreCatalog({ ...corePayloads, classes: historical }).classes.length, corePayloads.classes.length);
+});
+
+test('All classes preserve default effects outside the documented balance corrections', () => {
   const catalog=parseCoreCatalog(corePayloads);
-  assert.equal(corePayloads.classEffects.classes.length,60);assert.equal(catalog.classEffects.length,120);
+  assert.equal(corePayloads.classEffects.classes.length, catalog.classes.length);
+  assert.equal(catalog.classEffects.length, catalog.classes.length * 2);
   for(const role of catalog.classes){const profiles=catalog.classEffects.filter(p=>p.classId===role.id);assert.equal(profiles.length,2);assert.deepEqual(profiles[0].effects,profiles[1].effects);assert.notEqual(profiles[0].effects,profiles[1].effects);assert.equal('estimatedDamageScore' in profiles[0],false);}
   assert.equal(corePayloads.classEffects.classes.filter(p=>p.challengeEffects).length,0);
   const changed={RM:['buff','debuff'],DaB:['mpRecoveryPerSecond'],PR:['buff','legacyCompositeBuff','mpRecoveryPerSecond','debuffCleanse'],BL:['actionSpeedMultiplicative'],NP:['mpRecoveryPerSecond'],LA:['buff','multiplicativeCritDamage','debuff','defenseIgnoreAdditive'],VI:['defenseBreak'],DN:['buff','critDamageAdditive'],LI:['buff','bossDamageAdditive'],AD:['buff','legacyCompositeBuff','bossDamageAdditive'],HE:['buff','legacyCompositeBuff','multiplicativeCritDamage'],CeL:['buff','legacyCompositeBuff']};

@@ -112,8 +112,6 @@ export const GAME_DATA_FILES = {
   weaponGrades: "weapon-grade-options.json",
   giantStones: "giant-magic-stones.json",
   accessoryEffects: "accessory-special-effects.json",
-  classCombatEffects: "class-combat-effects.json",
-  classDamagePassives: "class-damage-passives.json",
   combatRateSources: "combat-rate-source-rules.json",
   simulatorInputs: "simulator-input-options.json",
   rightIceSets: "equipment/right-ice-set-effects.json",
@@ -125,7 +123,7 @@ export const GAME_DATA_FILES = {
   otherEffects: "other-effect-options.json",
   pets: "pet-effects.json",
   colorSetEffects: "color-set-effects.json",
-} as const satisfies Record<Exclude<keyof GameData, "catalogs">, string>;
+} as const satisfies Record<Exclude<keyof GameData, "catalogs" | "classCombatEffects" | "classDamagePassives">, string>;
 
 declare const __GAME_ASSET_PATHS__: Readonly<Record<string, string>>;
 export async function readJson<T>(path: string, cache: RequestCache = "no-store"): Promise<T> {

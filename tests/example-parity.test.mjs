@@ -1,10 +1,8 @@
-import { referenceDocument } from './balance-reference.mjs';
+import { readReferenceJson as readJson } from './balance-reference.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { projectAttributes, projectDamage } from '../dist/frontend/projection.js';
 
-const readJson = async path => referenceDocument(path, JSON.parse(await readFile(new URL(`../data/${path}`, import.meta.url), 'utf8')));
 async function loadData() {
   const files = {
     layout: 'equipment-layout.json', classes: 'classes.json', attributes: 'attributes.json', parameters: 'parameters.json',

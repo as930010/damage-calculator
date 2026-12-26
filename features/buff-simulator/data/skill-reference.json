@@ -1807,6 +1807,29 @@
           "icon": "skill-icons/MI-03.png"
         }
       ]
+    },
+    {
+      "code": "EX",
+      "skills": [
+        {
+          "name": "부패",
+          "category": "Debuff",
+          "description": "敵方防禦 -20%",
+          "icon": "skill-icons/EX-01.png"
+        },
+        {
+          "name": "사멸",
+          "category": "Debuff",
+          "description": "20秒間\n敵方所受致命傷害 +12%",
+          "icon": "skill-icons/EX-02.png"
+        },
+        {
+          "name": "비정한 시선",
+          "category": "降抗",
+          "description": "敵方抗性 -100",
+          "icon": "skill-icons/EX-03.png"
+        }
+      ]
     }
   ]
 }

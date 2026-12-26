@@ -7,7 +7,8 @@ import { resolveLoadoutSources } from '../dist/frontend/projection.js';
 import { sourceLabel } from '../dist/frontend/source-labels.js';
 import { resolveAccessoryEffectOptions, resolveColorSetEffects, resolveRaidSetEffects, resolveResonanceEffects, resolveSpiritRecordEffects } from '../dist/calculation/equipment-effects.js';
 import { rightIceCooldown } from '../dist/frontend/right-ice-cooldown.js';
-import { parseCoreCatalog } from '../features/buff-simulator/frontend/data-loader.ts';
+import { parseCoreCatalog, parseSkillReferenceCatalog } from '../features/buff-simulator/frontend/data-loader.ts';
+import { buildBuffClassData } from '../features/buff-simulator/scripts/class-data.mjs';
 import { resolveSavedMembers } from '../features/buff-simulator/frontend/saved-state.ts';
 import { calculateTeam } from '../features/buff-simulator/calculation/engine.ts';
 import published from './fixtures/balance-v6.03.09.json' with { type: 'json' };
@@ -145,10 +146,31 @@ test('百億套效乘算暴傷只套用於紅、藍，綠套的手套電路板�
   assert.deepEqual(sources('綠').filter(s => s.sourceId.startsWith('color-set:')).map(s => s.sourceId), ['color-set:綠']);
 });
 
+test('隊伍職業可省略技能說明，仍拒絕重複代碼與錯誤的技能參照', () => {
+  const row = { code: 'TestExtra', enabled: true, effects: {} };
+  const { classes, skillReference } = buildBuffClassData([row], { roles: [] });
+  assert.deepEqual(parseSkillReferenceCatalog(skillReference, classes).roles, [{ code: row.code, skills: [] }]);
+  assert.throws(() => buildBuffClassData([row, { ...row, code: 'testextra' }], { roles: [] }), /重複/);
+  const entry = { code: row.code, skills: [] };
+  for (const roles of [[entry, entry], [{ ...entry, code: 'Unknown' }], [{ ...entry, skills: 1 }]]) {
+    const data = buildBuffClassData([row], { roles });
+    assert.throws(() => parseSkillReferenceCatalog(data.skillReference, data.classes), TypeError);
+  }
+});
+
 test('每個職業的 Buff、挑戰模式覆寫及原版／轉換技能均使用當期 JSON', () => {
-  const input = { classes: buff('classes'), classEffects: buff('class-effects'), effectTypes: buff('effect-types'),
+  const built = name => json('dist/buff-simulator/data/' + name + '.json');
+  const input = { classes: built('classes'), classEffects: built('class-effects'), effectTypes: buff('effect-types'),
     loadoutOptions: buff('loadout-options'), calculationParameters: buff('calculation-parameters') };
   const catalog = parseCoreCatalog(input);
+  const roster = buff('classes');
+  const skillsByCode = new Map(buff('skill-reference').roles.map(row => [row.code, row.skills]));
+  const reference = parseSkillReferenceCatalog(built('skill-reference'), catalog.classes);
+  assert.deepEqual(input.classes, roster.map(({ code, enabled, uniquenessGroup }) =>
+    ({ id: code.toLowerCase(), code, name: code, enabled, ...(uniquenessGroup ? { uniquenessGroup } : {}) })));
+  assert.deepEqual(input.classEffects.classes, roster.map(({ enabled, uniquenessGroup, ...profile }) =>
+    ({ classId: profile.code.toLowerCase(), ...profile })));
+  for (const row of reference.roles) assert.deepEqual(row.skills, skillsByCode.get(row.code) ?? []);
   for (const role of input.classEffects.classes) {
     const skills = catalog.classSkillVersions.get(role.code) ?? [];
     for (const [id, variants] of Object.entries(role.skillVersions ?? {})) {

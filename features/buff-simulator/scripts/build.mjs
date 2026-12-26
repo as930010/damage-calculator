@@ -1,4 +1,5 @@
 import { readSitePage } from '../../../scripts/site-shell.mjs';
+import { buildBuffClassData } from './class-data.mjs';
 import { cleanOutput, productionAssets, writeProduction } from '../../../scripts/production-assets.mjs';
 import { isPublishableDataFile, publicGameData } from '../../../scripts/public-game-data.mjs';
 import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
@@ -30,11 +31,22 @@ await mkdir(join(output, "frontend"), { recursive: true });
 await cp(join(root, "data"), join(output, "data"), { recursive: true,
   filter: isPublishableDataFile,
 });
+const dataDir = join(output, 'data');
+const { classes, classEffects, skillReference } = buildBuffClassData(
+  JSON.parse(await readFile(join(dataDir, 'classes.json'), 'utf8')),
+  JSON.parse(await readFile(join(dataDir, 'skill-reference.json'), 'utf8')),
+);
+const generated = new Map([
+  ['classes.json', classes], ['class-effects.json', classEffects], ['skill-reference.json', skillReference],
+]);
+for (const [file, document] of generated) {
+  await writeFile(join(dataDir, file), JSON.stringify(publicGameData(document)) + '\n');
+}
 async function compactRuntimeJson(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) await compactRuntimeJson(path);
-    else if (entry.isFile() && entry.name.endsWith(".json")) {
+    else if (entry.isFile() && entry.name.endsWith(".json") && !(directory === dataDir && generated.has(entry.name))) {
       const document = JSON.parse(await readFile(path, "utf8"));
       await writeFile(path, JSON.stringify(publicGameData(document)) + "\n");
     }

@@ -7,22 +7,25 @@ import { calculateProductStat } from '../dist/calculation/multiplicative.js';
 import { calculateCriticalRate, calculateExtremizationRate } from '../dist/calculation/probability.js';
 import { parseTranscendenceSkillDamageShareInput } from '../dist/frontend/state.js';
 
-const data = async name => JSON.parse(await readFile(new URL(`../data/${name}`, import.meta.url), 'utf8'));
+const { attack } = JSON.parse(await readFile(new URL('../dist/data/game-data.json', import.meta.url), 'utf8'));
 
 test('攻擊公式使用角色選擇的物／魔屬性，武器基值不再收到 attackType 文字', async () => {
-  const params = await data('attack-parameters.json');
-  const resolved = resolveAttackParameters(params, 'DaB', 13);
+  const resolved = resolveAttackParameters(attack, 'DaB', 13);
   const result = calculateAttack({
     attackType: 'magical', physicalAttack: 1202, magicalAttack: 1202,
     doubleAttackPct: 0, skillTypeAttackPct: 0, attackLevel: 0, ...resolved,
   });
   assert.equal(result.attackType, 'magical');
-  assert.equal(result.weaponPhysicalAttack, Math.floor(0.85 * 400 - 0.7775 * 400 + (0.15 * 400 - 0.0225 * 400) * 149 + 0.5) * 3.35);
+  // 400 is the formula's reference value. Both class coefficients come from the roster.
+  const expectedWeapon = coefficient =>
+    Math.floor(0.85 * coefficient - 0.7775 * 400 + (0.15 * coefficient - 0.0225 * 400) * 149 + 0.5) * 3.35;
+  assert.equal(result.weaponPhysicalAttack, expectedWeapon(attack.classes.DaB.physical));
+  assert.equal(result.weaponMagicalAttack, expectedWeapon(attack.classes.DaB.magical));
   assert.equal(result.lowerDamage, Math.floor(1202 - 0.55 * result.weaponMagicalAttack));
   assert.equal(result.upperDamage, Math.floor(1202 + 0.55 * result.weaponMagicalAttack));
 });
 test('整數攻擊邊界僅消除浮點尾差，真正不足一點仍無條件捨去', async () => {
-  const resolved = resolveAttackParameters(await data('attack-parameters.json'), 'DaB', 13);
+  const resolved = resolveAttackParameters(attack, 'DaB', 13);
   const power = doubleAttackPct => calculateAttack({
     attackType: 'physical', physicalAttack: 10000, magicalAttack: 0,
     doubleAttackPct, skillTypeAttackPct: 0, attackLevel: 0, ...resolved,

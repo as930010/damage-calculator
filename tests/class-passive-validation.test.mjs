@@ -6,6 +6,8 @@ import { readFile } from 'node:fs/promises';
 import { calculateCombatRates } from '../dist/calculation/engine.js';
 import { resolveClassDamagePassiveContributions } from '../dist/calculation/class-damage-passives.js';
 import { projectDamage } from '../dist/frontend/projection.js';
+import { createCatalogIndex } from '../dist/frontend/catalog-index.js';
+import { buildClassData } from '../scripts/class-data.mjs';
 import published from './fixtures/class-damage-passives-v6.03.09.json' with { type: 'json' };
 
 const readJson = async path => JSON.parse(await readFile(new URL(`../data/${path}`, import.meta.url), 'utf8'));
@@ -28,7 +30,8 @@ function referenceExtremizationTier(pct) {
 }
 
 test('目前全部職業的實戰機率依最新 JSON 逐項套用遞減、乘算及非遞減', async () => {
-  const document = await readJson('class-combat-effects.json');
+  const { classes, methods, schemaVersion } = await readJson('classes.json');
+  const document = { schemaVersion, methods, classes: Object.fromEntries(classes.map(({ id, critRate, extremization }) => [id, { critRate, extremization }])) };
   const data = JSON.parse(await readFile('dist/data/game-data.json', 'utf8'));
   assert.deepEqual(data.classCombatEffects, document);
   for (const { id: classId } of data.classes.classes) {
@@ -101,9 +104,23 @@ test('爆擊與極大化超過 100% 時僅以 100% 實戰機率計算', async ()
 });
 
 test('目前各職業的三種被動與正式建置及實際傷害投影一致', async () => {
-  const current = await readJson('class-damage-passives.json');
+  const { classes } = await readJson('classes.json');
   const data = JSON.parse(await readFile(new URL('../dist/data/game-data.json', import.meta.url), 'utf8'));
-  assert.deepEqual(data.classDamagePassives, current);
+  const current = data.classDamagePassives;
+  assert.deepEqual(data.classes.classes.map(row => row.id), classes.map(row => row.id));
+  for (const id of Object.keys(published.critDamagePctByClass)) assert.ok(classes.some(row => row.id === id), id);
+  for (const row of classes) {
+    const { id } = row;
+    assert.equal(data.classes.classes.find(job => job.id === id).name, id);
+    assert.deepEqual(data.attack.classes[id], row.attackCoefficients, id);
+    assert.equal(current.critDamagePctByClass[id], row.critDamagePassivePct, id);
+    assert.equal(current.bossDamagePctByClass[id], row.bossDamagePct, id);
+    assert.deepEqual(current.multiplicativeCritDamagePctByClass[id], row.multiplicativeCritDamagePct, id);
+    assert.deepEqual(data.spiritRecord.classSelectors.classes.find(c => c.classCode === id), { classCode: id, ...row.spiritRecord });
+  }
+  for (const bonus of data.spiritRecord.branchBonuses) {
+    assert.deepEqual(bonus.eligibleClasses, classes.filter(c => c.spiritRecord.branch === bonus.name).map(c => c.id));
+  }
   const ids = data.classes.classes.map(entry => entry.id).sort();
   for (const field of ['critDamagePctByClass', 'bossDamagePctByClass', 'multiplicativeCritDamagePctByClass']) {
     assert.deepEqual(Object.keys(current[field]).sort(), ids);
@@ -121,6 +138,35 @@ test('目前各職業的三種被動與正式建置及實際傷害投影一致',
     assert.deepEqual(factors.map(s => s.valuePct), products.filter(v => v !== 0), id);
     assert.ok(Number.isFinite(result.finalDamage.finalDamage) && result.finalDamage.finalDamage > 0, id);
   }
+});
+
+test('職業清單多一筆即可選取、計算並加入指定支線，不要求支線等長', async () => {
+  const classes = await readJson('classes.json');
+  const data = JSON.parse(await readFile(new URL('../dist/data/game-data.json', import.meta.url), 'utf8'));
+  const id = 'TestExtraJob';
+  const branch = data.spiritRecord.branchBonuses[0].name;
+  classes.classes.push({
+    id, active: true, attackType: 'physical',
+    attackCoefficients: { physical: 590, magical: 400 },
+    critDamagePassivePct: 0, bossDamagePct: 0, multiplicativeCritDamagePct: [],
+    critRate: [{ id: 'crit-1', method: 'nonDiminishing', valuePct: 15 }],
+    extremization: [{ id: 'ext-1', method: 'nonDiminishing', valuePct: 15 }],
+    spiritRecord: { branch, traits: [] },
+  });
+  Object.assign(data, buildClassData({ classes, attack: await readJson('attack-parameters.json'),
+    spiritRecord: await readJson('spirit-record-effects.json') }));
+  const index = createCatalogIndex(data);
+  assert.equal(index.resolveActiveClassCode(id.toLowerCase()), id);
+  assert.equal(index.resolveSpiritClassCode(id), id);
+  assert.deepEqual(data.spiritRecord.branchBonuses.filter(b => b.eligibleClasses.includes(id)).map(b => b.name), [branch]);
+  const rates = calculateCombatRates({ classId: id, classEffects: data.classCombatEffects,
+    baseCritRatePct: 0, baseExtremizationPct: 0 });
+  assert.equal(rates.critRate.finalRate, 0.15);
+  assert.equal(rates.extremization.finalRate, 0.15);
+  const sample = await readJson('examples/public-example-2026-09-28.json');
+  const result = projectDamage(data, { ...sample, Job: id }).result;
+  assert.equal(result.classCritDamagePassivePct, 0);
+  assert.ok(result.finalDamage.finalDamage > 0);
 });
 
 test('v6.03.09 歷史被動範例保持原值，零 Boss 加成不產生來源', () => {

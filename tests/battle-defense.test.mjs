@@ -23,7 +23,7 @@ const json = p => {
 };
 const data = json('../dist/data/game-data.json'), state = json('../data/examples/public-example-2026-09-28.json');
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-11 * Math.max(1, Math.abs(expected)), `${actual} != ${expected}`);
-const catalog = parseCoreCatalog(Object.fromEntries(Object.entries({ classes:'classes', classEffects:'class-effects', effectTypes:'effect-types', loadoutOptions:'loadout-options', calculationParameters:'calculation-parameters' }).map(([key,name])=>[key,json('../features/buff-simulator/data/'+name+'.json')])));
+const catalog = parseCoreCatalog(Object.fromEntries(Object.entries({ classes:'classes', classEffects:'class-effects', effectTypes:'effect-types', loadoutOptions:'loadout-options', calculationParameters:'calculation-parameters' }).map(([key,name])=>[key,json('../dist/buff-simulator/data/'+name+'.json')])));
 const manualSource = (id, percentage, name = '') => ({ kind:'manual', id, name, percentage });
 const legacyEnvironment = (mode, sources, teamSnapshot = null) => ({ schemaVersion:1, mode, manualPercentage:'10', sources, teamSnapshot });
 const testSnapshot = (rate, extra = {}) => ({ mode:'single', target:'single', rate, sources:['confirmed'], sourceRevision:'test', dataRevision:'test', importedAt:'2026-11-07', ...extra });
