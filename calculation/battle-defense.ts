@@ -1,4 +1,5 @@
 import { snapToBoundary } from './precision.ts';
+import { combineDefenseBreak } from '../features/buff-simulator/calculation/aggregation.ts';
 
 export class DefenseRateError extends RangeError {}
 
@@ -18,7 +19,8 @@ export function combineDefenseRates(equipmentRate: number, externalRate = 0, def
 }
 
 export function combineExternalSources(rates: readonly number[]): number {
-  return 1 - rates.reduce((remaining, rate) => remaining * (1 - requireDefenseRate(rate, '破防來源')), 1);
+  for (const rate of rates) requireDefenseRate(rate, '破防來源');
+  return combineDefenseBreak(rates);
 }
 
 /** Decimal percentages only; retain the raw draft separately from the validated fraction. */

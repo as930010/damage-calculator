@@ -135,7 +135,7 @@ export function mountAttributeBenefit(metadata: readonly AttributeMetadata[],
 
   // Exclude the scrollbar without reading layout on every pointer move.
   const availableWidth = () => document.documentElement.getBoundingClientRect().width;
-  let viewportWidth = availableWidth();
+  let viewportWidth = window.innerWidth;
   let visibleHeight = panelHeight;
   function place(position: Position) {
     const point = fit(position, viewportWidth, visibleHeight);
@@ -176,6 +176,7 @@ export function mountAttributeBenefit(metadata: readonly AttributeMetadata[],
     if (!wasOpen && view === 'open') render();
   }
   shortcut.addEventListener('click', () => {
+    if (media.matches) viewportWidth = availableWidth();
     setView('open');
     if (!media.matches) panel.scrollIntoView?.({ block: 'start' });
   });
@@ -207,11 +208,11 @@ export function mountAttributeBenefit(metadata: readonly AttributeMetadata[],
     }, { once: true });
   });
   function fitToWorkspace() {
-    viewportWidth = availableWidth();
     if (automatic && (!media.matches || !hasDamage())) {
       setView('closed', true);
       return;
     }
+    if (media.matches) viewportWidth = availableWidth();
     if (!automatic) {
       if (media.matches && !panel.hidden) place(preferences.bounds);
       return;

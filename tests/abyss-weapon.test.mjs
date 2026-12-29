@@ -10,7 +10,7 @@ import { parseLoadoutJson, serializeLoadout } from '../dist/frontend/loadout-tra
 import { legacyCatalogName } from '../dist/frontend/legacy-catalog.js';
 import { parseState } from '../dist/frontend/state.js';
 import { sample } from './loadout-evaluation-harness.mjs';
-import { publishedData as gameData, publishedPage as uiPage } from './ui-update-harness.mjs';
+import { openInspectorSection, openStatCards, publishedData as gameData, publishedPage as uiPage } from './ui-update-harness.mjs';
 import { scenarios } from './loadout-evaluation-scenarios.mjs';
 
 const abyssGrowth = gameData.growth.abyss;
@@ -49,6 +49,7 @@ test('abyss +13 at growth Lv.5 reaches 44,849 when weapon attack is truncated', 
 
   const page = await uiPage(loadout, null);
   t.after(() => page.close());
+  openStatCards(page, 'stat:attackPower');
   const rows = page.dom.window.document.querySelectorAll('[data-disclosure-key="stat:attackPower"] .stat-source-row');
   const weapon = [...rows].find(row => row.querySelector('span').textContent === '武器基礎攻擊力');
   assert.equal(weapon?.querySelector('strong').textContent, '44,849.8');
@@ -122,6 +123,7 @@ test('weapon picker switches growth fields and restores previous transformation 
   const choices = [...doc.querySelectorAll('[data-weapon-type]')];
   assert.deepEqual(choices.map(button => button.textContent), ['深淵暗鬼', '死龍遺言']);
   assert.equal(choices[1].getAttribute('aria-pressed'), 'true');
+  openInspectorSection(doc, '武器變換');
   assert(doc.querySelector('.weapon-transformation-grid'));
   choices[0].click();
   assert.equal(page.readState().values[weaponTypeField], abyssWeapon);

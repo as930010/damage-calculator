@@ -1,8 +1,8 @@
 import { bossDefenseCutoff, migrateBossDefense } from '../features/buff-simulator/frontend/boss-defense-migration.ts';
-import { LoadoutProfiles, isProfileDirty, exportProfileBackup, exportNamedProfile, readProfileArchive, profileBackupLimit, profilesKey,
+import { LoadoutProfiles, exportProfileBackup, exportNamedProfile, readProfileArchive, profileBackupLimit, profilesKey,
   type ProfileResult, type SavedLoadoutProfile } from './loadout-profiles.ts';
 import { parseArchiveJson } from './loadout-archive.ts';
-import { ProfileDraft, draftAssociationKey } from './profile-draft.ts';
+import { ProfileDraft, affectsProfileDraft } from './profile-draft.ts';
 import type { ImportedLoadout } from './loadout-transfer.ts';
 import type { LoadoutState } from './state.ts';
 
@@ -35,7 +35,7 @@ function download(json: string, name: string) {
 
 export function mountProfileManager(options: Options) {
   const {root, mobileTransferActions, draft, readOnly, working} = options;
-  const library = new LoadoutProfiles(undefined, readOnly);
+  let library = new LoadoutProfiles(undefined, readOnly);
   const panel = element('details', undefined, 'profile-panel'); panel.id = 'profile-manager';
   panel.setAttribute('aria-label', '我的角色與配裝');
   panel.dataset.disclosureKey = 'loadout-profiles'; panel.open = true;
@@ -120,38 +120,44 @@ export function mountProfileManager(options: Options) {
     return Array.from(list.querySelectorAll('button')).find(button => button.dataset[key] === id);
   }
 
-  function makeChip(profile: SavedLoadoutProfile) {
+  type ProfileLabel = Pick<SavedLoadoutProfile, 'id' | 'name'>;
+  function makeChip(profile: ProfileLabel) {
     const chip = element('button', undefined, 'profile-chip');
     chip.type = 'button';
     chip.title = profile.name;
     chip.append(element('span', profile.name, 'profile-chip-label'));
     return chip;
   }
-  // Cache only the listing between library operations; equipment keystrokes must not
-  // deep-clone every character's loadout merely to refresh the current dirty badge.
-  let listed: SavedLoadoutProfile[] = [];
-  const syncList = () => { listed = unwrap(library.getStore()).profiles; };
-  const active = () => {
+  let listed: ProfileLabel[] = [];
+  const active = (source = library) => {
     if (!draft.profileId) return undefined;
-    const result = library.getProfile(draft.profileId);
+    const result = source.getProfile(draft.profileId);
     return result.ok ? result.value : undefined;
   };
-  // Legacy JSON may store numbers while Pickers return strings. Compare equivalent display
-  // values without rewriting the formal snapshot or the user's editing representation.
-  const comparable = (state: LoadoutState): LoadoutState => ({...state,
-    values: Object.fromEntries(Object.entries(state.values).map(([key,value]) => [key,typeof value === 'number' ? String(value) : value]))});
-  const dirty = (p = active()) => {
-    const w=working();
-    return !p || isProfileDirty({...p,loadout:comparable(p.loadout),baseline:p.baseline?comparable(p.baseline):null},
-      comparable(w.loadout), w.baseline?comparable(w.baseline):null);
+  const currentStatus = () => {
+    if (!draft.profileId) return undefined;
+    const {loadout, baseline} = working();
+    const result = library.profileStatus(draft.profileId, loadout, baseline);
+    return result.ok ? result.value : undefined;
   };
+  const hasUnsavedChanges = () => currentStatus()?.dirty ?? true;
   function refresh() {
     if (!loaded) return;
-    const p = active(), changed = dirty(p);
+    const p = currentStatus(), changed = p?.dirty;
     const text = `${p?.name ?? '未命名配置'}${p ? ' · ' + (changed ? '未儲存' : '已儲存') : ''}`;
     if (current.textContent !== text) current.textContent = text;
-    current.dataset.status = p ? changed ? 'dirty' : 'saved' : 'unnamed';
-    const key = JSON.stringify(listed.map(({id, name}) => [id, name]));
+    const status = p ? changed ? 'dirty' : 'saved' : 'unnamed';
+    if (current.dataset.status !== status) current.dataset.status = status;
+    if (draft.error && rescue.hidden) {
+      enableRescue();
+      notify(draft.error);
+    }
+  }
+
+  // Only library operations can change the choices. Editing the draft just refreshes its badge.
+  function syncList() {
+    listed = unwrap(library.listProfiles());
+    const key = JSON.stringify(listed);
     const focused = document.activeElement as HTMLElement | null;
     if (key !== listKey) {
       chips.replaceChildren();
@@ -172,15 +178,11 @@ export function mountProfileManager(options: Options) {
       }
       listKey = key;
     }
-    if (!listed.some(entry => entry.id === managedId)) managedId = p?.id ?? listed[0]?.id ?? '';
+    if (!listed.some(entry => entry.id === managedId)) managedId = draft.profileId ?? listed[0]?.id ?? '';
     empty.hidden = listed.length > 0;
     targetHeading.hidden = !listed.length;
-    updateControls(p?.id ?? '');
+    updateControls(draft.profileId ?? '');
     if (focused && !focused.isConnected) restoreFocus(focused);
-    if (draft.error && rescue.hidden) {
-      enableRescue();
-      notify(draft.error);
-    }
   }
 
   function restoreFocus(previous: HTMLElement) {
@@ -264,17 +266,22 @@ export function mountProfileManager(options: Options) {
     // Refresh is explicit after conflicts; never silently load a stale cached target.
     unwrap(library.checkCurrent());
     const target=unwrap(library.getProfile(id));await options.validate(target);
-    if (dirty()) {
+    if (hasUnsavedChanges()) {
       const choice=await ask('切換角色與配裝','目前有未儲存的草稿或比較基準；放棄後將載入目標的正式存檔。',['儲存並切換','放棄修改並切換']);
       if (!choice) {refresh();return;}
       if (choice==='儲存並切換' && !await save()) {refresh();return;}
     }
-    // A dialog can stay open while another tab changes the library.
-    const latest=new LoadoutProfiles();const fresh=unwrap(latest.reload()).profiles.find(p=>p.id===id);
-    if (!fresh || JSON.stringify(fresh)!==JSON.stringify(target)) {
-      enableRescue();
-      throw Error('切換目標已變更。請先匯出目前草稿，再重新整理。');
-    }
+    // Reparse only if another tab changed the library while the dialog was open.
+    const check = library.checkCurrent();
+    if (!check.ok && check.error.code === 'conflict') {
+      const latest = new LoadoutProfiles();
+      unwrap(latest.load());
+      const fresh = latest.getProfile(id);
+      if (!fresh.ok || JSON.stringify(fresh.value) !== JSON.stringify(target)) {
+        enableRescue();
+        throw Error('切換目標已變更。請先匯出目前草稿，再重新整理。');
+      }
+    } else unwrap(check);
     if (!draft.write(target.loadout,target.baseline??null,target.id)) throw Error(draft.error);
     options.apply(target);notify(`已載入「${target.name}」；復原歷史已從此配置重新開始。`);
   }
@@ -362,7 +369,7 @@ export function mountProfileManager(options: Options) {
     filename.placeholder = '全部配置';
     filename.autocomplete = 'off';
     fields.append(source, hint, filename);
-    const notice = dirty() ? '未儲存草稿不包含在匯出中。' : '';
+    const notice = hasUnsavedChanges() ? '未儲存草稿不包含在匯出中。' : '';
     const describe = () => {
       filename.hidden = !all.selected;
       hint.textContent = all.selected
@@ -523,10 +530,11 @@ export function mountProfileManager(options: Options) {
       }
     }
   });
-  const initial=library.reload();
-  if(initial.ok){loaded=true;syncList();
+  const initial=library.load();
+  if(initial.ok){loaded=true;
     if(!readOnly&&draft.profileId&&!active()){const w=working();draft.write(w.loadout,w.baseline,null);draft.profileId=null;notify('原關聯配置已不存在；已保留草稿，顯示為未命名配置。');}
     else notify(readOnly?'驗算範例模式：可套用至當前配裝，不會保存。':draft.notice||'草稿自動保存；命名配置需手動儲存。');
+    syncList();
     refresh();
   } else {
     enableRescue();
@@ -537,18 +545,16 @@ export function mountProfileManager(options: Options) {
   window.addEventListener('storage',event=>{
     if (readOnly) return;
     if(event.key===profilesKey || event.key===null) {
-      const latest = new LoadoutProfiles().reload();
-      const nextActive = latest.ok && latest.value.profiles.find(p => p.id === draft.profileId);
-      if (!busy && latest.ok && JSON.stringify(nextActive) === JSON.stringify(active())) {
-        const result = library.reload();
-        if (result.ok) { loaded=true; syncList(); refresh(); notify('已更新其他分頁保存的配置清單。'); }
-        else notify(result.error.message);
+      const latest = new LoadoutProfiles();
+      if (!busy && latest.load().ok && JSON.stringify(active(latest)) === JSON.stringify(active())) {
+        library = latest;
+        loaded=true; syncList(); refresh(); notify('已更新其他分頁保存的配置清單。');
       } else {
         enableRescue();
         notify('配置庫已在其他分頁更新。請先匯出目前草稿，再重新整理。');
       }
     }
-    if ((['dab-loadout-v1','dab-baseline-v1',draftAssociationKey].includes(event.key??'') || event.key===null) && draft.conflicted) {
+    if (affectsProfileDraft(event.key) && draft.conflicted) {
       enableRescue();
       notify('其他分頁已更新共用草稿。請先匯出目前草稿，再重新整理。');
     }

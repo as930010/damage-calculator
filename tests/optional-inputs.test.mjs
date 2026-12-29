@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRuntime } from './loadout-evaluation-harness.mjs';
-import { publishedData as gameData, publishedPage as uiPage, stateA, workloadActions } from './ui-update-harness.mjs';
+import { openStatCards, publishedData as gameData, publishedPage as uiPage, stateA, workloadActions } from './ui-update-harness.mjs';
 import { upgradeCatalogState } from '../dist/frontend/legacy-catalog.js';
 
 test('屬性卡依閱讀順序排列，冷卻減少可在武器待補時獨立比較', async () => {
@@ -25,6 +25,10 @@ test('屬性卡依閱讀順序排列，冷卻減少可在武器待補時獨立�
       '強者（Boss 體力 > 50%）', '排熱（Boss 體力 ≤ 50%）', '100%血殺%',
       '適應力%', '超適應力%', '乘算效果', '重置冷卻%', '冷卻減少%', '實戰致命一擊機率', '實戰極大化',
     ]);
+    assert.equal(document.querySelectorAll('#results .stat-source-row').length, 0);
+    openStatCards(page, 'stat:cooldownReductionPct');
+    assert.equal(cards[5].querySelector('.stat-source-row'), null);
+    openStatCards(page, cards[5].dataset.disclosureKey);
     const skillDamageLabels = [...cards[5].querySelectorAll('.stat-source-row > span')].map(node => node.textContent);
     assert.deepEqual(skillDamageLabels.filter(label => label.startsWith('賦靈錄')), ['賦靈錄', '賦靈錄加成：2支線']);
     assert.match(cards[17].textContent, /待補輸入/);
@@ -51,6 +55,7 @@ test('冷卻減少比較為基準和目前配置各自套用 35% 上限', async 
   current.values['Resonance.CooldownReduction.Points'] = 65;
   const page = await uiPage(current, baseline);
   try {
+    openStatCards(page, 'stat:cooldownReductionPct');
     const card = page.dom.window.document.querySelector('[data-disclosure-key="stat:cooldownReductionPct"]');
     assert.equal(card.querySelector('summary strong').textContent, '32%');
     assert.equal(card.querySelector('.cap-overflow'), null);
@@ -149,6 +154,7 @@ test('upper circuit reset chance can be edited and survives export, import and r
     assert.equal(controls(page)[0].disabled, false);
     input(page, controls(page)[0], '12');
     assert.equal(controls(page)[0].value, '12');
+    openStatCards(page, 'stat:cooldownResetPct');
     const resetTotal = () => document.querySelector('#results [data-disclosure-key="stat:cooldownResetPct"]');
     assert.equal(resetTotal().nextElementSibling.dataset.disclosureKey, 'stat:cooldownReductionPct');
     assert.equal(resetTotal().querySelector('summary span').textContent, '重置冷卻%');
@@ -156,13 +162,28 @@ test('upper circuit reset chance can be edited and survives export, import and r
     assert.equal(document.querySelector('#damage-result').innerHTML, result);
     const allRows = () => [...document.querySelectorAll('#calculation-comparison [data-disclosure-key="comparison-all-values"] tbody tr')];
     const comparisonRow = () => allRows().find(row => row.querySelector('th').textContent === '重置冷卻%');
+    const inspection = document.querySelector('.calculation-inspection-panel');
+    const showInspection = open => {
+      inspection.open = open;
+      inspection.dispatchEvent(new page.dom.window.Event('toggle'));
+    };
+    assert.equal(allRows().length, 0);
+    showInspection(true);
     assert.ok(comparisonRow());
     assert.equal(comparisonRow().nextElementSibling.querySelector('th').textContent, '乘算效果');
     assert.deepEqual([...comparisonRow().querySelectorAll('td')].map(cell => cell.textContent), ['0', '12', '+12']);
     document.querySelector('#global-source-settings').open = true;
+    document.querySelector('#global-source-settings').dispatchEvent(new page.dom.window.Event('toggle'));
     select(page, '百億/內布隆套效', '藍');
     assert.equal(resetTotal().querySelector('summary strong').textContent, '20%');
     assert.deepEqual([...comparisonRow().querySelectorAll('td')].map(cell => cell.textContent), ['0', '20', '+20']);
+    showInspection(false);
+    assert.equal(allRows().length, 0);
+    input(page, controls(page)[0], '11');
+    assert.equal(allRows().length, 0);
+    showInspection(true);
+    assert.deepEqual([...comparisonRow().querySelectorAll('td')].map(cell => cell.textContent), ['0', '19', '+19']);
+    input(page, controls(page)[0], '12');
     assert.deepEqual([...resetTotal().querySelectorAll('.stat-source-row strong')].map(value => value.textContent), ['12%', '8%']);
     assert.doesNotMatch(document.body.textContent, /尚未有屬性對應/);
     const exported = await page.exportJson();

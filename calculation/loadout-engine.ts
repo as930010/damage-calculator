@@ -1,4 +1,4 @@
-import { aggregateCharacterAttributes, aggregatePreliminaryAttackLevel, prepareCharacterAttributeInput } from "./attribute-aggregation.ts";
+import { aggregateCharacterAttributes, aggregateStat, prepareCharacterAttributeInput } from "./attribute-aggregation.ts";
 import { calculateAttack, calculateWeaponBaseAttack, resolveAttackParameters } from "./attack.ts";
 import { calculateCombatRates } from "./engine.ts";
 import type { CombatRateEngineResult } from "./engine.ts";
@@ -171,36 +171,38 @@ export function prepareLoadoutAttributes(input: LoadoutAttributeInput, requireWe
     input.attributeRules,
     withCharacterBaseStats(input.sources, input.characterBaseStats),
   );
-  // Without a weapon selection, only the ordinary attribute pass is needed.
   if (input.weaponEnhancementLevel === undefined && !requireWeapon) {
     return { attributes: aggregateCharacterAttributes(preliminaryPrepared.attributeInput),
       prepared: preliminaryPrepared, resolvedAttack: undefined };
   }
-  const attackLevel = aggregatePreliminaryAttackLevel(preliminaryPrepared.attributeInput);
   const resolvedAttack = resolveAttackParameters(
     input.attackParameters,
     input.classId,
     input.weaponEnhancementLevel!,
     input.weaponAttackLevelOffset,
   );
-  // Weapon base attacks depend on the total attack level before entering physical/magical totals.
-  // Resolve this acyclic step before final aggregation so the attack formula consumes them.
-  const weaponBase = calculateWeaponBaseAttack({
-    attackLevel,
-    ...resolvedAttack,
-  });
-  // The added weapon source contains only ordinary attack stats. Conditional and
-  // product sources are identical to the already prepared preliminary input.
+  const attributes = aggregateCharacterAttributes(preliminaryPrepared.attributeInput);
+  const weapon = {
+    sourceId: "weapon-base-attack",
+    stats: calculateWeaponBaseAttack({ attackLevel: statTotal(attributes, "attackLevel"), ...resolvedAttack }),
+  };
+  // Only these two totals depend on the weapon. Append its finite values last,
+  // preserving source order, per-lowerwear caps and the full breakdown.
+  const stats = { ...attributes.stats };
+  for (const key of ["physicalAttack", "magicalAttack"] as const) {
+    const rule = input.attributeRules.find(rule => rule.key === key);
+    if (!rule) throw new Error(`sharedSources source ${weapon.sourceId} uses unknown stat ${key}.`);
+    const detail = stats[key];
+    stats[key] = aggregateStat(rule, input.sources.lowerwearAlternativeEnabled !== false,
+      [...detail.sharedSources, { sourceId: weapon.sourceId, valuePct: weapon.stats[key] }],
+      detail.lowerwearASources, detail.lowerwearBSources);
+  }
   const prepared = { ...preliminaryPrepared,
     attributeInput: { ...preliminaryPrepared.attributeInput,
-      sharedSources: [...preliminaryPrepared.attributeInput.sharedSources, {
-        sourceId: "weapon-base-attack",
-        stats: { physicalAttack: weaponBase.physicalAttack, magicalAttack: weaponBase.magicalAttack },
-      }],
+      sharedSources: [...preliminaryPrepared.attributeInput.sharedSources, weapon],
     },
   };
-  const attributes = aggregateCharacterAttributes(prepared.attributeInput);
-  return { attributes, prepared, resolvedAttack };
+  return { attributes: { ...attributes, stats }, prepared, resolvedAttack };
 }
 
 /** Preserve already completed rates if a later damage step rejects incomplete input. */

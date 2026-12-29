@@ -6,6 +6,7 @@ import type { NephronArmorRulesDocument } from '../calculation/nephron-armor.ts'
 import type { ChipSlotsDocument } from '../calculation/simulator-sources.ts';
 import type { CombatRateSourceRulesDocument } from '../calculation/combat-rate-sources.ts';
 import type { WeaponTransformationDocument } from '../calculation/weapon-transformations.ts';
+import type { GameData } from '../frontend/data.ts';
 import accessories from '../data/equipment/accessories.json';
 import leftIce from '../data/equipment/left-ice.json';
 import magicStones from '../data/equipment/magic-stones.json';
@@ -90,7 +91,7 @@ const _slots: Widen<{ schemaVersion: number; slots: readonly { id: string; name:
 const _simulatorOptions: Widen<{ schemaVersion: number; catalogs: readonly { id: string; options: readonly { value: string | number }[] }[]; inputs: readonly { fieldIds: readonly string[]; inputType: string; catalogId: string }[] }> = simulatorInputOptions;
 const _weaponAppraisals: Widen<{ schemaVersion: number; groups: Readonly<Record<string, { settingKey: string; options: readonly { id: string; name: string; stats: Readonly<Record<string, number | undefined>> }[] }>> }> = weaponAppraisals;
 const _giantStones: Widen<{ schemaVersion: number; settingKeys: readonly string[]; options: readonly { id: string; name: string; stats: Readonly<Record<string, number | undefined>> }[] }> = giantMagicStones;
-const _weaponGrades: Widen<{ schemaVersion: number; settingKey: string; options: readonly { id: string; name: string; stats: Readonly<Record<string, number | undefined>> }[]; colorGroups: readonly { id: string; name: string; settingKeys: readonly string[]; options: readonly { id: string; name: string; stats: Readonly<Record<string, number | undefined>> }[]; presetByGrade: Readonly<Record<string, string>> }[] }> = weaponGrades;
+const _weaponGrades: Widen<{ schemaVersion: number } & GameData['weaponGrades']> = weaponGrades;
 const _sampleLoadout: Widen<{ schemaVersion: number; Job: string; values: Readonly<Record<string, string | number>>; lowerwearAlternativeEnabled: boolean }> = sampleLoadout;
 const _parameters: Widen<{ schemaVersion: number; characterBase: Readonly<Record<string, number>>; fixedEffects: readonly { sourceId: string; requiredSelection?: { settingKey: string; value: string | readonly string[] }; stats: Readonly<Record<string, number>> }[]; optionalEffects: readonly { sourceId: string; stateKey: string; defaultEnabled: boolean; stats: Readonly<Record<string, number>> }[]; conditionalEffects: readonly { sourceId: string; settingKey: string; selectorValue: string; stats: Readonly<Record<string, number>> }[]; critDamageProductBasePct: number; critDamageProductBaselinePctToSubtract: number; yellowBeastSpiritStoneRatePct: number }> = parameters;
 const _otherEffects: Widen<{ schemaVersion: number; consumables: readonly NamedStatOption[]; environments: readonly NamedStatOption[]; titles: readonly NamedStatOption[]; guildFountain: readonly { stage: number; settingKey: string; options: readonly NamedStatOption[] }[]; binaryEffects: readonly { settingKey: string; name: string; options: readonly NamedStatOption[] }[]; peakOptions: readonly NamedStatOption[] }> = otherEffectOptions;

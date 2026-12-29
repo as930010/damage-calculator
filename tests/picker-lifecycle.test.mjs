@@ -69,6 +69,9 @@ test('update synchronizes the committed value without replacing DOM and snapshot
     page.dom.window.document.body.dispatchEvent(new page.dom.window.Event('pointerdown', { bubbles: true }));
     assert.deepEqual(page.commits, []);
     page.type('v3'); page.api.updatePicker(page.root, 'V2', true); page.key('Enter');
+    page.type('v7'); page.key('Escape'); page.input.blur();
+    assert.equal(page.input.value, '候選 2');
+    assert.deepEqual(page.invalid, [], 'blur does not revalidate the label after cancelling a draft');
     assert.deepEqual(page.commits, []);
   } finally { page.close(); }
 });
@@ -109,10 +112,47 @@ test('fixed candidate text is normalized once and identical matches retain candi
   const page = await pickerPage();
   try {
     page.runtime.resetCounts(); page.input.focus(); const rows = [...page.list.children];
+    assert.equal(page.runtime.counts.normalize ?? 0, 0, 'opening without a search needs no search index');
     for (const text of ['候', '選', '候']) page.type(text);
     assert.deepEqual([...page.list.children], rows);
-    assert.equal(page.runtime.counts.normalize, 104); // 100 fixed texts + four queries, originally 800 lower-case calls.
-    page.type('9'); assert.equal(page.runtime.counts.normalize, 105);
+    assert.equal(page.runtime.counts.normalize, 103); // 100 fixed texts + three nonempty queries.
+    page.key('ArrowDown');
+    page.type('9'); assert.equal(page.runtime.counts.normalize, 104);
+    assert.equal(page.list.firstElementChild, rows[9]);
+    assert.equal(page.list.lastElementChild, rows[99]);
+    page.type('');
+    assert.equal(page.list.firstElementChild, rows[0]);
+    assert.equal(page.list.querySelector('[aria-selected="true"]'), null);
+    assert.equal(page.input.hasAttribute('aria-activedescendant'), false);
+    page.key('Escape');
+    assert.equal(page.list.childElementCount, 0, 'closing releases the candidate rows');
+    page.key('ArrowDown');
+    assert.equal(page.list.childElementCount, 100);
+    assert.notEqual(page.list.firstElementChild, rows[0]);
+    assert.equal(page.runtime.counts.normalize, 104, 'reopening skips filtering');
+    page.type('候'); assert.equal(page.runtime.counts.normalize, 105, 'searching again reuses normalized labels');
+    page.key('ArrowDown');
+    page.key('Enter');
+    assert.deepEqual(page.commits, ['V0']);
+  } finally { page.close(); }
+});
+
+test('first Up selects the last match and arrow navigation only updates the two affected rows', async () => {
+  const page = await pickerPage();
+  try {
+    page.input.focus();
+    const observer = new page.dom.window.MutationObserver(() => {});
+    observer.observe(page.list, { subtree: true, attributes: true, attributeFilter: ['aria-selected'] });
+    page.key('ArrowUp');
+    const last = page.list.lastElementChild;
+    assert.equal(page.input.getAttribute('aria-activedescendant'), last.id);
+    assert.deepEqual(observer.takeRecords().map(change => change.target), [last]);
+    page.key('ArrowDown');
+    assert.deepEqual(observer.takeRecords().map(change => change.target), [last, page.list.firstElementChild]);
+    assert.equal(page.list.querySelector('[aria-selected="true"]'), page.list.firstElementChild);
+    observer.disconnect();
+    page.type('9'); page.key('ArrowUp'); page.key('Enter');
+    assert.deepEqual(page.commits, ['V99']);
   } finally { page.close(); }
 });
 
@@ -129,14 +169,45 @@ test('Chinese composition search uses the latest text and retains the existing m
 test('mobile dialog supports detail search, selection, close and focus return', async () => {
   const page = await pickerPage(true);
   try {
+    page.runtime.resetCounts();
     page.input.focus(); page.input.click();
+    assert.equal(page.runtime.counts.normalize ?? 0, 0);
     const dialog = page.dom.window.document.querySelector('dialog'); assert.ok(dialog.open);
+    const last = dialog.querySelector('.mobile-picker-options').lastElementChild;
     const toggle = dialog.querySelector('.mobile-picker-search-toggle'); toggle.click();
     const input = dialog.querySelector('input'); input.value = 'detail 99'; input.dispatchEvent(new page.dom.window.Event('input'));
     assert.equal(dialog.querySelectorAll('[role="option"]').length, 1);
-    dialog.querySelector('[role="option"]').click(); assert.deepEqual(page.commits, ['V99']);
+    const match = dialog.querySelector('[role="option"]');
+    assert.equal(match, last);
+    input.value = 'DETAIL 99'; input.dispatchEvent(new page.dom.window.Event('input'));
+    assert.equal(dialog.querySelector('[role="option"]'), match);
+    match.querySelector('small').click(); assert.deepEqual(page.commits, ['V99']);
     assert.equal(dialog.open, false); assert.equal(page.dom.window.document.activeElement, page.input);
     assert.equal(input.oninput, null); assert.equal(dialog.querySelector('.mobile-picker-options').childNodes.length, 0);
+  } finally { page.close(); }
+});
+
+test('a queued mobile close cannot empty a reopened picker or commit a stale option', async () => {
+  const page = await pickerPage(true);
+  try {
+    const sibling = page.make('第二欄').querySelector('input');
+    page.input.click();
+    const { document, Event } = page.dom.window;
+    const dialog = document.querySelector('dialog');
+    const oldOption = dialog.querySelector('[role="option"]');
+    // Native close() clears open synchronously and dispatches close in a later task.
+    dialog.open = false;
+    sibling.click();
+    dialog.dispatchEvent(new Event('close'));
+    assert.equal(page.input.getAttribute('aria-expanded'), 'false');
+    assert.equal(sibling.getAttribute('aria-expanded'), 'true');
+    assert.equal(dialog.querySelectorAll('[role="option"]').length, 100);
+    oldOption.click();
+    assert.deepEqual(page.commits, []);
+    assert.equal(dialog.open, true);
+    dialog.querySelector('[role="option"] span').click();
+    assert.deepEqual(page.commits, ['V0']);
+    assert.equal(document.activeElement, sibling);
   } finally { page.close(); }
 });
 

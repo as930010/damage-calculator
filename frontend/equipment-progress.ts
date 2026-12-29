@@ -95,7 +95,7 @@ export function equipmentProgress(slot: LayoutSlot, state: LoadoutState, index: 
   }
   if(slot.group==='accessories'&&slot.selectionField&&choice(slot.selectionField)){
     const mapping=index.equipmentMappings.get(slot.selectionField)!;
-    const item=index.equipmentItems(mapping).find(item=>item.id===values[slot.selectionField!]);
+    const item=index.equipmentById(mapping,values[slot.selectionField]);
     const appraisal=item?.appraisal;
     const group=data.accessoryEffects.groups.find(g=>g.selectionField===slot.selectionField);
     if(group && appraisal?.canAppraise!==false){

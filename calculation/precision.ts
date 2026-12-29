@@ -1,8 +1,6 @@
-/** Resolve round-off at a known decision boundary without rounding intermediate game values. */
-export function snapToBoundary(value: number, boundary: number): number {
-  const tolerance = 16 * Number.EPSILON * Math.max(1, Math.abs(value), Math.abs(boundary));
-  return Number.isFinite(tolerance) && Math.abs(value - boundary) <= tolerance ? boundary : value;
-}
+// The simulator also builds on its own, so the common boundary rule lives with its arithmetic.
+import { snapToBoundary } from '../features/buff-simulator/calculation/aggregation.ts';
+export { snapToBoundary };
 
 export function snapToInteger(value: number): number {
   return snapToBoundary(value, Math.round(value) || 0);

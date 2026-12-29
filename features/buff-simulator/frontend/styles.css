@@ -120,6 +120,13 @@ input::placeholder { color: #9cabb8; font-weight: 400; }
 .skill-search-controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; margin: 13px 0; }
 .skill-search-controls input { width: 100%; color: var(--text); background: #111820; border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
 .skill-results { display: grid; gap: 8px; }
+/* Estimate the heading, entries and description lines until the browser measures each role. */
+@media screen {
+  .skill-result {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto calc(1.65rem + var(--skill-count) * 4.32rem + var(--skill-lines) * 1.53rem);
+  }
+}
 .skill-result { min-width: 0; padding: 11px 12px; border: 1px solid #2b3946; border-radius: 9px; background: #111820; }
 .skill-role-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding-bottom: 8px; }
 .skill-role-heading strong { font-size: 14px; }

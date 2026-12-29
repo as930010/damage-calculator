@@ -7,7 +7,7 @@ import type { CoreCatalog } from './data-loader.ts';
 import type { ClassRecord, DamageBase, EffectValues, SelectedMember, SelectedOption, TeamKey, TeamMode } from '../calculation/types.ts';
 import { resolveLoadoutOption } from '../calculation/options.ts';
 
-export const TEAM_STATE_KEY = 'buff-team-simulator.state.v1';
+export { TEAM_STATE_KEY } from './storage-keys.ts';
 export type { TeamKey };
 type MemberSkillVersions = Record<string, boolean>;
 export type TeamSkillVersions = Partial<Record<TeamKey, Record<number, MemberSkillVersions>>>;
@@ -69,10 +69,13 @@ export function parseSavedSimulatorState(raw: string | null, catalog: CoreCatalo
   return result;
 }
 
-export function resolveTeamClass(catalog: CoreCatalog, value: string): ClassRecord | undefined {
+function teamClassEntry(catalog: CoreCatalog, value: string) {
   const query = value.trim().toLocaleLowerCase();
-  if (!query) return undefined;
-  return catalog.classes.find(item => item.enabled && [item.code, item.name].some(name => name.toLocaleLowerCase() === query));
+  return query ? catalog.classesByInput.get(query) : undefined;
+}
+
+export function resolveTeamClass(catalog: CoreCatalog, value: string): ClassRecord | undefined {
+  return teamClassEntry(catalog, value)?.record;
 }
 
 export function normalizeMemberSkillVersions(catalog: CoreCatalog, record: ClassRecord | undefined, value: unknown): MemberSkillVersions | undefined {
@@ -81,17 +84,19 @@ export function normalizeMemberSkillVersions(catalog: CoreCatalog, record: Class
 
 export function resolveSavedMembers(catalog: CoreCatalog, names: readonly string[], mode: TeamMode,
   skillsByPosition?: Record<number, MemberSkillVersions>): SelectedMember[] {
-  return names.flatMap((value, index) => {
-    const record = resolveTeamClass(catalog, value);
-    if (!record) return [];
-    const profile = catalog.classEffects.find(item => item.classId === record.id && item.mode === mode);
-    const skills = catalog.classSkillVersions.get(record.code) ?? [];
-    const effects: EffectValues = skills.length ? { ...profile?.effects } : profile?.effects ?? {};
+  const members: SelectedMember[] = [];
+  for (let index = 0; index < names.length; index++) {
+    if (!names[index]) continue;
+    const entry = teamClassEntry(catalog, names[index]);
+    if (!entry) continue;
+    const { record } = entry;
+    const skills = catalog.classSkillVersions.get(record.code);
+    const effects: EffectValues = skills?.length ? { ...entry[mode] } : entry[mode];
     const additiveSources = damageAdditiveSources(effects, 'class:' + record.id, record.code);
-    for (const skill of skills) {
+    for (const skill of skills ?? []) {
       const variant = skillsByPosition?.[index]?.[skill.id] === true ? skill.converted : skill.normal;
       additiveSources.push(...damageAdditiveSources(variant, classSkillSourcePrefix + skill.id, skill.sourceLabel ?? skill.label));
-      for (const { key, aggregation } of catalog.effectTypes) {
+      for (const { key, aggregation } of skill.effectTypes) {
         const bonus = variant[key];
         if (bonus === undefined) continue;
         const base = effects[key];
@@ -101,9 +106,11 @@ export function resolveSavedMembers(catalog: CoreCatalog, names: readonly string
         else effects[key] = base + bonus;
       }
     }
-    return [{ classId: record.id, classCode: record.code, effects, uniquenessGroup: record.uniquenessGroup,
-      ...(additiveSources.length ? { additiveSources } : {}) }];
-  });
+    const member: SelectedMember = { classId: record.id, classCode: record.code, effects, uniquenessGroup: record.uniquenessGroup };
+    if (additiveSources.length) member.additiveSources = additiveSources;
+    members.push(member);
+  }
+  return members;
 }
 
 export function resolveSavedOptions(catalog: CoreCatalog, values: Record<string, boolean | number>): SelectedOption[] {

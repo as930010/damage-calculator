@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { compareRolls, gradeGain, scoreConfiguration } from '../../dist/features/transformation-score/scoring.js';
 import { readRatingLoadout, readArmorRatingLoadout } from '../../dist/features/transformation-score/loadout.js';
 import { projectDamage } from '../../dist/frontend/projection.js';
+import { relativeGain } from '../../dist/calculation/precision.js';
 import { parseState } from '../../dist/frontend/state.js';
 import { validTransformationValue, normalizeTransformationValues, normalizeTransformationSelections } from '../../dist/calculation/transformation-selections.js';
 import { serializeLoadout, parseLoadoutJson } from '../../dist/frontend/loadout-transfer.js';
@@ -89,6 +90,7 @@ test('Repeated effective choices keep the first; unrelated slots remain explicit
   assert.deepEqual(normalizeTransformationSelections(source),[source[0],blank,source[2],line('無關傷害',null)]);
   const score=scoreConfiguration(context,source);
   close(score.after,home(saved,[source[0],blank,source[2]]).finalDamage.finalDamage);
+  assert.equal(context.simulatedDamage(source), score.after);
 });
 for(const count of [1,2,3,4]) test(count+' unrelated choices are repeatable zero effects with unchanged bounds',()=>{
   const selections=[...Array(count).fill(line('無關傷害',13)),...Array(4-count).fill(blank)];
@@ -115,7 +117,9 @@ for (const [i, [choice,label,min,step]] of expected.entries()) {
       const lines = four(line(choice,roll));
       const damage = home(saved,lines).finalDamage.finalDamage;
       close(gains[j], damage / context.baselineDamage - 1);
-      close(scoreConfiguration(context,lines).after, damage);
+      const interactive = scoreConfiguration(context,lines).after;
+      close(interactive, damage);
+      assert.equal(gains[j], relativeGain(interactive, context.baselineDamage));
     }
   });
 }
@@ -151,6 +155,13 @@ test('Bottom chooses ascending finite gains, includes zero and uses definition o
   gain.set(rules[0].choice,NaN);gain.set(rules[1].choice,Infinity);gain.set(rules[2].choice,null);gain.set(rules[3].choice,-.5);
   result=compareRolls(100,rules,evaluator);
   assert.deepEqual(result.lowerSelection.map(line=>line.choice),rules.slice(4,8).map(rule=>rule.choice));
+
+  for (const rule of rules) gain.set(rule.choice, 0);
+  calls.length = 0;
+  result = compareRolls(100, rules, evaluator);
+  const firstFour = rules.slice(0,4).map(rule => rule.choice);
+  assert.deepEqual(calls.filter(lines => lines.length === 4), [firstFour, firstFour, firstFour]);
+  assert.equal(result.gradingLower, result.lower);
 });
 test('Weapon +12 compares 0.8% enhanced attack with 6% ordinary attack without changing either effect',()=>{
   const state={...saved,values:{...saved.values,'Weapon.ENHC':'Lv.12'}};
@@ -166,6 +177,46 @@ test('Weapon +12 compares 0.8% enhanced attack with 6% ordinary attack without c
     assert.ok(gain<=plain);
   }
   assert.ok(!ctx.lowerSelection.some(line=>line.choice==='雙攻% × 強化'));
+});
+test('魔攻職業的兩種攻擊力等級變換逐檔符合完整配裝，並保留武器強化取整', () => {
+  const Job = data.classes.classes.find(job => job.active && job.attackType === 'magical').id;
+  const state = { ...saved, Job, lowerwearAlternativeEnabled: false,
+    values: { ...saved.values, [data.transformations.enhancementField]: 'Lv.11' } };
+  const ctx = readRatingLoadout(data, state);
+  const levels = ctx.comparisons.filter(({ rule }) => rule.statKey === 'attackLevel');
+  assert.ok(levels.some(({ rule }) => rule.scaleByEnhancement));
+  assert.ok(levels.some(({ rule }) => !rule.scaleByEnhancement));
+  for (const { rule, gains } of levels) {
+    const expected = rule.rolls.map(roll => relativeGain(
+      home(state, [line(rule.choice, roll)]).finalDamage.finalDamage, ctx.baselineDamage));
+    assert.deepEqual(gains, expected);
+  }
+});
+test('同一屬性的普通與強化詞條可一起改動，連續試算不會累加前次變換', () => {
+  const weapon = context.rules.filter(rule => ['attackLevel', 'doubleAttackPct'].includes(rule.statKey));
+  assert.equal(weapon.length, 4);
+  for (const tier of [0, -1, 0]) {
+    const lines = weapon.map(rule => line(rule.choice, rule.rolls.at(tier)));
+    close(scoreConfiguration(context, lines).after, home(saved, lines).finalDamage.finalDamage);
+  }
+  const armor = armorState();
+  for (const id of ['lowerwear', 'lowerwearAlternative']) {
+    const ctx = readArmorRatingLoadout(data, armor, id);
+    const lines = ['critRatePct', 'extremizationPct', 'doubleAttackPct'].map(key => {
+      const rule = ctx.rules.find(entry => entry.statKey === key);
+      return line(rule.choice, rule.rolls.at(-1));
+    });
+    close(scoreConfiguration(ctx, lines).after, armorHome(armor, id, lines));
+  }
+});
+
+test('若新增乘算變換規則，評分與完整配裝使用相同的乘積', () => {
+  const game = structuredClone(data);
+  const rule = game.transformations.rules.find(rule => rule.statKey === 'bleedDamagePct');
+  rule.statKey = 'multiplicativeDamagePct';
+  const ctx = readRatingLoadout(game, saved);
+  const lines = four(line(rule.choice, rule.maxRoll));
+  close(scoreConfiguration(ctx, lines).after, home(saved, lines, game).finalDamage.finalDamage);
 });
 test('Zero defense, skill-share endpoints and capped polarization remain real bottom candidates',()=>{
   for(const share of [0,100]){
@@ -318,8 +369,11 @@ for (const slot of data.innerwear.slots) test('Armor full-engine equivalence and
   assert.equal(context.actual.length, 3);
   assert.equal(context.rules.length, 15);
   close(context.baselineDamage, armorHome(state, slot.id, []));
-  for (const rule of context.rules) for (const roll of rule.rolls) {
-    close(context.simulatedDamage([line(rule.choice, roll)]), armorHome(state, slot.id, [line(rule.choice, roll)]));
+  for (const {rule, gains} of context.comparisons) for (const [i, roll] of rule.rolls.entries()) {
+    const lines = [line(rule.choice, roll)];
+    const interactive = context.simulatedDamage(lines);
+    close(interactive, armorHome(state, slot.id, lines));
+    assert.equal(gains[i], relativeGain(interactive, context.baselineDamage), slot.id + ' ' + rule.choice + ' ' + roll);
   }
   const lines = context.rules.slice(0, 3).map(rule => line(rule.choice, rule.rolls.at(-1)));
   close(scoreConfiguration(context, lines).after, armorHome(state, slot.id, lines));
@@ -333,6 +387,23 @@ for (const slot of data.innerwear.slots) test('Armor full-engine equivalence and
   assert.equal(zero.gain, 0); assert.equal(zero.pr, 0);
   assert.equal(JSON.stringify(state), original);
 });
+test('雙下衣彈匣提供不同乘算時，單項變換仍與完整配裝及外部破防計算一致', () => {
+  const state = parseState(JSON.stringify(armorState()));
+  state.values['Accessory.Earring'] = 'accessories-grett-medal';
+  const field = data.nephronArmor.fields.find(item => item.slotId === 'lowerwear');
+  state.values[field.magazineField] = data.nephronArmor.magazines.find(item => item.medalGroup === 'super').id;
+  state.values[field.magazineLevelField] = 'Lv.1';
+  const { lowerwearConfigurations } = projectDamage(data, state, .4, .01).result;
+  const [a, b] = lowerwearConfigurations.map(entry => entry.result.generalMultiplicativeDamage.value);
+  assert.notEqual(a, b);
+  for (const ctx of [readRatingLoadout(data, state, .4, .01), readArmorRatingLoadout(data, state, field.slotId, .4, .01)]) {
+    for (const {rule, gains} of ctx.comparisons) {
+      const damage = ctx.simulatedDamage([line(rule.choice, rule.rolls.at(-1))]);
+      assert.equal(gains.at(-1), damage === null ? null : relativeGain(damage, ctx.baselineDamage), rule.choice);
+    }
+  }
+});
+
 test('武器變換評分與首頁共用有單側兩極化溢出的雙褲模型', () => {
   const state = { ...structuredClone(saved), lowerwearAlternativeEnabled: true };
   const chip = data.chipSlots.slots.find(entry => entry.id === 'lowerwear');

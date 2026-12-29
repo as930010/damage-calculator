@@ -4,19 +4,11 @@
   "options": [
     {
       "id": "weapon-grade-brilliant",
-      "name": "燦爛",
-      "stats": {
-        "doubleAttackPct": 22.5,
-        "attackLevel": 13.5
-      }
+      "name": "燦爛"
     },
     {
       "id": "weapon-grade-abyss",
-      "name": "深淵",
-      "stats": {
-        "doubleAttackPct": 31.5,
-        "attackLevel": 18
-      }
+      "name": "深淵"
     }
   ],
   "colorGroups": [

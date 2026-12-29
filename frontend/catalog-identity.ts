@@ -1,5 +1,5 @@
 import type { GameData } from './data.ts';
-import type { EquipmentCatalogItem } from '../calculation/equipment-catalog.ts';
+import type { EquipmentCatalogItem, SimulatorEquipmentSelectionMapping } from '../calculation/equipment-catalog.ts';
 import { getEquipmentOptionName } from '../calculation/equipment-catalog.ts';
 
 type IdentityData = Pick<GameData, 'catalogs' | 'mapping' | 'otherEffects' | 'pets' | 'rightIceSets' | 'weaponGrades' | 'giantStones' | 'weaponAppraisals' | 'appraisals' | 'accessoryEffects' | 'chips' | 'chipSlots' | 'nephronArmor' | 'growth'>;
@@ -12,17 +12,38 @@ function requiredSeriesName(series: ReadonlyMap<string, {name: string}>, id: str
   return entry.name;
 }
 
+/** Validate the slot layout before loading any catalog or display metadata. */
+export function rightIceMappings(data: Pick<GameData, 'mapping'>) {
+  return data.mapping.selections.filter(row => row.catalogFile === 'equipment/right-ice.json');
+}
+
+// Looking up stats by permanent ID must not require display names from another catalog.
+class EquipmentEntry implements Entry {
+  readonly item: EquipmentCatalogItem;
+  private readonly mapping: SimulatorEquipmentSelectionMapping;
+  private readonly series: ReadonlyMap<string, {name: string}>;
+
+  constructor(item: EquipmentCatalogItem, mapping: SimulatorEquipmentSelectionMapping, series: ReadonlyMap<string, {name: string}>) {
+    this.item = item;
+    this.mapping = mapping;
+    this.series = series;
+  }
+  get id() { return this.item.id; }
+  get label() {
+    const { item } = this;
+    return item.targetApplications || !item.seriesId
+      ? getEquipmentOptionName(item, this.mapping.application)
+      : item.name ?? requiredSeriesName(this.series, item.seriesId);
+  }
+}
+
 function buildIndex(data: IdentityData) {
   type Scope = ReadonlyMap<string, Entry>;
   const loaders = new Map<string, () => Scope>();
-  function lazy(build: () => Scope): () => Scope {
-    let entries: Scope | undefined;
+  function lazy<T>(build: () => T): () => T {
+    let entries: T | undefined;
     return () => entries ??= build();
   }
-  const fields = {
-    get: (field: string) => loaders.get(field)?.(),
-    has: (field: string) => loaders.has(field),
-  };
   const rows = (items: readonly Entry[]) => {
     const entries = new Map<string, Entry>();
     for (const entry of items) {
@@ -32,23 +53,79 @@ function buildIndex(data: IdentityData) {
     return entries;
   };
   const series = new Map(data.rightIceSets.series.map(entry => [entry.id, entry]));
-  const scopes = new Map<string, () => Scope>();
-  const stones = data.mapping.magicStoneSelections;
-  for (const mapping of [...data.mapping.selections, ...stones.inputGroups.map(group => ({
-    ...group, slotId: stones.slotId, catalogFile: stones.catalogFile,
-  }))]) {
+  // All fields using the same file, slot and application share one ordered selection.
+  const catalogs = new Map<string, Map<string, EquipmentCatalogItem[]>>();
+  function buildEquipment(mapping: SimulatorEquipmentSelectionMapping) {
+    const { catalogFile, slotId, application } = mapping;
+    let slots = catalogs.get(catalogFile);
+    if (!slots) {
+      slots = new Map();
+      for (const item of data.catalogs[catalogFile].items) {
+        if (!item.active) continue;
+        const bucket = slots.get(item.slotId);
+        if (bucket) bucket.push(item);
+        else slots.set(item.slotId, [item]);
+      }
+      catalogs.set(catalogFile, slots);
+    }
+    const candidates = slots.get(slotId) ?? [];
+    const items = candidates.some(item => item.targetApplications)
+      ? candidates.filter(item => !item.targetApplications || application && item.targetApplications[application])
+      : candidates;
+    const entries = new Map<string, Entry>();
+    let duplicate: string | undefined;
+    for (const item of items) {
+      const id = item.id;
+      if (entries.has(id)) {
+        // A transfer must never silently select one of two items with the same ID.
+        duplicate ??= id;
+        entries.set(id, { id, label: '' });
+        continue;
+      }
+      entries.set(id, new EquipmentEntry(item, mapping, series));
+    }
+    return { items: Object.freeze(items), entries, duplicate };
+  }
+  type EquipmentScope = () => ReturnType<typeof buildEquipment>;
+  const scopes = new Map<string, EquipmentScope>();
+  const mappings = new Map<string, SimulatorEquipmentSelectionMapping>();
+  const byField = new Map<string, EquipmentScope>();
+  function equipmentScope(mapping: SimulatorEquipmentSelectionMapping) {
     const key = JSON.stringify([mapping.catalogFile, mapping.slotId, mapping.application]);
     let scope = scopes.get(key);
     if (!scope) {
-      scope = lazy(() => rows(data.catalogs[mapping.catalogFile].items.filter(item => item.active && item.slotId === mapping.slotId
-        && (!item.targetApplications || mapping.application && item.targetApplications[mapping.application])).map(item => ({
-          id: item.id, item, label: item.targetApplications || !item.seriesId
-            ? getEquipmentOptionName(item, mapping.application)
-            : item.name ?? requiredSeriesName(series, item.seriesId),
-        }))));
+      scope = lazy(() => buildEquipment(mapping));
       scopes.set(key, scope);
     }
-    loaders.set(mapping.selectionField, scope);
+    return scope;
+  }
+  for (const mapping of data.mapping.selections) {
+    mappings.set(mapping.selectionField, mapping);
+    byField.set(mapping.selectionField, equipmentScope(mapping));
+  }
+  const { catalogFile, slotId, inputGroups } = data.mapping.magicStoneSelections;
+  const stoneScopes = new Map<string, EquipmentScope>();
+  for (const group of inputGroups) {
+    const mapping = { ...group, catalogFile, slotId };
+    const scope = stoneScopes.get(group.application) ?? equipmentScope(mapping);
+    stoneScopes.set(group.application, scope);
+    mappings.set(group.selectionField, mapping);
+    byField.set(group.selectionField, scope);
+  }
+  function equipmentEntries(field: string) {
+    const scope = byField.get(field)?.();
+    if (scope?.duplicate !== undefined) throw new RangeError('目錄中有重複的識別碼：' + scope.duplicate);
+    return scope?.entries;
+  }
+  const fields = {
+    get: (field: string) => loaders.get(field)?.() ?? equipmentEntries(field),
+    has: (field: string) => loaders.has(field) || byField.has(field),
+  };
+  function equipment(mapping: SimulatorEquipmentSelectionMapping) {
+    const registered = mappings.get(mapping.selectionField);
+    if (!registered || registered.slotId !== mapping.slotId || registered.catalogFile !== mapping.catalogFile
+        || registered.application !== mapping.application) return undefined;
+    return byField.get(mapping.selectionField)!();
   }
   const seriesOptions = lazy(() => rows([...new Set(data.rightIceSets.effects.map(effect => effect.seriesId))].map(id => ({id, label: requiredSeriesName(series, id)}))));
   for (const field of data.rightIceSets.selectionFields) loaders.set(field, seriesOptions);
@@ -71,13 +148,27 @@ function buildIndex(data: IdentityData) {
   register(data.chipSlots.slots.map(slot => slot.attributeField), data.chips.chips);
   register(data.nephronArmor.fields.map(slot => slot.magazineField), data.nephronArmor.magazines);
   for (const group of data.accessoryEffects.groups) {
-    const options = new Map(group.options.map(option => [option.id, option]));
-    for (const override of Object.values(group.optionsByEquipmentId ?? {})) {
-      for (const option of override) options.set(option.id, option);
-    }
-    register(group.inputFields, [...options.values()]);
+    const entries = lazy(() => {
+      const options = new Map<string, Entry>();
+      for (const option of group.options) options.set(option.id, {id: option.id, label: option.name});
+      for (const override of Object.values(group.optionsByEquipmentId ?? {})) {
+        for (const option of override) options.set(option.id, {id: option.id, label: option.name});
+      }
+      return options;
+    });
+    for (const field of group.inputFields) loaders.set(field, entries);
   }
-  return { fields, series };
+  const itemForField = (field: string, id: string) => equipmentEntries(field)?.get(id)?.item;
+  const accessoryFields = data.mapping.selections.filter(row => row.catalogFile.endsWith('accessories.json'))
+    .map(row => row.selectionField);
+  const rightIceSelections = rightIceMappings(data);
+  // Derived lookups share the lifetime of this catalog revision, including in-place data reloads.
+  const rightIce = lazy(() => ({
+    fields: rightIceSelections.map(({ selectionField }) => ({ field: selectionField, items: fields.get(selectionField)! })),
+    effects: new Map(data.rightIceSets.effects.map(effect => [effect.id, effect])),
+  }));
+  return { fields, series, equipment, itemForField, accessoryFields, rightIceSelections, rightIce,
+    mappings: mappings as ReadonlyMap<string, SimulatorEquipmentSelectionMapping> };
 }
 
 export function resetCatalogIdentity(data: IdentityData) {

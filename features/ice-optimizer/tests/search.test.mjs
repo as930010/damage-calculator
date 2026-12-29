@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { canAssignSetCounts, describeIceSearchStatus, generateIceSearchStructures, generateThreeSetStructures, iceFields, isThreeSetIceCandidate, sameDamage, searchIce } from '../../../dist/features/ice-optimizer/frontend/search.js';
 import { resolveRightIceSetEffects } from '../../../dist/calculation/equipment-effects.js';
-import { projectDamage } from '../../../dist/frontend/projection.js';
+import { evaluateLoadout, projectDamage } from '../../../dist/frontend/projection.js';
+import { prepareIceDamage } from '../../../dist/features/ice-optimizer/frontend/candidate-damage.js';
 import { seriesOf, historicalChoices, iceScenario, smallIceScenario, icePairCoverageCounterexample } from './scenarios.mjs';
 import { createIceSearchDomains } from '../../../dist/features/ice-optimizer/frontend/search-policy.js';
 
@@ -17,6 +18,40 @@ const base = upgradeCatalogState(JSON.parse(readFileSync('data/examples/public-e
 const right = data.mapping.selections.filter(entry => entry.catalogFile === 'equipment/right-ice.json');
 const weapon = right.find(entry => entry.selectionField === 'Ice.Weapon.Set');
 const leftIce = data.mapping.selections.find(entry => entry.catalogFile === 'equipment/left-ice.json');
+
+test('重用固定配裝來源逐筆等同完整引擎，保留來源順序、血量條件及套效替換', () => {
+  const game = structuredClone(data);
+  const { seeds } = generateThreeSetStructures(game, base.values, {}, 120);
+  const first = seeds[0];
+  const valuesFor = seed => ({
+    ...base.values, ...seed.choices,
+    ...Object.fromEntries(game.rightIceSets.selectionFields.map((field, i) => [field, seed.seriesIds[i]])),
+  });
+  const effectsFor = seed => resolveRightIceSetEffects(game.rightIceSets,
+    right.map(entry => seriesOf(game, seed.choices[entry.selectionField])), seed.seriesIds);
+  // Include changing rate, product and boss-phase stats even if the live catalog has none.
+  const item = game.catalogs[weapon.catalogFile].items.find(item => item.id === first.choices[weapon.selectionField]);
+  item.stats = { ...item.stats, strongerPct: 2.5, heatPct: 3, critRatePct: 2, attackLevel: 1 };
+  const set = game.rightIceSets.effects.find(row => row.id === effectsFor(first)[0].sourceId);
+  set.stats = { ...set.stats, strongerPct: 1, heatPct: 2, multiplicativeDamagePct: 4 };
+  for (const condition of [undefined, { enabled: true, comparison: 'above', lowerwear: 'lowerwearA' },
+    { enabled: true, comparison: 'below', lowerwear: 'lowerwearB' }]) {
+    const state = { ...base, lowerwearAlternativeEnabled: true, bossHealthCondition: condition, values: valuesFor(first) };
+    const { comparisonInput } = evaluateLoadout(game, state, false, true, .35, .05);
+    const original = structuredClone(comparisonInput);
+    const score = prepareIceDamage(game, comparisonInput, effectsFor(first));
+    assert.equal(typeof score, 'function');
+    for (const seed of [...seeds.filter((_, i) => i % 7 === 0), first]) {
+      const expected = projectDamage(game, { ...state, values: valuesFor(seed) }, .35, .05);
+      assert.equal(score(seed.choices, effectsFor(seed)), expected.result.finalDamage.finalDamage);
+    }
+    assert.deepEqual(comparisonInput, original);
+    game.parameters.conditionalEffects.push({ settingKey: weapon.selectionField, selectorValue: item.id,
+      sourceId: 'test:conditional-ice', stats: { bossDamagePct: 5 } });
+    assert.equal(prepareIceDamage(game, comparisonInput, effectsFor(first)), null);
+    game.parameters.conditionalEffects.pop();
+  }
+});
 
 test('共享外部破防環境同時作用於冰裝基準與每個推薦候選', async () => {
   const state=iceScenario(data,base,6),rate=.896,additive=.05;

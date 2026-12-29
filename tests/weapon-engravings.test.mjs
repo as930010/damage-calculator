@@ -11,7 +11,7 @@ import { encodeLibrary, encodeSingle } from '../dist/frontend/loadout-archive.js
 import { exportWorkingLoadout, parseLoadoutJson, serializeLoadout } from '../dist/frontend/loadout-transfer.js';
 import { exportProfileBackup, LoadoutProfiles, parseProfileBackup, profilesKey } from '../dist/frontend/loadout-profiles.js';
 import { gameData, sample } from './loadout-evaluation-harness.mjs';
-import { uiPage } from './ui-update-harness.mjs';
+import { openInspectorSection, uiPage } from './ui-update-harness.mjs';
 
 const original = parseState(JSON.stringify(sample));
 const [first, second, third] = weaponEngravingSlots;
@@ -154,6 +154,7 @@ test('weapon UI keeps selections across checkbox, enhancement, history, baseline
   };
   const current = () => page.readState().values;
   const currentSource = () => sources(current()).find(entry => entry.sourceId === first.sourceId);
+  openInspectorSection(document, '刻印石');
   for (const slot of weaponEngravingSlots) assert.equal(field(slot.enabledField).checked, false);
   document.querySelector('[data-profile-id="engraved"]').click();
   for (let i = 0; i < 160 && current()[first.effectField] !== 'attack'; i++) {

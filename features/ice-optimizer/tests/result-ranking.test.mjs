@@ -34,6 +34,18 @@ test('baseline-equal configurations are retained with a tight floating-point tol
   assert.equal(sameDamage(baseline, baseline - 0.0002), false);
 });
 
+test('rank boundaries use the highest damage, with catalog then permanent ID order for exact ties', () => {
+  const order = { compareSeries: (a, b) => a.localeCompare(b), tieKey: id => id.startsWith('Z') ? '0' : id };
+  const results = rankIceRecommendations([
+    outfit('A', 100), outfit('Z2', 100), outfit('Z1', 100),
+    outfit('higher', 100.0000008), outfit('outside', 99.9999992),
+  ], null, 1, order);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].damage, 100.0000008);
+  assert.deepEqual(results[0].alternatives.map(item => item.choices['Right.Ice.FaceTop']),
+    ['higher', 'Z1', 'Z2', 'A']);
+});
+
 test('incremental best updates reorder earlier winners without duplicating ties', () => {
   const seen = [outfit('current', 100, true)];
   seen.push(outfit('first', 110));

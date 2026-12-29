@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { preventScientificNotation } from '../frontend/numeric-input.ts';
-import { resolveClassCode, sanitizeClassCode } from '../frontend/class-code.ts';
+import { classCodeInput, classCodeIssue, createClassCodeResolver, resolveClassCode, sanitizeClassCode } from '../frontend/class-code.ts';
 import { resolveUnsignedInteger, sanitizeUnsignedInteger } from '../frontend/direct-input.ts';
 
 const codes = ['DaB', 'BMa', 'MN'];
@@ -16,6 +16,21 @@ test('職業代碼正規化並拒絕未知或含非法字元的代碼', () => {
   assert.equal(resolveClassCode('Unknown', codes), null);
   assert.equal(resolveClassCode('DaB1', codes), null);
   assert.equal(resolveClassCode('', codes), null);
+});
+
+test('職業清單含數字時可輸入完整代碼，未知代碼不套用同名職業', () => {
+  assert.equal(classCodeInput(codes).allowCharacter('2'), false);
+  const jobs = [...codes, 'DaB2'];
+  const input = classCodeInput(jobs);
+  assert.equal(input.allowCharacter('2'), true);
+  assert.equal(input.allowCharacter('２'), false);
+  assert.equal(input.sanitize('dab2'), 'dab2');
+  const resolve = createClassCodeResolver(jobs);
+  assert.equal(resolve('dab2'), 'DaB2');
+  assert.equal(resolve(input.sanitize('DaB3')), null);
+  assert.equal(resolveClassCode('DAB2', jobs), 'DaB2');
+  assert.equal(classCodeIssue('DaB2'), undefined);
+  for (const invalid of ['2EX', ' EX', 'EX-', 'ＥＸ', 'constructor', null]) assert.ok(classCodeIssue(invalid));
 });
 
 test('關卡自訂值只接受非負整數字串', () => {

@@ -3,11 +3,7 @@
 .theme-trigger{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:86px;min-height:52px;padding:6px 9px;border:1px solid var(--border-control,var(--site-border));border-radius:9px;background:var(--control,var(--site-surface));color:var(--text-main,var(--site-text));font:600 12px/1.3 Inter,"Segoe UI","Microsoft JhengHei",sans-serif;cursor:pointer;white-space:nowrap}
 .theme-trigger:hover,.theme-trigger[aria-expanded=true]{border-color:var(--accent-border,var(--site-border));background:var(--control-hover,var(--site-surface));color:var(--text-main,var(--site-text))}
 .theme-trigger:focus-visible{outline:2px solid var(--accent,var(--site-text));outline-offset:3px}
-.theme-trigger-swatch{width:12px;height:12px;border:1px solid currentColor;border-radius:50%;background:#496286}
-.theme-trigger[data-theme=seasonal] .theme-trigger-swatch{background:#a895bd}
-.theme-trigger[data-theme=harbor] .theme-trigger-swatch{background:#a8cecb}
-.theme-trigger[data-theme=forest] .theme-trigger-swatch{background:#bfd0a9}
-.theme-trigger[data-theme=ember] .theme-trigger-swatch{background:#dfb998}
+.theme-trigger-swatch{width:12px;height:12px;border:1px solid currentColor;border-radius:50%;background:currentColor}
 @media(max-width:900px){.site-header.theme-header-ready{grid-template-columns:minmax(0,1fr) auto}.site-header.theme-header-ready .site-nav-wrap{grid-column:1 / -1;grid-row:2}.theme-trigger{grid-column:2;grid-row:1;min-height:44px}}
 
 .theme-popover{position:fixed;inset:auto;width:min(416px,calc(100vw - 24px));max-width:none;margin:0;padding:0;overflow:hidden;border:1px solid var(--border-control,var(--site-border));border-radius:15px;background:var(--panel,var(--site-surface));color:var(--text-main,var(--site-text));box-shadow:0 16px 42px rgb(0 0 0 / 32%);font-family:Inter,"Segoe UI","Microsoft JhengHei",sans-serif}
@@ -32,17 +28,7 @@
 .theme-card-grid-palette .theme-card{aspect-ratio:1.25}
 .theme-card:hover{border-color:var(--card-select)}
 .theme-card.is-selected,html[data-preview-theme] body.site-page .theme-popover .theme-card.is-selected{border-color:var(--card-select);box-shadow:inset 0 0 0 1px var(--card-select),0 0 0 2px var(--card-ring)}
-.theme-card-original{--card-edge:#576681;--card-select:#b9cce9;--card-ring:rgb(155 183 221 / 40%)}
-.theme-card-seasonal{--card-edge:#65658c;--card-select:#d5e2ff;--card-ring:rgb(192 211 255 / 46%)}
-.theme-card-harbor{--card-edge:#52777a;--card-select:#a8cecb;--card-ring:rgb(168 206 203 / 40%)}
-.theme-card-forest{--card-edge:#607962;--card-select:#bfd0a9;--card-ring:rgb(191 208 169 / 40%)}
-.theme-card-ember{--card-edge:#846b69;--card-select:#dfb998;--card-ring:rgb(223 185 152 / 40%)}
 .theme-card-art{position:absolute;inset:0;background-size:cover;background-position:center}
-.theme-card-original .theme-card-art{background-color:#111a30;background-image:url('./__theme-card-original.svg')}
-.theme-card-seasonal .theme-card-art{background-color:#1e214c;background-image:url('./__theme-card-seasonal.svg')}
-.theme-card-harbor .theme-card-art{background-color:#18303b;background-image:url('./__theme-card-harbor.svg')}
-.theme-card-forest .theme-card-art{background-color:#203329;background-image:url('./__theme-card-forest.svg')}
-.theme-card-ember .theme-card-art{background-color:#36252a;background-image:url('./__theme-card-ember.svg')}
 .theme-card::after{position:absolute;z-index:0;inset:32% 0 0;background:linear-gradient(transparent,rgb(5 8 22 / 78%));content:'';pointer-events:none}
 .theme-card-name{position:absolute;z-index:1;left:9px;bottom:8px;max-width:calc(100% - 35px);color:#fff;font-size:12px;font-weight:700;line-height:1.2;text-shadow:0 1px 4px rgb(0 0 0 / 70%)}
 .theme-card-check{position:absolute;z-index:1;right:7px;bottom:7px;display:none;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--card-select);color:#1a2752}
@@ -50,11 +36,6 @@
 .theme-card.is-selected .theme-card-check{display:grid}
 @media(max-width:700px){.theme-popover{border-radius:12px}.theme-popover-top{padding:13px 13px 9px}.theme-popover-scroll{padding:12px 13px 14px}.theme-card-grid{gap:7px}.theme-card-name{font-size:11px}.theme-group+.theme-group{margin-top:15px}}
 @media(prefers-reduced-motion:reduce){.theme-card{transition:none}}
-/* Quiet long-session palettes. The three themes differ through their material and lightness,
-   while accent colour stays on decisions and numbers rather than entire panels. */
-html[data-preview-theme="harbor"]{--p-ground:#141d21;--p-surface:#1e2b30;--p-raised:#2a393e;--p-input:#182429;--p-edge:#52666b;--p-ink:#e7eeed;--p-muted:#b5c6c6;--p-accent:#a8cecb;--p-active:#293a40;--p-focus:#d9c69d;--p-line:#394a4e;--p-positive:#a6cfbb;--p-negative:#e2aba9;--p-warning:#dfc39b}
-html[data-preview-theme="forest"]{--p-ground:#1b201a;--p-surface:#272f25;--p-raised:#364033;--p-input:#202920;--p-edge:#64725e;--p-ink:#ebede6;--p-muted:#bfcbba;--p-accent:#bfd0a9;--p-active:#344330;--p-focus:#e0c79f;--p-line:#465243;--p-positive:#b7d1af;--p-negative:#e3b0a4;--p-warning:#dfc79d}
-html[data-preview-theme="ember"]{--p-ground:#211c1b;--p-surface:#302825;--p-raised:#413630;--p-input:#291f1e;--p-edge:#79675f;--p-ink:#eee9e3;--p-muted:#d0c0b6;--p-accent:#dfb998;--p-active:#40322e;--p-focus:#b8d3c7;--p-line:#574841;--p-positive:#b8d3bf;--p-negative:#e5b1a9;--p-warning:#e0c19b}
 html[data-preview-theme] body.site-page{
   --site-border:var(--p-edge);--site-text:var(--p-ink);--site-muted:var(--p-muted);--site-surface:var(--p-surface);
   --site-action-surface:var(--p-active);

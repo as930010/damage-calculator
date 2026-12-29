@@ -3,6 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import { GAME_DATA_FILES } from '../dist/frontend/data.js';
 import { publicGameData } from '../scripts/public-game-data.mjs';
+import { buildConvertedStats } from '../scripts/class-data.mjs';
 import balance from './fixtures/balance-v6.03.09.json' with { type: 'json' };
 import passives from './fixtures/class-damage-passives-v6.03.09.json' with { type: 'json' };
 
@@ -18,7 +19,8 @@ export function referenceDocument(path, current) {
   if (path === 'dist/data/game-data.json') return referenceGameData(current);
   if (key === 'classes.json') {
     const classes = current.classes.filter(row => Object.hasOwn(passives.critDamagePctByClass, row.id));
-    return { ...current, classes: classes.map(row => ({ ...row, name: row.id })) };
+    return { ...current, classes: classes.map(row => ({ ...row, name: row.id })),
+      convertedSkillStats: buildConvertedStats(balance['buff/class-effects.json'].classes) };
   }
   if (!Object.hasOwn(reference, key)) return current;
   const snapshot = structuredClone(reference[key]);

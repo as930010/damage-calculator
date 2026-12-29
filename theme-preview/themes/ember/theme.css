@@ -1,0 +1,30 @@
+html[data-preview-theme="__ID__"] {
+  --p-ground:#211c1b;
+  --p-surface:#302825;
+  --p-raised:#413630;
+  --p-input:#291f1e;
+  --p-edge:#79675f;
+  --p-ink:#eee9e3;
+  --p-muted:#d0c0b6;
+  --p-accent:#dfb998;
+  --p-active:#40322e;
+  --p-focus:#b8d3c7;
+  --p-line:#574841;
+  --p-positive:#b8d3bf;
+  --p-negative:#e5b1a9;
+  --p-warning:#e0c19b;
+}
+
+.theme-trigger[data-theme=__ID__] .theme-trigger-swatch {
+  background:#dfb998;
+}
+
+.theme-card-__ID__ {
+  --card-edge:#846b69;
+  --card-select:#dfb998;
+  --card-ring:rgb(223 185 152 / 40%);
+}
+
+.theme-card-__ID__ .theme-card-art {
+  background-color:#36252a;
+}

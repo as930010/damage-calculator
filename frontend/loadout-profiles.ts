@@ -1,13 +1,14 @@
+import { profilesKey } from '../features/buff-simulator/frontend/storage-keys.ts';
 import { headCooldownStoneAttribute } from '../calculation/equipment-effects.ts';
 import { archiveLimit, encodeLibrary, decodeLibrary, parseArchiveJson } from './loadout-archive.ts';
 import { migrateImportedBossDefense } from '../features/buff-simulator/frontend/boss-defense-migration.ts';
 import { isFieldId } from './field-ids.ts';
 import { upgradeCatalogState } from './legacy-catalog.ts';
-import { parseStateDocument, type LoadoutState } from './state.ts';
+import { parseStateValue, type LoadoutState } from './state.ts';
 import { invalidBeastSkillFields } from '../calculation/beast-armor-skill.ts';
 import { invalidWeaponEngravingFields } from '../calculation/weapon-engravings.ts';
 
-export const profilesKey = 'damage-calculator.profiles.v1';
+export { profilesKey };
 export interface SavedLoadoutProfile {
   id: string;
   name: string;
@@ -30,6 +31,10 @@ export type ProfileResult<T> = { ok: true; value: T } | { ok: false; error: Prof
 type ProfileStorage = Pick<Storage, 'getItem' | 'setItem'>;
 const emptyStore = (): LoadoutProfileStore => ({ schemaVersion: 1, profiles: [], activeProfileId: null });
 
+function validNumber(value: number): boolean {
+  return Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value));
+}
+
 // Sort every object level, including optional skill versions and Boss conditions.
 function canonical(value: unknown): string {
   if (value !== null && typeof value === 'object') {
@@ -37,29 +42,41 @@ function canonical(value: unknown): string {
     return '{' + Object.entries(value).sort(([a], [b]) => a.localeCompare(b))
       .map(([key, item]) => JSON.stringify(key) + ':' + canonical(item)).join(',') + '}';
   }
-  if (typeof value === 'number' && (!Number.isFinite(value) || Number.isInteger(value) && !Number.isSafeInteger(value))) throw new ProfileError('invalid-data', '配裝含無效數值。');
+  if (typeof value === 'number' && !validNumber(value)) throw new ProfileError('invalid-data', '配裝含無效數值。');
   const result = JSON.stringify(value);
   if (result === undefined) throw new ProfileError('invalid-data', '配裝含無法保存的資料。');
   return result;
 }
 export function snapshot(value: unknown, options: { readPreviousHeadCooldown?: boolean } = {}): LoadoutState {
-  let raw = canonical(value);
-  const candidate = JSON.parse(raw) as LoadoutState | null;
-  if (options.readPreviousHeadCooldown && candidate?.values?.['MasterBeast.Head.CustomAttribute'] === headCooldownStoneAttribute) {
+  const input = value as LoadoutState | null;
+  if (!input?.values || Array.isArray(input.values) || typeof input.values !== 'object' || !Object.hasOwn(input, 'values')) {
+    throw new ProfileError('invalid-data', '配裝必須是完整有效的 配裝狀態。');
+  }
+  // Values are a flat map. Copy its checked primitives in the same stable order
+  // without encoding and decoding hundreds of individual cells as JSON.
+  const metadata = canonical({...input, values: null});
+  const candidate = JSON.parse(metadata) as LoadoutState;
+  candidate.values = {};
+  for (const key of Object.keys(input.values).sort((a, b) => a.localeCompare(b))) {
+    const item = input.values[key];
+    if (!isFieldId(key) || !(typeof item === 'string' || typeof item === 'number' && validNumber(item))) {
+      throw new ProfileError('invalid-data', '配裝含無效欄位（' + key.slice(0,100) + '）。');
+    }
+    candidate.values[key] = item === 0 ? 0 : item; // JSON normalizes -0 to 0.
+  }
+  if (options.readPreviousHeadCooldown && candidate.values['MasterBeast.Head.CustomAttribute'] === headCooldownStoneAttribute) {
     const roll = candidate.values['MasterBeast.Head.CustomValue'];
     const previous = typeof roll === 'number' || typeof roll === 'string' ? Number(roll) : NaN;
     if (previous >= 5.5 && previous <= 8 && Number.isInteger(previous * 2) && String(previous) === String(roll)) {
       delete candidate.values['MasterBeast.Head.CustomValue'];
-      raw = canonical(candidate);
     }
   }
-  const parsed = parseStateDocument(raw);
-  if (!parsed || !candidate?.values || Array.isArray(candidate.values) || typeof candidate.values !== 'object') {
+  const parsed = parseStateValue(candidate);
+  if (!parsed || canonical({...parsed, values: null}) !== metadata) {
     throw new ProfileError('invalid-data', '配裝必須是完整有效的 配裝狀態。');
   }
-  for (const [key, item] of Object.entries(candidate.values)) {
-    if (!isFieldId(key) || !(typeof item === 'string' || typeof item === 'number' && Number.isFinite(item))
-      || item !== '' && !Object.hasOwn(parsed.values, key)) {
+  for (const key of Object.keys(candidate.values)) {
+    if (candidate.values[key] !== '' && !Object.hasOwn(parsed.values, key)) {
       throw new ProfileError('invalid-data', '配裝含無效欄位（' + key.slice(0,100) + '）。');
     }
   }
@@ -71,9 +88,8 @@ export function snapshot(value: unknown, options: { readPreviousHeadCooldown?: b
   if (invalidBeastSkill.length) {
     throw new ProfileError('invalid-data', '聖獸技能含無效欄位（' + invalidBeastSkill.join('、') + '）。');
   }
-  // Preserve blank editing fields and numeric strings after the shared parser validates them.
+  // Preserve blanks and numeric strings after the shared parser validates them.
   parsed.values = candidate.values;
-  if (canonical(parsed) !== raw) throw new ProfileError('invalid-data', '配裝必須是完整有效的 配裝狀態。');
   return upgradeCatalogState(parsed);
 }
 function profileName(value: string): string {
@@ -90,10 +106,13 @@ export function parseProfileStore(raw: string | null): LoadoutProfileStore {
   return validateProfileStore(data);
 }
 
-function validateProfileStore(data: LoadoutProfileStore): LoadoutProfileStore {
+function validateProfileStore(data: LoadoutProfileStore, previous?: LoadoutProfileStore): LoadoutProfileStore {
   try {
     if (!data || data.schemaVersion !== 1 || !Array.isArray(data.profiles)) throw Error();
     const ids = new Set<string>(), names = new Set<string>();
+    // Only private, unchanged snapshots from the previous transaction can be reused.
+    // Storage reads, imports and exports always validate every snapshot.
+    const checked = previous && new Set(previous.profiles.flatMap(p => [p.loadout, p.baseline]));
     const profiles = [];
     for (const original of data.profiles) {
       const profile = { ...original };
@@ -108,6 +127,7 @@ function validateProfileStore(data: LoadoutProfileStore): LoadoutProfileStore {
       if (Date.parse(profile.updatedAt) < Date.parse(profile.createdAt)) throw Error();
       for (const [field,value] of [['loadout',profile.loadout],['baseline',profile.baseline]] as const) {
         if (field === 'baseline' && value == null) continue;
+        if (value && checked?.has(value)) continue;
         try { profile[field] = snapshot(value, { readPreviousHeadCooldown: true }); }
         catch (error) { throw new ProfileError('invalid-data','「' + name + '」的 ' + field + ' 無效。' + (error instanceof ProfileError ? error.message : '請檢查資料格式。')); }
       }
@@ -123,15 +143,21 @@ function validateProfileStore(data: LoadoutProfileStore): LoadoutProfileStore {
   }
 }
 
-/** Compare the working loadout and its baseline; omitted/null means no current baseline. */
+/** Compare the displayed draft and its baseline without re-serializing the field maps. */
 export function isProfileDirty(profile: SavedLoadoutProfile, current: LoadoutState, baseline: LoadoutState | null = null): boolean {
-  const comparable = (value: LoadoutState | null | undefined) => {
-    if (value == null) return null;
-    const state = snapshot(value);
-    return { ...state, suppressionTitleEnabled: state.suppressionTitleEnabled === true };
+  const settings = (state: LoadoutState) => canonical({...state, values: null, suppressionTitleEnabled: state.suppressionTitleEnabled === true});
+  const changed = (saved: LoadoutState, working: LoadoutState) => {
+    const left = upgradeCatalogState(saved), right = upgradeCatalogState(working);
+    const keys = Object.keys(left.values);
+    if (keys.length !== Object.keys(right.values).length) return true;
+    // A saved number and its picker text represent the same selection.
+    for (const key of keys) {
+      if (!Object.hasOwn(right.values, key) || String(left.values[key]) !== String(right.values[key])) return true;
+    }
+    return settings(left) !== settings(right);
   };
-  return canonical(comparable(profile.loadout)) !== canonical(comparable(current))
-    || canonical(comparable(profile.baseline)) !== canonical(comparable(baseline));
+  return changed(profile.loadout, current) || (profile.baseline && baseline
+    ? changed(profile.baseline, baseline) : (profile.baseline ?? null) !== baseline);
 }
 
 /** Explicit persistence only. No constructor reads, startup writes or draft/history integration. */
@@ -151,13 +177,19 @@ export class LoadoutProfiles {
     catch { throw new ProfileError('read-failed', '無法讀取配置庫。'); }
   }
   /** Call explicitly after a conflict to review the latest library before retrying. */
-  reload(): ProfileResult<LoadoutProfileStore> {
+  load(): ProfileResult<void> {
     return this.result(() => {
       const raw = this.read();
       const next = parseProfileStore(raw);
       this.stored = raw; this.state = next;
-      return structuredClone(next);
     });
+  }
+  reload(): ProfileResult<LoadoutProfileStore> {
+    const loaded = this.load();
+    return loaded.ok ? this.getStore() : loaded;
+  }
+  listProfiles(): ProfileResult<Pick<SavedLoadoutProfile, 'id' | 'name'>[]> {
+    return this.result(() => this.current().profiles.map(({id, name}) => ({id, name})));
   }
   checkCurrent(): ProfileResult<void> {
     return this.result(() => {
@@ -178,6 +210,13 @@ export class LoadoutProfiles {
   getProfile(id: string): ProfileResult<SavedLoadoutProfile> {
     return this.result(() => structuredClone(this.find(this.current(), id)));
   }
+  // The draft badge only needs two scalars. Keep both saved loadouts private.
+  profileStatus(id: string, current: LoadoutState, baseline: LoadoutState | null) {
+    return this.result(() => {
+      const profile = this.find(this.current(), id);
+      return { name: profile.name, dirty: isProfileDirty(profile, current, baseline) };
+    });
+  }
   private uniqueName(store: LoadoutProfileStore, name: string, id?: string): string {
     if (typeof name === 'string' && !name.trim()) {
       const used = new Set(store.profiles.filter(entry => entry.id !== id).map(entry => entry.name));
@@ -189,14 +228,19 @@ export class LoadoutProfiles {
     if (store.profiles.some(item => item.id !== id && item.name === normalized)) throw new ProfileError('duplicate-name', '已有同名配置。');
     return normalized;
   }
-  private mutate<T>(change: (next: LoadoutProfileStore) => T): ProfileResult<T> {
+  private mutate<T>(change: (next: LoadoutProfileStore) => T, { forceWrite = false } = {}): ProfileResult<T> {
     return this.result(() => {
       if (this.readOnly) throw new ProfileError('read-only', '範例模式不保存命名配置。');
-      const next = structuredClone(this.current());
+      const current = this.current();
+      // Operations edit profile metadata and replace whole snapshots. Never edit a
+      // nested loadout in place, so a failed write leaves the old library intact.
+      const next = {...current, profiles: current.profiles.map(profile => ({...profile}))};
       const value = change(next);
       const raw = JSON.stringify(next);
-      parseProfileStore(raw);
+      const unchanged = !forceWrite && raw === this.stored;
+      if (!unchanged) validateProfileStore(next, current);
       if (this.read() !== this.stored) throw new ProfileError('conflict', '配置庫已有更新。請先匯出目前草稿，再重新整理。');
+      if (unchanged) return structuredClone(value);
       try { this.storage().setItem(profilesKey, raw); }
       catch (error) {
         const quota = error instanceof Error && error.name === 'QuotaExceededError';
@@ -220,7 +264,9 @@ export class LoadoutProfiles {
   renameProfile(id: string, name: string): ProfileResult<SavedLoadoutProfile> {
     return this.mutate(store => {
       const profile = this.find(store, id);
-      profile.name = this.uniqueName(store, name, id);
+      const normalized = this.uniqueName(store, name, id);
+      if (profile.name === normalized) return profile;
+      profile.name = normalized;
       profile.updatedAt = new Date(Math.max(Date.now(), Date.parse(profile.updatedAt))).toISOString();
       return profile;
     });
@@ -251,8 +297,11 @@ export class LoadoutProfiles {
   saveProfile(id: string, loadout: LoadoutState, baseline?: LoadoutState | null): ProfileResult<SavedLoadoutProfile> {
     return this.mutate(store => {
       const profile = this.find(store, id);
-      profile.loadout = snapshot(loadout);
-      if (baseline !== undefined) profile.baseline = baseline === null ? null : snapshot(baseline);
+      const updated = { ...profile, loadout: snapshot(loadout) };
+      if (baseline !== undefined) updated.baseline = baseline === null ? null : snapshot(baseline);
+      // Both sets of fields already have snapshot's deterministic key order.
+      if (JSON.stringify(updated) === JSON.stringify(profile)) return profile;
+      Object.assign(profile, updated);
       profile.updatedAt = new Date(Math.max(Date.now(), Date.parse(profile.updatedAt))).toISOString();
       return profile;
     });
@@ -277,7 +326,7 @@ export class LoadoutProfiles {
         store.profiles.push(profile);
       }
       return store;
-    });
+    }, { forceWrite: true }); // An explicit restore must verify storage even for an identical backup.
   }
 
 }

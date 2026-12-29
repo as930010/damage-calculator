@@ -5,22 +5,18 @@ import { catalogLabel, catalogIdentity } from '../../../frontend/catalog-identit
 import { createBattleDefenseStore } from '../../../frontend/battle-defense-state.ts';
 import { loadGameData, formatNumber } from '../../../frontend/data.ts';
 import { renderFinalDamageNumber } from '../../../frontend/damage-summary-view.ts';
-import { readState } from '../../../frontend/state.ts';
-import { projectDamage as projectDamageBase } from '../../../frontend/projection.ts';
-import { stageIceOptimizerHandoff } from '../../../frontend/ice-optimizer-handoff.ts';
+import { readState, stateKey as savedStateKey } from '../../../frontend/state.ts';
+import { stageIceOptimizerHandoff, takeIceOptimizerHandoff } from '../../../frontend/ice-optimizer-handoff.ts';
 import type { GameData } from '../../../frontend/data.ts';
 import type { LoadoutState } from '../../../frontend/state.ts';
-import { attributeDifferences } from './attribute-differences.ts';
-import { describeIceSearchStatus, generateThreeSetStructures, isThreeSetIceCandidate, sameDamage } from './search.ts';
-import type { IceProgress, IceResultAlternative, IceSearchResult } from './search.ts';
+import { describeIceSearchStatus, generateThreeSetStructures, isThreeSetIceCandidate, sameDamage } from './search-shared.ts';
+import type { IceProgress, IceResultAlternative, IceSearchResult } from './search-shared.ts';
 import { cooldownStep, cooldownUpperBound, cooldownUnavailable, iceSeriesOrder, requiredIceSetNames, snapshotIceSearchConstraints } from './search-policy.ts';
 import type { IceSearchConstraints } from './search-policy.ts';
 
 const battleDefense = createBattleDefenseStore(window);
-const projectDamage = (data: GameData, state: LoadoutState) => projectDamageBase(data, state, battleDefense.rate, battleDefense.defenseIgnoreAdditive);
 let searchDefenseRate: number | null = 0;
 let searchDefenseAdditive: number | null = 0;
-const savedStateKey = 'dab-loadout-v1';
 const savedSearchKey = 'dab-ice-optimizer-result-v1';
 const conditionsKey = 'dab-ice-optimizer-conditions-v2';
 const status = document.querySelector<HTMLElement>('#optimizer-status')!;
@@ -53,6 +49,7 @@ let gameData: GameData | null = null;
 let searchBaseRaw: string | null = null;
 let searchBaseState: LoadoutState | null = null;
 let resultValid = false;
+let completedRevision: string | undefined;
 let searchSequence = 0;
 startButton.innerHTML = '<span class="optimizer-start-label">開始搜尋</span><span class="optimizer-start-feedback" aria-hidden="true"></span>';
 const startFeedback = startButton.querySelector<HTMLElement>('.optimizer-start-feedback')!;
@@ -79,13 +76,18 @@ const setRunning = (running: boolean) => {
   else if (!running && startButton.dataset.searchState === 'running') setStartState('idle');
   startButton.disabled = running || !gameData || !conditionsValid || !emptyLoadout.hidden;
   cancelButton.disabled = !running;
-  clearButton.disabled = running || !results.childElementCount;
+  clearButton.disabled = running || (!results.childElementCount && !completedRevision);
 };
 const stopWorker = () => {
   worker?.terminate();
   worker = null;
   setRunning(false);
 };
+function invalidateResults() {
+  resultValid = false;
+  completedRevision = undefined;
+  results.querySelectorAll<HTMLButtonElement>('.optimizer-apply').forEach(button => { button.disabled = true; });
+}
 const relativeGain = (value: number, baseline: number) => {
   if (!(baseline > 0)) return '—';
   const rounded = ((value / baseline - 1) * 100).toFixed(3);
@@ -93,116 +95,167 @@ const relativeGain = (value: number, baseline: number) => {
 };
 
 const conditionKey = (value: IceSearchConstraints) => JSON.stringify(snapshotIceSearchConstraints(value));
-function refreshConditionOptions() {
-  if (!gameData) return;
-  const data = gameData;
-  const selections = data.mapping.selections.filter(entry => entry.catalogFile === 'equipment/right-ice.json');
+function setupConditions(data: GameData) {
+  const identity = catalogIdentity(data);
+  const selections = identity.rightIceSelections;
   const labels = new Map(data.layout.slots.filter(slot => slot.selectionField).map(slot => [slot.selectionField!, slot.label]));
-  const fixed = conditions.requiredItemIds ?? {};
   const addOption = (select: HTMLSelectElement, label: string, value: string) => {
     const option = document.createElement('option'); option.textContent = label; option.value = value; select.add(option);
   };
-  let order: string[] = [];
-  try { order = iceSeriesOrder(data); } catch { /* Validation reports invalid data. */ }
-  const available = order.filter(name => data.rightIceSets.effects.some(effect => effect.active && effect.seriesId === name)).reverse();
-  const defaults = available.filter(name => name !== 'ice-series-01');
-  const checked = conditions.allowedSeries ?? defaults;
-  seriesOptions.replaceChildren();
-  for (const name of available) {
+  const series = new Map<string, string>();
+  for (const effect of data.rightIceSets.effects) if (effect.active && !series.has(effect.seriesId)) series.set(effect.seriesId, effect.id);
+  const available = iceSeriesOrder(data).filter(id => series.has(id));
+  const defaults = available.filter(id => id !== 'ice-series-01').reverse();
+  conditions.allowedSeries ??= defaults;
+  const boxes = [...available].reverse().map(name => {
     const label = document.createElement('label');
-    const input = document.createElement('input'); input.type = 'checkbox'; input.value = name; input.checked = checked.includes(name);
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = name;
     input.addEventListener('change', () => {
-      const hadFocus = document.activeElement === input;
-      const next = new Set(conditions.allowedSeries ?? defaults);
-      if (input.checked) next.add(name); else next.delete(name);
-      conditions = { ...conditions, allowedSeries: available.filter(item => next.has(item)) }; conditionsChanged();
-      if (hadFocus) [...seriesOptions.querySelectorAll<HTMLInputElement>('input')].find(option => option.value === name)?.focus();
+      change({ ...conditions, allowedSeries: boxes.filter(box => box.checked).map(box => box.value) });
     });
-    label.append(input, document.createTextNode(catalogIdentity(data).series.get(name)!.name)); seriesOptions.append(label);
-  }
-  const allSelected = available.length > 0 && available.every(name => checked.includes(name));
+    label.append(input, document.createTextNode(identity.series.get(name)!.name)); seriesOptions.append(label);
+    return input;
+  });
   rangeClear.disabled = !available.length;
-  rangeClear.textContent = allSelected ? '取消全選' : '全選';
-  rangeCount.textContent = `（已選 ${checked.length} 組）`;
-  const minimum = conditions.minimumCooldownReductionPct === undefined ? 0 : conditions.minimumCooldownReductionPct;
-  minimumSelect.replaceChildren();
   addOption(minimumSelect, '僅考慮傷害', '0');
   const upper = cooldownUpperBound(data);
   for (let value = cooldownStep; value <= upper; value += cooldownStep) {
     addOption(minimumSelect, `至少 ${value}%`, String(value));
   }
-  minimumSelect.value = String(minimum);
-  if (!Number.isFinite(minimum) || minimumSelect.selectedIndex < 0) {
-    addOption(minimumSelect, '需求無效，請重新選擇', '');
-    minimumSelect.value = '';
+  minimumSelect.addEventListener('change', () => {
+    if (minimumSelect.value) change({ ...conditions, minimumCooldownReductionPct: Number(minimumSelect.value) });
+  });
+  rangeClear.addEventListener('click', () => {
+    change({ ...conditions, allowedSeries: boxes.every(box => box.checked) ? [] : available });
+  });
+  fixedSlot.addEventListener('change', refreshFixedItems);
+  // Adding advances the selector. A double click must not also accept the next default option.
+  fixedAdd.addEventListener('click', event => {
+    if (event.detail > 1 || fixedAdd.disabled) return;
+    change({ ...conditions, requiredItemIds: { ...conditions.requiredItemIds, [fixedSlot.value]: fixedItem.value } });
+  });
+  setAdd.addEventListener('click', event => {
+    if (event.detail > 1 || setAdd.disabled) return;
+    change({ ...conditions, requiredSetEffectIds: [...(conditions.requiredSetEffectIds ?? []), setSelect.value] });
+  });
+  conditionClear.addEventListener('click', () => change({
+    requiredItemIds: {}, requiredSetEffectIds: [], allowedSeries: defaults,
+  }));
+
+  function refreshFixed() {
+    const fixed = conditions.requiredItemIds ?? {};
+    const previousSlot = fixedSlot.value;
+    fixedSlot.replaceChildren();
+    for (const entry of selections.filter(entry => !(entry.selectionField in fixed))) {
+      addOption(fixedSlot, labels.get(entry.selectionField) ?? entry.selectionField, entry.selectionField);
+    }
+    if ([...fixedSlot.options].some(option => option.value === previousSlot)) fixedSlot.value = previousSlot;
+    refreshFixedItems();
+    document.querySelector<HTMLElement>('#fixed-count')!.textContent = `${Object.keys(fixed).length}／11`;
+    fixedList.replaceChildren();
+    for (const [field, id] of Object.entries(fixed)) {
+      const item = selections.some(entry => entry.selectionField === field) && identity.fields.get(field)?.get(id);
+      const row = document.createElement('li');
+      const label = document.createElement('span');
+      label.textContent = `${labels.get(field) ?? field}：${item ? item.label : '無效裝備'}`;
+      const remove = document.createElement('button');
+      remove.type = 'button'; remove.textContent = '解除';
+      remove.addEventListener('click', () => {
+        const next = { ...conditions.requiredItemIds };
+        delete next[field];
+        change({ ...conditions, requiredItemIds: next });
+      });
+      row.append(label, remove); fixedList.append(row);
+    }
   }
-  const previousSlot = fixedSlot.value;
-  fixedSlot.replaceChildren();
-  for (const entry of selections.filter(entry => !(entry.selectionField in fixed))) {
-    addOption(fixedSlot, labels.get(entry.selectionField) ?? entry.selectionField, entry.selectionField);
+
+  function refreshSets(selected: readonly string[]) {
+    const chosenNames = new Set(selected.map(id => data.rightIceSets.effects.find(effect => effect.id === id)?.seriesId).filter(Boolean));
+    const previousSet = setSelect.value;
+    setSelect.replaceChildren();
+    for (const [name, id] of series) if (!chosenNames.has(name)) addOption(setSelect, identity.series.get(name)!.name, id);
+    if ([...setSelect.options].some(option => option.value === previousSet)) setSelect.value = previousSet;
+    setAdd.disabled = selected.length >= 3 || !setSelect.value;
+    document.querySelector<HTMLElement>('#set-count')!.textContent = `${selected.length}／3`;
+    setList.replaceChildren();
+    for (const id of selected) {
+      const name = data.rightIceSets.effects.find(effect => effect.id === id && effect.active)?.seriesId;
+      const row = document.createElement('li');
+      const label = document.createElement('span'); label.textContent = identity.series.get(name ?? '')?.name ?? `無效套效 ${id}`;
+      const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '移除';
+      remove.addEventListener('click', () => change({ ...conditions, requiredSetEffectIds: selected.filter(item => item !== id) }));
+      row.append(label, remove); setList.append(row);
+    }
   }
-  if ([...fixedSlot.options].some(option => option.value === previousSlot)) fixedSlot.value = previousSlot;
-  refreshFixedItems();
-  document.querySelector<HTMLElement>('#fixed-count')!.textContent = `${Object.keys(fixed).length}／11`;
-  fixedList.replaceChildren();
-  for (const [field, id] of Object.entries(fixed)) {
-    const entry = selections.find(item => item.selectionField === field);
-    const item = entry && data.catalogs[entry.catalogFile]?.items.find(item => item.id === id && item.slotId === entry.slotId && item.active);
-    const row = document.createElement('li');
-    const label = document.createElement('span');
-    label.textContent = `${labels.get(field) ?? field}：${item ? catalogLabel(data, field, id) : '無效裝備'}`;
-    const remove = document.createElement('button');
-    remove.type = 'button'; remove.textContent = '解除';
-    remove.addEventListener('click', () => { const next = { ...conditions.requiredItemIds }; delete next[field]; conditions = { ...conditions, requiredItemIds: next }; conditionsChanged(); });
-    row.append(label, remove); fixedList.append(row);
+
+  function refresh(previous?: IceSearchConstraints) {
+    const { allowedSeries: checked = defaults, requiredItemIds: fixed = {},
+      requiredSetEffectIds: selected = [], minimumCooldownReductionPct: minimum = 0 } = conditions;
+    if (!previous || checked !== previous.allowedSeries) {
+      for (const box of boxes) box.checked = checked.includes(box.value);
+      rangeClear.textContent = boxes.length && boxes.every(box => box.checked) ? '取消全選' : '全選';
+      rangeCount.textContent = `（已選 ${checked.length} 組）`;
+    }
+    if (!previous || minimum !== previous.minimumCooldownReductionPct) {
+      minimumSelect.querySelector('option[value=""]')?.remove();
+      minimumSelect.value = String(minimum);
+      if (!Number.isFinite(minimum) || minimumSelect.selectedIndex < 0) {
+        addOption(minimumSelect, '需求無效，請重新選擇', '');
+        minimumSelect.value = '';
+      }
+    }
+    // An unrelated condition change must not reset a pending item or replace focused controls.
+    if (fixed !== previous?.requiredItemIds) refreshFixed();
+    if (selected !== previous?.requiredSetEffectIds) refreshSets(selected);
+    conditionSummary.textContent = `已選套裝 ${available.filter(name => checked.includes(name)).length}／${available.length} 組 · 固定 ${Object.keys(fixed).length} · 必選套效 ${selected.length}${minimum ? ` · 冷卻減少至少 ${minimum}%` : ''}`;
+    const autoSets = selected.map(id => data.rightIceSets.effects.find(effect => effect.active && effect.id === id)?.seriesId).filter((name): name is string => Boolean(name) && !checked.includes(name!));
+    const notice = document.querySelector<HTMLElement>('#required-series-notice')!;
+    notice.textContent = autoSets.length ? `必選套效納入：${autoSets.map(id => identity.series.get(id)!.name).join('、')}` : '';
+    conditionClear.disabled = minimum === 0 && !Object.keys(fixed).length && !selected.length
+      && checked.length === defaults.length && defaults.every(name => checked.includes(name));
   }
-  const selected = conditions.requiredSetEffectIds ?? [];
-  conditionSummary.textContent = `已選套裝 ${available.filter(name => checked.includes(name)).length}／${available.length} 組 · 固定 ${Object.keys(fixed).length} · 必選套效 ${selected.length}${minimum ? ` · 冷卻減少至少 ${minimum}%` : ''}`;
-  const autoSets = selected.map(id => data.rightIceSets.effects.find(effect => effect.active && effect.id === id)?.seriesId).filter((name): name is string => Boolean(name) && !checked.includes(name!));
-  const notice = document.querySelector<HTMLElement>('#required-series-notice')!;
-  notice.textContent = autoSets.length ? `必選套效納入：${autoSets.map(id => catalogIdentity(data).series.get(id)!.name).join('、')}` : '';
-  const chosenNames = new Set(selected.map(id => data.rightIceSets.effects.find(effect => effect.id === id)?.seriesId).filter(Boolean));
-  const series = new Map<string, string>();
-  for (const effect of data.rightIceSets.effects) if (effect.active && !series.has(effect.seriesId)) series.set(effect.seriesId, effect.id);
-  const previousSet = setSelect.value;
-  setSelect.replaceChildren();
-  for (const [name, id] of series) if (!chosenNames.has(name)) addOption(setSelect, catalogIdentity(data).series.get(name)!.name, id);
-  if ([...setSelect.options].some(option => option.value === previousSet)) setSelect.value = previousSet;
-  setAdd.disabled = selected.length >= 3 || !setSelect.value;
-  document.querySelector<HTMLElement>('#set-count')!.textContent = `${selected.length}／3`;
-  setList.replaceChildren();
-  for (const id of selected) {
-    const name = data.rightIceSets.effects.find(effect => effect.id === id && effect.active)?.seriesId;
-    const row = document.createElement('li');
-    const label = document.createElement('span'); label.textContent = catalogIdentity(data).series.get(name ?? '')?.name ?? `無效套效 ${id}`;
-    const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '移除';
-    remove.addEventListener('click', () => { conditions = { ...conditions, requiredSetEffectIds: selected.filter(item => item !== id) }; conditionsChanged(); });
-    row.append(label, remove); setList.append(row);
+
+  function change(next: IceSearchConstraints) {
+    if (conditionKey(next) === conditionKey(conditions)) return;
+    const previous = conditions;
+    conditions = next;
+    if (worker) stopWorker();
+    resetStartState();
+    invalidateResults();
+    try { sessionStorage.setItem(conditionsKey, JSON.stringify(conditions)); sessionStorage.removeItem(savedSearchKey); } catch { /* Storage is optional. */ }
+    refresh(previous);
+    validateConditions();
+    status.textContent = results.childElementCount
+      ? '搜尋條件已變更；原結果僅供檢視，請重新搜尋後再套用。'
+      : '搜尋條件已更新。';
   }
-  conditionClear.disabled = minimum === 0 && !Object.keys(fixed).length && !selected.length && (conditions.allowedSeries === undefined || (conditions.allowedSeries.length === defaults.length && defaults.every(name => conditions.allowedSeries!.includes(name))));
+  refresh();
 }
 
 function refreshFixedItems() {
   if (!gameData) return;
-  const selection = gameData.mapping.selections.find(entry => entry.selectionField === fixedSlot.value);
+  const items = catalogIdentity(gameData).fields.get(fixedSlot.value);
   fixedItem.replaceChildren();
-  if (selection) for (const item of gameData.catalogs[selection.catalogFile].items) {
-    if (item.active && item.slotId === selection.slotId) {
-      const option = document.createElement('option');
-      option.textContent = catalogLabel(gameData, selection.selectionField, item.id); option.value = item.id; fixedItem.add(option);
-    }
+  if (items) for (const { id, label } of items.values()) {
+    const option = document.createElement('option');
+    option.textContent = label; option.value = id; fixedItem.add(option);
   }
   fixedAdd.disabled = Object.keys(conditions.requiredItemIds ?? {}).length >= 11 || !fixedItem.value;
 }
 
 function validateConditions() {
   if (!gameData) return;
-  emptyLoadout.hidden = Boolean(readSavedRaw());
+  const raw = readSavedRaw();
+  emptyLoadout.hidden = Boolean(raw);
+  let state: LoadoutState | undefined;
   try {
     requiredIceSetNames(gameData, conditions);
-    const state = readState(gameData.classes.classes.find(entry => entry.active)?.id ?? 'DaB');
-    const choices = Object.fromEntries(gameData.mapping.selections.filter(entry => entry.catalogFile === 'equipment/right-ice.json')
-      .map(entry => [entry.selectionField, String(state.values[entry.selectionField] ?? '')]));
+    state = readState(gameData.classes.classes.find(entry => entry.active)?.id ?? 'DaB');
+    const { values } = state;
+    const choices = Object.fromEntries(catalogIdentity(gameData).rightIceSelections
+      .map(entry => [entry.selectionField, String(values[entry.selectionField] ?? '')]));
     if (!generateThreeSetStructures(gameData, choices, conditions, 1).seeds.length) {
       if (conditions.minimumCooldownReductionPct) throw new RangeError(cooldownUnavailable);
       throw new RangeError('目前勾選系列、固定裝備與必選套效無法同時達成三組至少 3set，請調整搜尋條件。');
@@ -216,44 +269,8 @@ function validateConditions() {
   conditionStatus.dataset.invalid = String(!conditionsValid);
   conditionSummaryStatus.textContent = conditionsValid ? '' : ' · 條件無法成立';
   setRunning(Boolean(worker));
+  if (conditionsValid && raw && state) return { raw, state };
 }
-
-function conditionsChanged() {
-  if (worker) stopWorker();
-  resetStartState();
-  resultValid = false;
-  results.querySelectorAll<HTMLButtonElement>('.optimizer-apply').forEach(button => { button.disabled = true; });
-  try { sessionStorage.setItem(conditionsKey, JSON.stringify(conditions)); sessionStorage.removeItem(savedSearchKey); } catch { /* Storage is optional. */ }
-  refreshConditionOptions(); validateConditions();
-  status.textContent = results.childElementCount
-    ? '搜尋條件已變更；原結果僅供檢視，請重新搜尋後再套用。'
-    : '搜尋條件已更新。';
-}
-minimumSelect.addEventListener('change', () => {
-  if (!minimumSelect.value) return;
-  conditions = { ...conditions, minimumCooldownReductionPct: Number(minimumSelect.value) };
-  conditionsChanged();
-});
-fixedSlot.addEventListener('change', refreshFixedItems);
-rangeClear.addEventListener('click', () => {
-  if (!gameData) return;
-  const available = iceSeriesOrder(gameData).filter(name => gameData!.rightIceSets.effects.some(effect => effect.active && effect.seriesId === name));
-  const checked = conditions.allowedSeries ?? available.filter(name => name !== 'ice-series-01');
-  conditions = { ...conditions, allowedSeries: available.every(name => checked.includes(name)) ? [] : available }; conditionsChanged();
-});
-fixedAdd.addEventListener('click', () => {
-  if (fixedAdd.disabled) return;
-  conditions = { ...conditions, requiredItemIds: { ...conditions.requiredItemIds, [fixedSlot.value]: fixedItem.value } };
-  conditionsChanged();
-});
-setAdd.addEventListener('click', () => {
-  if (setAdd.disabled) return;
-  conditions = { ...conditions, requiredSetEffectIds: [...(conditions.requiredSetEffectIds ?? []), setSelect.value] };
-  conditionsChanged();
-});
-conditionClear.addEventListener('click', () => {
-  conditions = { requiredItemIds: {}, requiredSetEffectIds: [], allowedSeries: gameData ? iceSeriesOrder(gameData).filter(name => name !== 'ice-series-01' && gameData!.rightIceSets.effects.some(effect => effect.active && effect.seriesId === name)).reverse() : undefined }; conditionsChanged();
-});
 
 interface AlternativeDisplayGroup {
   alternatives: IceResultAlternative[];
@@ -346,8 +363,8 @@ function renderResults(data: GameData,
   base: LoadoutState, running = false) {
   const restoreView = preserveResultView();
   results.replaceChildren();
-  const ice = data.mapping.selections.filter(entry => entry.catalogFile === 'equipment/right-ice.json');
   const identity = catalogIdentity(data);
+  const ice = identity.rightIceSelections;
   const labels = new Map(data.layout.slots
     .filter(slot => slot.selectionField)
     .map(slot => [slot.selectionField!, slot.label]));
@@ -374,7 +391,6 @@ function renderResults(data: GameData,
   baselineCooldown.textContent = `冷卻減少 ${rightIceCooldown(data, base.values)}%`;
   baseline.append(`目前配裝基準傷害：${formatNumber(search.baselineDamage)} `, baselineCooldown);
   results.append(baseline);
-  const baselineProjection = running ? null : projectDamage(data, base);
   for (const [index, item] of search.results.entries()) {
     const alternatives = item.alternatives?.length ? item.alternatives : [item];
     const card = document.createElement('article');
@@ -426,9 +442,11 @@ function renderResults(data: GameData,
       const apply = document.createElement('button');
       apply.type = 'button';
       apply.className = 'site-button optimizer-apply';
+      apply.disabled = !resultValid;
       apply.textContent = text;
       resultControlKeys.set(apply, [outfitUiKey(alternative)]);
       apply.addEventListener('click', () => {
+        if (apply.disabled || !results.contains(apply)) return;
         if (!resultValid || !searchBaseRaw || readSavedRaw() !== searchBaseRaw || battleDefense.rate !== searchDefenseRate || battleDefense.defenseIgnoreAdditive !== searchDefenseAdditive) {
           status.textContent = '主頁配裝已變更；請重新搜尋後再套用。';
           return;
@@ -445,7 +463,9 @@ function renderResults(data: GameData,
             baseRaw: searchBaseRaw, dataRevision: dataRevision(),
             choices: alternative.choices, seriesIds: alternative.seriesIds, expectedDamage: alternative.damage, externalDefenseBreakRate: searchDefenseRate ?? 0, defenseIgnoreAdditive: searchDefenseAdditive ?? 0,
           });
-          location.assign('../');
+          try { location.assign('../'); }
+          catch (error) { takeIceOptimizerHandoff(); throw error; }
+          invalidateResults();
         } catch {
           status.textContent = '瀏覽器無法保留本次套用要求；原配裝未變更。';
         }
@@ -496,34 +516,23 @@ function renderResults(data: GameData,
           grouped.map((item, index) => `${variantName(item)}：${cooldowns[index].detail}`).join(' / '));
         detail.append(summary, list);
 
-        const differenceRows = baselineProjection
-          ? grouped.filter(item => !item.isBaseline).map(item => {
-            const values = { ...base.values, ...item.choices };
-            data.rightIceSets.selectionFields.forEach((field, setIndex) => {
-              values[field] = item.seriesIds[setIndex] ?? '';
-            });
-            return {
-              item,
-              changes: attributeDifferences(data, base.Job, baselineProjection,
-                projectDamage(data, { ...base, values })),
-            };
-          }).filter(row => row.changes.length) : [];
+        const differenceRows = grouped.filter(item => item.attributeChanges);
         if (differenceRows.length) {
           const heading = document.createElement('h3');
           heading.textContent = '與比較基準的屬性差異';
           detail.append(heading);
-          const uniqueChanges = new Set(differenceRows.map(row => row.changes.join('、')));
+          const uniqueChanges = new Set(differenceRows.map(row => row.attributeChanges));
           if (uniqueChanges.size === 1) {
             const differenceText = document.createElement('p');
             differenceText.className = 'optimizer-caveat';
-            differenceText.textContent = differenceRows[0].changes.join('、');
+            differenceText.textContent = differenceRows[0].attributeChanges!;
             detail.append(differenceText);
           } else {
             const differences = document.createElement('ul');
             differences.className = 'optimizer-variant-differences';
             for (const row of differenceRows) {
               const item = document.createElement('li');
-              item.textContent = `${catalogLabel(data, group.differingField, row.item.choices[group.differingField]) || '未裝備'}：${row.changes.join('、')}`;
+              item.textContent = `${variantName(row)}：${row.attributeChanges}`;
               differences.append(item);
             }
             detail.append(differences);
@@ -554,19 +563,12 @@ function renderResults(data: GameData,
       add('啟用套效', enabledSets);
       add('冷卻減少', cooldowns[0].detail);
       detail.append(summary, list);
-      const values = { ...base.values, ...alternative.choices };
-      data.rightIceSets.selectionFields.forEach((field, setIndex) => {
-        values[field] = alternative.seriesIds[setIndex] ?? '';
-      });
-      const changes = baselineProjection && !alternative.isBaseline
-        ? attributeDifferences(data, base.Job, baselineProjection,
-          projectDamage(data, { ...base, values })) : [];
-      if (changes.length) {
+      if (alternative.attributeChanges) {
         const heading = document.createElement('h3');
         heading.textContent = '與比較基準的屬性差異';
         const differenceText = document.createElement('p');
         differenceText.className = 'optimizer-caveat';
-        differenceText.textContent = changes.join('、');
+        differenceText.textContent = alternative.attributeChanges;
         detail.append(heading, differenceText);
       }
       if (!alternative.isBaseline && alternatives.length === 1) {
@@ -593,20 +595,35 @@ function renderResults(data: GameData,
   restoreView();
 }
 
+// Warm only the worker's additional modules. The browser still resolves the
+// worker's own imports normally if the HTTP cache or the early request fails.
+let canWarmModules = false;
+function prepareWorkerModules() {
+  if (!canWarmModules || startButton.disabled || completedRevision) return;
+  canWarmModules = false;
+  for (const hint of document.querySelectorAll<HTMLMetaElement>('meta[name="optimizer-worker-dependency"]')) {
+    void fetch(hint.content, { cache: 'force-cache' }).catch(() => {});
+  }
+}
+
 function startSearch() {
   if (!gameData || worker) return;
+  // The search is deterministic. An unchanged completed run can be reused until explicitly cleared.
+  if (resultValid && completedRevision === searchRevision() && searchBaseRaw === readSavedRaw()) {
+    const notice = '條件未變，沿用本次搜尋結果。';
+    if (!progress.textContent?.startsWith(notice)) progress.prepend(notice);
+    return;
+  }
   resetStartState();
-  validateConditions();
-  if (!conditionsValid) return;
+  const validated = validateConditions();
+  if (!validated) return;
+  const { raw, state } = validated;
   const searchConditions = snapshotIceSearchConstraints(conditions);
-  const raw = readSavedRaw();
-  if (!raw) return;
   const source = workerUrl();
   if (!source || !dataRevision()) {
     status.textContent = '正式搜尋資源尚未準備完成。';
     return;
   }
-  const state = readState(gameData.classes.classes.find(entry => entry.active)?.id ?? 'DaB');
   if (readSavedRaw() !== raw) {
     status.textContent = '讀取配裝期間資料已變更，請重新開始搜尋。';
     return;
@@ -616,6 +633,7 @@ function startSearch() {
   searchBaseRaw = raw;
   searchBaseState = state;
   resultValid = true;
+  completedRevision = undefined;
   results.replaceChildren();
   try { sessionStorage.removeItem(savedSearchKey); } catch { /* Search remains usable without persistence. */ }
   progress.textContent = '';
@@ -623,6 +641,7 @@ function startSearch() {
   status.textContent = '正在搜尋；計算會在背景執行，主頁配裝不會被修改。';
   try {
     const searchId = `${++searchSequence}:${searchRevision()}`;
+    prepareWorkerModules();
     const current = new Worker(new URL(source, location.href), { type: 'module' });
     worker = current;
     setRunning(true);
@@ -633,9 +652,8 @@ function startSearch() {
       if (worker !== current || event.data.searchId !== searchId) return;
       if (readSavedRaw() !== searchBaseRaw || searchRevision() !== searchId.slice(searchId.indexOf(':') + 1)) {
         stopWorker();
-        resultValid = false;
+        invalidateResults();
         status.textContent = '搜尋期間配裝或資料版本已變更；請重新搜尋後再套用。';
-        results.querySelectorAll<HTMLButtonElement>('.optimizer-apply').forEach(button => { button.disabled = true; });
         return;
       }
       const message = event.data;
@@ -649,6 +667,7 @@ function startSearch() {
         }
       } else if (message.type === 'complete' && message.result) {
         stopWorker();
+        completedRevision = searchRevision();
         renderResults(gameData!, message.result, searchBaseState!);
         try {
           sessionStorage.setItem(savedSearchKey, JSON.stringify({ revision: searchRevision(),
@@ -673,6 +692,9 @@ function startSearch() {
   }
 }
 
+startButton.addEventListener('pointerdown', event => {
+  if (event.button === 0) prepareWorkerModules();
+});
 startButton.addEventListener('click', startSearch);
 cancelButton.addEventListener('click', () => {
   if (!worker) return;
@@ -689,7 +711,7 @@ clearButton.addEventListener('click', () => {
   progress.textContent = '';
   searchBaseRaw = null;
   searchBaseState = null;
-  resultValid = false;
+  invalidateResults();
   try { sessionStorage.removeItem(savedSearchKey); } catch { /* Storage may be unavailable. */ }
   status.textContent = '試算已清空；原配裝未變更。';
   setRunning(false);
@@ -701,8 +723,7 @@ window.addEventListener('storage', event => {
   if (event.key !== savedStateKey && event.key !== null) return;
   if (worker) stopWorker();
   resetStartState();
-  resultValid = false;
-  results.querySelectorAll<HTMLButtonElement>('.optimizer-apply').forEach(button => { button.disabled = true; });
+  invalidateResults();
   status.textContent = results.childElementCount
     ? '配裝已變更。原試算仍可檢視，請重新搜尋後再套用。'
     : '配裝已更新。';
@@ -711,12 +732,15 @@ window.addEventListener('storage', event => {
 
 battleDefense.subscribeCalculation(() => {
   if (worker) stopWorker();
-  resultValid = false;
-  results.querySelectorAll<HTMLButtonElement>('.optimizer-apply').forEach(button => { button.disabled = true; });
+  invalidateResults();
   status.textContent = '戰鬥破防環境已變更；請重新搜尋後再套用。';
 });
 
-loadGameData().then(data => {
+loadGameData(headers => {
+  // The local no-store preview cannot reuse a page request in a worker.
+  const policy = headers?.get('cache-control') ?? '';
+  canWarmModules = /(?:^|,)\s*max-age\s*=\s*[1-9]/i.test(policy) && !/\bno-(store|cache)\b/i.test(policy);
+}).then(data => {
   migrateStoredBossDefense();
   gameData = data;
   try {
@@ -734,8 +758,8 @@ loadGameData().then(data => {
           : undefined };
     }
   } catch { /* 無效的搜尋條件使用預設值。 */ }
-  if (conditions.allowedSeries === undefined) conditions = { ...conditions, allowedSeries: iceSeriesOrder(data).filter(name => name !== 'ice-series-01' && data.rightIceSets.effects.some(effect => effect.active && effect.seriesId === name)).reverse() };
-  refreshConditionOptions(); validateConditions();
+  setupConditions(data);
+  validateConditions();
   setRunning(false);
   const raw = readSavedRaw();
   status.textContent = raw ? '已讀取目前配裝，左冰維持原設定。' : '';
@@ -762,12 +786,7 @@ loadGameData().then(data => {
           && (!floorApplies
             || alternative.damage >= saved.result!.baselineDamage || sameDamage(alternative.damage, saved.result!.baselineDamage))
           && alternative.choices
-          && Object.keys(alternative.choices).length === data.mapping.selections
-            .filter(entry => entry.catalogFile === 'equipment/right-ice.json').length
-          && data.mapping.selections.filter(entry => entry.catalogFile === 'equipment/right-ice.json')
-            .every(entry => typeof alternative.choices[entry.selectionField] === 'string'
-              && data.catalogs[entry.catalogFile]?.items.some(item => item.active
-                && item.slotId === entry.slotId && item.id === alternative.choices[entry.selectionField]) === true)
+          && Object.keys(alternative.choices).length === catalogIdentity(data).rightIceSelections.length
           && Array.isArray(alternative.seriesIds)
           && isThreeSetIceCandidate(data, alternative.choices, alternative.seriesIds,
             saved.result!.candidatePolicy, saved.baseState!.values)))) {
@@ -775,6 +794,7 @@ loadGameData().then(data => {
       searchBaseState = saved.baseState;
       searchDefenseRate = battleDefense.rate; searchDefenseAdditive = battleDefense.defenseIgnoreAdditive;
       resultValid = raw === saved.baseRaw;
+      if (resultValid) completedRevision = saved.revision;
       renderResults(data, saved.result, saved.baseState);
       progress.textContent = `完整傷害計算 ${formatNumber(saved.result.evaluated)} 次；已搜尋 ${formatNumber(saved.result.budgetUsed ?? 0)} / ${saved.result.hybrid ? '100,000' : '50,000'}。`;
       status.textContent = resultValid

@@ -1,7 +1,6 @@
 import type { DamageBase } from '../calculation/types.ts';
 
-export const damageDraftKey = 'dab-loadout-v1';
-export const damageDraftJournalKey = 'damage-calculator.profile-switch.v1';
+export { stateKey as damageDraftKey, draftJournalKey as damageDraftJournalKey } from './storage-keys.ts';
 
 export function validDamageBase(value: unknown): value is DamageBase {
   if (!value || typeof value !== 'object') return false;

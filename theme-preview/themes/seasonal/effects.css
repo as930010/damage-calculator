@@ -1,4 +1,4 @@
-/* Coexistence Festival only. Remove this stylesheet link to disable the seasonal effect. */
+/* 共存節專用裝飾，只有選取此主題才會載入。 */
 
 :root {
   --page-bg: #080b17;
@@ -721,3 +721,7 @@ body.site-page-buff p.roster-note{
 .site-page-buff .skill-reference > summary::before{border-color:#e0bd79}
 
 :is(.gear-slot,.beast-accessory-slot) { --slot-normal-a: rgb(19 26 48 / 80%); --slot-normal-b: rgb(13 18 38 / 80%); --slot-hover-a: #303251; --slot-hover-b: #252a45; --slot-edge: color-mix(in srgb,var(--group-color, #c7a6f3),#7776ad 85%); }
+
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  body.site-page-main .equipment-damage-card:first-child strong { color: #c1c2dc; }
+}

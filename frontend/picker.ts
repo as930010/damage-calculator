@@ -29,7 +29,10 @@ function releaseMobilePickerContent() {
   mobilePickerReturnTarget = null;
   if (mobilePickerSearch) mobilePickerSearch.oninput = null;
   if (mobilePickerSearchToggle) mobilePickerSearchToggle.onclick = null;
-  mobilePickerList?.replaceChildren();
+  if (mobilePickerList) {
+    mobilePickerList.onclick = null;
+    mobilePickerList.replaceChildren();
+  }
 }
 
 function normalizeSearchText(text: string) { return text.toLocaleLowerCase(); }
@@ -80,6 +83,8 @@ function getMobilePickerDialog() {
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
   dialog.addEventListener('close', () => {
+    // A previous close event can arrive after the shared dialog was reopened.
+    if (dialog.open) return;
     const target = mobilePickerReturnTarget;
     releaseMobilePickerContent();
     if (target?.isConnected) { target.setAttribute('aria-expanded', 'false'); target.focus(); }
@@ -98,10 +103,20 @@ function desktopMenuPosition(input: HTMLElement) {
 }
 
 /** Only explicit selections are saved; desktop typing filters the list. */
-export interface PickerDirectEntry { sanitize: (value: string) => string; resolve: (value: string) => string | null; onInvalid: (value: string) => void; onInput?: () => void; allowCharacter?: (character: string) => boolean }
+export interface PickerDirectEntry {
+  sanitize: (value: string) => string;
+  resolve: (value: string) => string | null;
+  onInvalid: (value: string) => void;
+  onInput?: () => void;
+  allowCharacter?: (character: string) => boolean;
+  isAvailable?: (value: string) => boolean;
+}
 export function createPicker(label: string, options: readonly PickerOption[], value: string, onChange: (value: string) => void, directEntry?: PickerDirectEntry, preserveEmpty = false): HTMLElement {
   label = attributeLabel(label);
-  options = options.map(option => ({ ...option, label: attributeLabel(option.label) }));
+  options = options.map(option => {
+    const label = attributeLabel(option.label);
+    return label === option.label ? option : { ...option, label };
+  });
   const clearedValue = !preserveEmpty && options.some(option => option.value === '無關傷害') ? '無關傷害' : '';
   if (clearedValue && !options.some(option => option.value === value)) value = clearedValue;
   const controller = new window.AbortController();
@@ -119,15 +134,86 @@ export function createPicker(label: string, options: readonly PickerOption[], va
   const list = document.createElement('div'); list.id = `${input.id}-list`; list.className = 'picker-list'; list.role = 'listbox'; list.hidden = true;
   const clear = document.createElement('button'); clear.type = 'button'; clear.className = 'picker-clear'; clear.textContent = '×'; clear.title = '清除目前選擇'; clear.setAttribute('aria-label', `清除${label}`); clear.hidden = value === '';
   input.setAttribute('aria-controls', list.id);
-  let matches: PickerOption[] = [], index = -1, committed = value;
+  let index = -1, committed = value;
   let directEntryDirty = false;
   let returningFocus = false;
   let desktopSearchTexts: string[] | undefined, mobileSearchTexts: string[] | undefined;
+  let desktopRows: ReturnType<typeof optionRows> | undefined;
+
+  // Rows live only while this menu is open. The original option index stays
+  // stable when filtering, including options with the same display label.
+  function optionRows(menu: HTMLElement, mobile: boolean, equipment: boolean) {
+    const rows: HTMLButtonElement[] = [];
+    let visible: HTMLButtonElement[] | undefined;
+    const rightIce = mobile && root.classList.contains('right-ice-set-picker');
+    function createRow(option: PickerOption, i: number) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.role = 'option';
+      row.value = String(i);
+      if (mobile) {
+        row.className = 'mobile-picker-option';
+        if (rightIce && option.detail) row.classList.add('right-ice-set-count-option');
+      } else {
+        row.id = list.id + '-' + i;
+        row.tabIndex = -1;
+      }
+      if (mobile || equipment) row.setAttribute('aria-selected', String(option.value === committed));
+      if (equipment && option.value === committed) row.setAttribute('data-current', '');
+      const name = document.createElement('span');
+      name.textContent = option.label;
+      row.append(name);
+      if (option.detail) {
+        const detail = document.createElement('small');
+        detail.textContent = option.detail;
+        row.append(detail);
+      }
+      return row;
+    }
+    return (query: string) => {
+      const normalized = query && normalizeSearchText(query);
+      const texts = !query ? undefined : mobile
+        ? mobileSearchTexts ??= options.map(option => normalizeSearchText(option.label + ' ' + (option.detail ?? '')))
+        : desktopSearchTexts ??= options.map(option => normalizeSearchText(option.label + (directEntry ? ' ' + option.value : '')));
+      const available = directEntry?.isAvailable;
+      const next: HTMLButtonElement[] = [];
+      for (let i = 0; i < options.length; i++) {
+        if (texts && !texts[i].includes(normalized)) continue;
+        if (available && !available(options[i].value)) continue;
+        next.push(rows[i] ??= createRow(options[i], i));
+      }
+      const previous = visible;
+      if (previous && next.length === previous.length && next.every((row, i) => row === previous[i])) return previous;
+      if (next.length) menu.replaceChildren(...next);
+      else {
+        const empty = document.createElement('p');
+        if (mobile) empty.className = 'mobile-picker-empty';
+        empty.textContent = '找不到符合的選項';
+        menu.replaceChildren(empty);
+      }
+      visible = next;
+      return next;
+    };
+  }
+  let matches: HTMLButtonElement[] = [];
   let repositionMobileSuggestions: (() => void) | null = null;
   const mobileQuery = window.matchMedia('(max-width: 700px)');
   let menuViewport: AbortController | undefined;
   const stopMenuTracking = () => { menuViewport?.abort(); menuViewport = undefined; };
-  const close = () => { stopMenuTracking(); list.hidden = true; clearActiveMobileSuggestionsRepositioner(repositionMobileSuggestions); input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); input.value = displayValue(committed); clear.hidden = committed === ''; };
+  const close = () => {
+    stopMenuTracking();
+    list.hidden = true;
+    // Keep the search index, but release closed rows. Disposal removes the whole subtree.
+    if (!disposed && list.firstChild) list.replaceChildren();
+    desktopRows = undefined;
+    matches = [];
+    index = -1;
+    clearActiveMobileSuggestionsRepositioner(repositionMobileSuggestions);
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+    input.value = displayValue(committed);
+    clear.hidden = committed === '';
+  };
   const notifyChange = (value: string, returnFocus: boolean) => {
     const scope = returnFocus ? root.closest('[data-equipment-fields]') : null;
     const key = root.dataset.fieldId ?? root.dataset.equipmentFocus;
@@ -143,13 +229,18 @@ export function createPicker(label: string, options: readonly PickerOption[], va
   };
   const commit = (option: PickerOption, returnFocus = true) => {
     directEntryDirty = false;
+    if (directEntry?.isAvailable && !directEntry.isAvailable(option.value)) {
+      directEntry.onInvalid(option.value);
+      close();
+      return;
+    }
     committed = option.value;
     close();
     notifyChange(option.value, returnFocus);
   };
   const commitDirectEntry = (returnFocus = false) => {
     if (!directEntry || disposed) return;
-    if (!directEntryDirty) { close(); return; }
+    if (!directEntryDirty) { if (!list.hidden) close(); return; }
     const typedValue = input.value;
     const resolved = directEntry.resolve(typedValue);
     const option = resolved ? options.find(entry => entry.value === resolved) ?? { value: resolved, label: resolved } : undefined;
@@ -205,40 +296,11 @@ export function createPicker(label: string, options: readonly PickerOption[], va
     const scope = root.closest('[data-equipment-fields]');
     const position = mobileQuery.matches && directEntry ? readMobilePosition()
       : scope && !mobileQuery.matches ? desktopMenuPosition(input) : null;
-    desktopSearchTexts ??= options.map(option => normalizeSearchText(option.label + (directEntry ? ' ' + option.value : '')));
-    const normalized = normalizeSearchText(query);
-    const next = options.filter((_option, i) => desktopSearchTexts![i].includes(normalized));
-    const unchanged = list.childNodes.length > 0 && next.length === matches.length && next.every((option, i) => option === matches[i]);
-    matches = next; index = -1;
+    if (index >= 0) matches[index].removeAttribute(scope ? 'data-active' : 'aria-selected');
+    index = -1;
     input.removeAttribute('aria-activedescendant');
-    if (!unchanged) {
-      const rows = document.createDocumentFragment();
-      for (const [i, option] of matches.entries()) {
-        const row = document.createElement('button'); row.type = 'button'; row.role = 'option'; row.id = `${list.id}-${i}`; row.tabIndex = -1;
-        const name = document.createElement('span'); name.textContent = option.label; row.append(name);
-        if (option.detail) { const detail = document.createElement('small'); detail.textContent = option.detail; row.append(detail); }
-        if (scope) {
-          row.setAttribute('aria-selected', String(option.value === committed));
-          row.toggleAttribute('data-current', option.value === committed);
-        }
-        row.value = String(i);
-        rows.append(row);
-      }
-      if (!matches.length) { const empty = document.createElement('p'); empty.textContent = '找不到符合的選項'; rows.append(empty); }
-      list.replaceChildren(rows);
-    } else if (scope) {
-      list.querySelector('[data-active]')?.removeAttribute('data-active');
-      const previous = list.querySelector('[data-current]');
-      const current = list.children[matches.findIndex(option => option.value === committed)];
-      if (current !== previous) {
-        previous?.removeAttribute('data-current');
-        previous?.setAttribute('aria-selected', 'false');
-        current?.setAttribute('data-current', '');
-        current?.setAttribute('aria-selected', 'true');
-      }
-    } else {
-      list.querySelector('[aria-selected="true"]')?.removeAttribute('aria-selected');
-    }
+    desktopRows ??= optionRows(list, false, !!scope);
+    matches = desktopRows(query);
     list.hidden = false; input.setAttribute('aria-expanded', 'true');
     if (position) {
       applyMenuPosition(position);
@@ -252,10 +314,12 @@ export function createPicker(label: string, options: readonly PickerOption[], va
   });
   listen(list, 'click', event => {
     const row = event.target instanceof window.Element ? event.target.closest('button') : null;
-    if (row?.parentElement === list) commit(matches[Number(row.value)]);
+    if (row?.parentElement === list) commit(options[Number(row.value)]);
   });
   const openMobilePicker = () => {
     const dialog = getMobilePickerDialog();
+    const menu = mobilePickerList!;
+    mobilePickerReturnTarget?.setAttribute('aria-expanded', 'false');
     mobilePickerReturnTarget = input;
     input.setAttribute('aria-haspopup', 'dialog');
     input.setAttribute('aria-expanded', 'true');
@@ -263,27 +327,16 @@ export function createPicker(label: string, options: readonly PickerOption[], va
     mobilePickerSearchToggle!.hidden = options.length <= 28;
     mobilePickerSearch!.hidden = true;
     mobilePickerSearch!.value = '';
-    const drawMobileOptions = (query = '') => {
-      mobileSearchTexts ??= options.map(option => normalizeSearchText(`${option.label} ${option.detail ?? ''}`));
-      const normalized = normalizeSearchText(query);
-      const filtered = options.filter((_option, i) => mobileSearchTexts![i].includes(normalized));
-      mobilePickerList!.replaceChildren();
-      for (const option of filtered) {
-        const row = document.createElement('button'); row.type = 'button'; row.className = 'mobile-picker-option'; row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(option.value === committed));
-        const name = document.createElement('span'); name.textContent = option.label; row.append(name);
-        if (option.detail) {
-          const detail = document.createElement('small'); detail.textContent = option.detail; row.append(detail);
-          if (root.classList.contains('right-ice-set-picker')) row.classList.add('right-ice-set-count-option');
-        }
-        row.addEventListener('click', () => {
-          dialog.close();
-          commit(option);
-        });
-        mobilePickerList!.append(row);
-      }
-      if (!filtered.length) { const empty = document.createElement('p'); empty.className = 'mobile-picker-empty'; empty.textContent = '找不到符合的選項'; mobilePickerList!.append(empty); }
+    const drawMobileOptions = optionRows(menu, true, false);
+    menu.onclick = event => {
+      const row = event.target instanceof window.Element ? event.target.closest('button') : null;
+      if (!dialog.open || row?.parentElement !== menu) return;
+      const option = options[Number(row.value)];
+      if (!option) return;
+      dialog.close();
+      commit(option);
     };
-    drawMobileOptions();
+    drawMobileOptions('');
     mobilePickerSearch!.oninput = () => drawMobileOptions(mobilePickerSearch!.value);
     mobilePickerSearchToggle!.onclick = () => {
       mobilePickerSearch!.hidden = false;
@@ -301,24 +354,40 @@ export function createPicker(label: string, options: readonly PickerOption[], va
   listen(input, 'click', () => {
     if (mobileQuery.matches && !directEntry) { input.readOnly = true; openMobilePicker(); }
   });
-  listen(input, 'keydown', event => { if (directEntry?.allowCharacter && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && !directEntry.allowCharacter(event.key)) event.preventDefault(); });
-  listen(input, 'beforeinput', event => { const data = (event as InputEvent).data; if (directEntry?.allowCharacter && data && [...data].some(character => !directEntry.allowCharacter!(character))) event.preventDefault(); });
-  listen(input, 'paste', event => { const text = (event as ClipboardEvent).clipboardData?.getData('text') ?? ''; if (directEntry?.allowCharacter && [...text].some(character => !directEntry.allowCharacter!(character))) event.preventDefault(); });
+  const allowCharacter = directEntry?.allowCharacter;
+  if (allowCharacter) {
+    listen(input, 'keydown', event => {
+      if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && !allowCharacter(event.key)) event.preventDefault();
+    });
+    listen(input, 'beforeinput', event => {
+      const data = (event as InputEvent).data;
+      if (data && [...data].some(c => !allowCharacter(c))) event.preventDefault();
+    });
+    listen(input, 'paste', event => {
+      const text = event.clipboardData?.getData('text') ?? '';
+      if ([...text].some(c => !allowCharacter(c))) event.preventDefault();
+    });
+  }
   listen(input, 'input', () => { if (directEntry) { directEntryDirty = true; const sanitized = directEntry.sanitize(input.value); if (sanitized !== input.value) input.value = sanitized; directEntry.onInput?.(); } if (!mobileQuery.matches || directEntry) draw(input.value); });
   listen(root, 'focusout', event => { if (!root.contains(event.relatedTarget as Node | null)) { if (directEntry && directEntryDirty) commitDirectEntry(); else close(); } });
   listen(input, 'keydown', event => {
     if (mobileQuery.matches && !directEntry && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); openMobilePicker(); return; }
-    if (event.key === 'Escape') { close(); return; }
+    if (event.key === 'Escape') { directEntryDirty = false; close(); return; }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault(); if (list.hidden) draw(''); if (!matches.length) return;
-      index = (index + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
-      const inEditor = !!root.closest('[data-equipment-fields]');
-      [...list.children].forEach((node, i) => {
-        if (inEditor) node.toggleAttribute('data-active', i === index);
-        else node.setAttribute('aria-selected', String(i === index));
-      });
-      input.setAttribute('aria-activedescendant', `${list.id}-${index}`); list.children[index]?.scrollIntoView?.({ block: 'nearest' });
-    } else if (event.key === 'Enter' && !list.hidden && index >= 0) { event.preventDefault(); commit(matches[index]); } else if (event.key === 'Enter' && directEntry) { event.preventDefault(); commitDirectEntry(true); }
+      const previous = matches[index];
+      index = event.key === 'ArrowDown' ? (index + 1) % matches.length : index <= 0 ? matches.length - 1 : index - 1;
+      const active = matches[index];
+      if (root.closest('[data-equipment-fields]')) {
+        previous?.removeAttribute('data-active');
+        active.setAttribute('data-active', '');
+      } else {
+        previous?.setAttribute('aria-selected', 'false');
+        active.setAttribute('aria-selected', 'true');
+      }
+      input.setAttribute('aria-activedescendant', active.id);
+      active.scrollIntoView?.({ block: 'nearest' });
+    } else if (event.key === 'Enter' && !list.hidden && index >= 0) { event.preventDefault(); commit(options[Number(matches[index].value)]); } else if (event.key === 'Enter' && directEntry) { event.preventDefault(); commitDirectEntry(true); }
   });
   listen(clear, 'mousedown', event => event.preventDefault());
   listen(clear, 'click', () => { directEntryDirty = false; committed = clearedValue; close(); notifyChange(clearedValue, true); });
@@ -339,7 +408,7 @@ export function createPicker(label: string, options: readonly PickerOption[], va
       stopMenuTracking();
       clearActiveMobileSuggestionsRepositioner(repositionMobileSuggestions);
       if (mobilePickerReturnTarget === input) { releaseMobilePickerContent(); mobilePickerDialog?.close(); }
-      matches = []; desktopSearchTexts = undefined; mobileSearchTexts = undefined;
+      desktopRows = undefined; matches = []; desktopSearchTexts = undefined; mobileSearchTexts = undefined;
       // The owner removes the subtree. Clearing connected option rows here causes
       // a second style invalidation during inspector replacement.
       if (!list.hidden) close();

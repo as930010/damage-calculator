@@ -6,7 +6,6 @@
       "seriesId": "ice-series-13",
       "slotId": "left-ice",
       "typeId": "left-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 250,
@@ -18,15 +17,13 @@
         "strongerPct": 5,
         "heatPct": 5,
         "fullHealthKillDamagePct": 5
-      },
-      "effects": []
+      }
     },
     {
       "id": "left-ice-734c964b39a6",
       "seriesId": "ice-series-12",
       "slotId": "left-ice",
       "typeId": "left-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 250.0,
@@ -36,15 +33,13 @@
         "polarizationPct": 10.0,
         "strongerPct": 10.0,
         "heatPct": 10.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "left-ice-70e8bd7bfbb8",
       "seriesId": "ice-series-11",
       "slotId": "left-ice",
       "typeId": "left-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 250.0,
@@ -54,15 +49,13 @@
         "polarizationPct": 5.0,
         "bleedDamagePct": 5.0,
         "fullHealthKillDamagePct": 10.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "left-ice-470c33d294a5",
       "seriesId": "ice-series-10",
       "slotId": "left-ice",
       "typeId": "left-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 250.0,
@@ -73,15 +66,13 @@
         "bleedDamagePct": 3.0,
         "strongerPct": 10.0,
         "heatPct": 10.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "left-ice-428091305670",
       "seriesId": "ice-series-09",
       "slotId": "left-ice",
       "typeId": "left-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 250.0,
@@ -91,15 +82,13 @@
         "polarizationPct": 2.0,
         "bleedDamagePct": 3.0,
         "fullHealthKillDamagePct": 10.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "left-ice-30f5e8befebf",
       "seriesId": "ice-series-08",
       "slotId": "left-ice",
       "typeId": "left-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 250.0,
@@ -109,15 +98,13 @@
         "bleedDamagePct": 10.0,
         "strongerPct": 5.0,
         "heatPct": 5.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "left-ice-ccf7fa891692",
       "seriesId": "ice-series-07",
       "slotId": "left-ice",
       "typeId": "left-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 250.0,
@@ -126,15 +113,13 @@
         "extremizationPct": 10.0,
         "polarizationPct": 9.0,
         "fullHealthKillDamagePct": 6.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "left-ice-20c88b3b11d9",
       "seriesId": "ice-series-06",
       "slotId": "left-ice",
       "typeId": "left-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 250.0,
@@ -145,15 +130,13 @@
         "bleedDamagePct": 5.0,
         "fullHealthKillDamagePct": 4.0,
         "adaptabilityPct": 5.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "left-ice-c67eb4b17855",
       "seriesId": "ice-series-05",
       "slotId": "left-ice",
       "typeId": "left-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 250.0,
@@ -163,15 +146,13 @@
         "polarizationPct": 5.0,
         "bleedDamagePct": 5.0,
         "adaptabilityPct": 5.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "left-ice-a66b917b6af3",
       "seriesId": "ice-series-04",
       "slotId": "left-ice",
       "typeId": "left-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 250.0,
@@ -180,8 +161,7 @@
         "extremizationPct": 20.0,
         "bleedDamagePct": 8.0,
         "fullHealthKillDamagePct": 6.0
-      },
-      "effects": []
+      }
     }
   ]
 }

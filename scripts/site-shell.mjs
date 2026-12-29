@@ -19,12 +19,12 @@ export const supportLinks = {
 
 const check = (ok, reason) => { if (!ok) throw new Error(reason); };
 
-export function releaseHistory(html) {
+function parseHome(html, compact = false) {
   const dom = new JSDOM(html, { includeNodeLocations: true });
   try {
     const rows = dom.window.document.querySelectorAll('ol.site-release-list > li');
     check(rows.length, '找不到首頁更新紀錄。');
-    return Array.from(rows, row => {
+    const history = Array.from(rows, row => {
       const date = row.querySelector('time');
       const version = row.querySelector('strong')?.textContent.trim();
       const note = row.querySelector('p')?.textContent.trim();
@@ -33,7 +33,24 @@ export function releaseHistory(html) {
       return { version, note, date: date.dateTime, text: date.textContent.trim(),
         html: html.slice(startOffset, endOffset), startOffset, endOffset };
     });
+    // The release editor needs the original markup and offsets. Only the built
+    // list can drop indentation between flex items, never text inside notes.
+    if (compact) {
+      const list = rows[0].parentElement;
+      const { startOffset, endOffset } = dom.nodeLocation(list);
+      for (const parent of [list, ...rows]) {
+        for (const node of [...parent.childNodes]) {
+          if (node.nodeType === 3 && /^[\t\n\r ]+$/.test(node.data)) node.remove();
+        }
+      }
+      html = html.slice(0, startOffset) + list.outerHTML + html.slice(endOffset);
+    }
+    return { history, html };
   } finally { dom.window.close(); }
+}
+
+export function releaseHistory(html) {
+  return parseHome(html).history;
 }
 
 function header(current) {
@@ -74,10 +91,15 @@ const creditSupport = `<section class="site-support" aria-labelledby="site-suppo
               </figure>
             </section>`;
 
+export function checkReleaseVersion(version) {
+  check(/^v\d+\.\d{2}\.\d{2,3}$/.test(version),
+    '版本號請以 v 開頭，中段用兩位數，尾碼用兩或三位數，例如 v6.05.09 或 v6.05.102。');
+}
+
 export function renderSitePage(path, source, { version, date, text }) {
   const current = pagePaths.indexOf(path);
   check(current >= 0, '未知的功能頁面 ' + path);
-  check(/^v\d+\.\d{2}\.\d{2}$/.test(version), '版本格式應為 v6.03.10。');
+  checkReleaseVersion(version);
   check(date === text && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) &&
     new Date(date).toISOString().slice(0, 10) === date, '首頁最新紀錄日期無效或不一致。');
   const footer = `<footer class="site-footer"><span class="footer-product">裝備傷害計算機</span><span class="footer-version">版本 <bdi>${version}</bdi></span><span class="footer-updated">更新日期：<time datetime="${date}">${date}</time></span></footer>`;
@@ -92,8 +114,16 @@ export function renderSitePage(path, source, { version, date, text }) {
   return source;
 }
 
+// Each build reads multiple pages. Reuse only the last unchanged homepage,
+// without retaining its JSDOM document or masking edits between calls.
+let cachedHome;
 export async function readSitePage(path = 'index.html') {
   const home = await readFile(new URL('../index.html', import.meta.url), 'utf8');
-  const source = path === 'index.html' ? home : await readFile(new URL('../' + path, import.meta.url), 'utf8');
-  return renderSitePage(path, source, releaseHistory(home)[0]);
+  if (cachedHome?.source !== home) {
+    const { history, html } = parseHome(home, true);
+    cachedHome = { source: home, html, latest: history[0] };
+  }
+  const { html, latest } = cachedHome;
+  const source = path === 'index.html' ? html : await readFile(new URL('../' + path, import.meta.url), 'utf8');
+  return renderSitePage(path, source, latest);
 }

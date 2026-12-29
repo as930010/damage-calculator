@@ -1,3 +1,4 @@
+import { baselineKey, stateKey } from '../features/buff-simulator/frontend/storage-keys.ts';
 import { headCooldownStoneAttribute, headCooldownStoneRolls } from '../calculation/equipment-effects.ts';
 import { upgradeCatalogState } from './legacy-catalog.ts';
 import { beastSkills, invalidBeastSkillFields } from '../calculation/beast-armor-skill.ts';
@@ -10,13 +11,13 @@ import { isResonanceInputField, parseResonancePoints } from "../calculation/reso
 
 export const DEFAULT_TRANSCENDENCE_SKILL_DAMAGE_SHARE_PCT = 100;
 
-/** Keep the first valid full magazine name in catalog slot order, including the alternate lowerwear. */
 function neutralOption(field: string) {
   if (field === 'Pet.Passive') return 'pet-no-effect';
   if (field.startsWith('Accessory.') && field.includes('.Appraisal.')) return 'appraisal-neutral';
   return '無關傷害';
 }
 
+/** Keep the first valid full magazine name in catalog slot order, including the alternate lowerwear. */
 export function normalizeNephronMagazineSelections(values: Record<string, string | number>, index: CatalogIndex): { clearedFields: string[]; changed: boolean } {
   const seen = new Set<string>();
   const clearedFields: string[] = [];
@@ -47,33 +48,35 @@ export function normalizeNephronMagazineSelections(values: Record<string, string
 }
 
 const optionalEffectsByCatalog = new WeakMap<CatalogIndex, {
-  fields: string[]; progressChoices: ReadonlySet<string>; choices: Map<string, readonly unknown[]>; circuitChoices: Map<string, readonly unknown[]>;
-  valueFields: Map<string, string>;
+  choices: Map<string, readonly (string | number)[]>; progressChoices: ReadonlySet<string>;
+  valueFields: Map<string, string>; attributeFields: Map<string, string>;
 }>();
 function optionalEffectFields(index: CatalogIndex) {
   let fields = optionalEffectsByCatalog.get(index);
   if (fields) return fields;
   const valueFields = new Map<string, string>();
-  const choices = new Map<string, readonly unknown[]>();
-  const circuitChoices = new Map<string, readonly unknown[]>();
+  const choices = new Map<string, readonly (string | number)[]>();
   for (const input of index.data.circuits.inputs) valueFields.set(input.attributeField, input.valueField);
-  for (const input of index.data.circuits.inputs) circuitChoices.set(input.attributeField, input.attributeOptions);
   for (const armor of index.data.nephronArmor.fields) for (const input of armor.transformFields) valueFields.set(input.attributeField, input.valueField);
-  for (const fieldId of Object.keys(FIELD_ID_TO_CODE)) {
+  const fieldIds = Object.keys(FIELD_ID_TO_CODE);
+  for (const fieldId of fieldIds) {
     if (/^MasterBeast\..+\.(?:CustomAttribute|Mirror\.\d+\.Attribute)$/.test(fieldId)) {
       valueFields.set(fieldId, fieldId.replace(/Attribute$/, 'Value'));
     }
   }
-  const optionalFields: string[] = [];
-  for (const fieldId of Object.keys(FIELD_ID_TO_CODE)) {
+  for (const fieldId of fieldIds) {
+    // Only catalog fields with an explicit neutral ID can need a default.
+    const neutral = neutralOption(fieldId);
+    if (neutral === '無關傷害' && index.hasIdChoices(fieldId)) continue;
     const fieldChoices = index.resolveFieldChoices(fieldId, {});
-    if (!fieldChoices?.includes(neutralOption(fieldId))) continue;
+    if (!fieldChoices?.includes(neutral)) continue;
     // Weapon transformations preserve blank and validate their rolls separately.
     if (index.transformationDocument.slots.some(slot => slot.choiceField === fieldId)) continue;
-    optionalFields.push(fieldId);
     choices.set(fieldId, fieldChoices);
   }
-  fields = { fields: optionalFields, progressChoices: equipmentProgressChoiceFields(index), choices, circuitChoices, valueFields };
+  const attributeFields = new Map<string, string>();
+  for (const [attribute, value] of valueFields) attributeFields.set(value, attribute);
+  fields = { progressChoices: equipmentProgressChoiceFields(index), choices, valueFields, attributeFields };
   optionalEffectsByCatalog.set(index, fields);
   return fields;
 }
@@ -99,10 +102,10 @@ export function normalizeOptionalEffectValues(values: Record<string, string | nu
     else { delete values[fieldId]; changed = true; }
   }
   const fields = optionalEffectFields(index);
-  for (const fieldId of fields.fields) {
-    const choices = index.contextualAppraisals.has(fieldId) ? index.resolveFieldChoices(fieldId, values)
-      : fields.circuitChoices.get(fieldId) ?? fields.choices.get(fieldId);
-    if (!choices?.some(choice => String(choice) === String(values[fieldId] ?? ''))) {
+  for (const [fieldId, choices] of fields.choices) {
+    const value = String(values[fieldId] ?? '');
+    const allowed = index.contextualAppraisals.has(fieldId) ? index.resolveFieldChoices(fieldId, values) : choices;
+    if (!(index.circuitAttributes.get(fieldId)?.has(value) ?? allowed?.some(choice => String(choice) === value))) {
       if (fieldId.startsWith('MasterBeast.') || fields.progressChoices.has(fieldId)) {
         // Unselected equipment fields remain distinguishable from an explicit unrelated selection.
         for (const key of [fieldId, fields.valueFields.get(fieldId)]) if (key && Object.hasOwn(values, key)) { delete values[key]; changed = true; }
@@ -128,7 +131,8 @@ export function normalizeOptionalEffectValues(values: Record<string, string | nu
 }
 
 export function isUnrelatedEffectValue(fieldId: string, values: Readonly<Record<string, string | number>>, index: CatalogIndex): boolean {
-  return [...optionalEffectFields(index).valueFields].some(([attribute, valueField]) => valueField === fieldId && values[attribute] === '無關傷害');
+  const attribute = optionalEffectFields(index).attributeFields.get(fieldId);
+  return attribute !== undefined && values[attribute] === '無關傷害';
 }
 
 export interface PortraitAwakeningSplit {
@@ -200,8 +204,7 @@ export interface LoadoutState {
   classSkillVersions?: Record<string, boolean>;
   bossHealthCondition?: BossHealthCondition;
 }
-export const stateKey = "dab-loadout-v1";
-const baselineKey = "dab-baseline-v1";
+export { stateKey };
 
 export function normalizeTranscendenceSkillDamageShare(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100
@@ -226,14 +229,18 @@ export function parseTranscendenceSkillDamageShareInput(raw: string): number | n
 }
 
 export function parseStateDocument(raw: string | null): LoadoutState | null {
-  if (!raw) return null;
-  const value: unknown = JSON.parse(raw);
+  return raw ? parseStateValue(JSON.parse(raw)) : null;
+}
+
+export function parseStateValue(value: unknown): LoadoutState | null {
   if (!value || typeof value !== "object") return null;
   const candidate = value as Record<string, unknown>;
   if ((candidate.schemaVersion !== 3 && candidate.schemaVersion !== 4) || typeof candidate.Job !== "string") return null;
   const entries = candidate.values;
   const values: Record<string, string | number> = {};
-    if (entries && typeof entries === "object") for (const [key, item] of Object.entries(entries)) {
+  if (entries && typeof entries === "object") {
+    for (const key of Object.keys(entries)) {
+      const item = (entries as Record<string, unknown>)[key];
       if (!isFieldId(key) || !(typeof item === "string" || typeof item === "number" && Number.isFinite(item))) continue;
       if (isResonanceInputField(key)) {
         const points = parseResonancePoints(key, item);
@@ -241,6 +248,7 @@ export function parseStateDocument(raw: string | null): LoadoutState | null {
         continue;
       }
       values[key] = item;
+    }
   }
   clearInvalidHeadCooldown(values);
   const stoneColor = candidate.masterBeastSpiritStoneColor;
@@ -270,15 +278,14 @@ export function parseState(raw: string | null): LoadoutState | null {
   const state = parseStateDocument(raw);
   return state ? upgradeCatalogState(state) : null;
 }
-export function readState(defaultClass: string): LoadoutState {
-  let raw: string | null = null;
-  try { raw = localStorage.getItem(stateKey); } catch { /* Storage is optional. */ }
+function storedValue(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+export function readState(defaultClass: string, raw = storedValue(stateKey)): LoadoutState {
   if (raw) { const stored = parseState(raw); if (stored) return stored; throw new TypeError('工作配裝格式無效，原資料已保留。'); }
   return { schemaVersion: 4, Job: defaultClass, values: {}, lowerwearAlternativeEnabled: false, masterBeastSpiritStoneColor: "黃", petSkillAttackEnabled: true, nutProtectionPotionEnabled: false, nephronRaidEnabled: false, suppressionTitleEnabled: false, transcendenceSkillDamageSharePct: DEFAULT_TRANSCENDENCE_SKILL_DAMAGE_SHARE_PCT };
 }
-export function readBaseline(): LoadoutState | null {
-  let raw: string | null;
-  try { raw = localStorage.getItem(baselineKey); } catch { return null; }
+export function readBaseline(raw = storedValue(baselineKey)): LoadoutState | null {
   if (raw === null) return null;
   const baseline = parseState(raw);
   if (!baseline) throw new TypeError('比較基準格式無效，原資料已保留。');

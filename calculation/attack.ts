@@ -75,9 +75,9 @@ export function resolveAttackParameters(
 }
 
 function requireFiniteInputs(input: AttackCalculationInput): void {
-  for (const [key, value] of Object.entries(input)) {
+  for (const key of Object.keys(input) as (keyof AttackCalculationInput)[]) {
     if (key === "attackType") continue;
-    if (typeof value !== "number" || !Number.isFinite(value)) {
+    if (!Number.isFinite(input[key])) {
       throw new TypeError(`Attack calculation input ${key} must be a finite number.`);
     }
   }
@@ -105,8 +105,8 @@ export function calculateWeaponBaseAttack(input: WeaponBaseAttackInput): {
   physicalAttack: number;
   magicalAttack: number;
 } {
-  for (const [key, value] of Object.entries(input)) {
-    if (!Number.isFinite(value)) throw new TypeError(`Weapon base ${key} must be finite.`);
+  for (const key of Object.keys(input) as (keyof WeaponBaseAttackInput)[]) {
+    if (!Number.isFinite(input[key])) throw new TypeError(`Weapon base ${key} must be finite.`);
   }
   const calculate = (classCoefficient: number): number => {
     const classBase = unroundedWeaponAttack(classCoefficient, input.attackLevel, input.weaponAttackLevelOffset);
@@ -126,11 +126,6 @@ export function calculateAttack(
 ): AttackCalculationResult {
   requireFiniteInputs(input);
 
-  const selectedAttack =
-    input.attackType === "physical" ? input.physicalAttack : input.magicalAttack;
-  const doubleAttackFactor = 1 + input.doubleAttackPct / 100;
-  const skillTypeAttackFactor = 1 + input.skillTypeAttackPct / 100;
-
   // Apply weapon enhancement after rounding down each class base attack.
   const weaponBase = calculateWeaponBaseAttack({
     attackLevel: input.attackLevel,
@@ -139,10 +134,23 @@ export function calculateAttack(
     weaponEnhancementFactor: input.weaponEnhancementFactor,
     ...(input.weaponAttackLevelOffset === undefined ? {} : { weaponAttackLevelOffset: input.weaponAttackLevelOffset }),
   });
-  const weaponPhysicalAttack = weaponBase.physicalAttack;
-  const weaponMagicalAttack = weaponBase.magicalAttack;
-  // Damage bounds use the weapon base attack of the active attack type.
-  const selectedWeaponBaseAttack = input.attackType === "physical" ? weaponPhysicalAttack : weaponMagicalAttack;
+  return applyAttackBonuses({
+    attackType: input.attackType,
+    selectedAttack: input.attackType === "physical" ? input.physicalAttack : input.magicalAttack,
+    weaponPhysicalAttack: weaponBase.physicalAttack,
+    weaponMagicalAttack: weaponBase.magicalAttack,
+  }, input.doubleAttackPct, input.skillTypeAttackPct);
+}
+
+/** Percentage-only trials keep the selected attack and enhanced weapon unchanged. */
+export function applyAttackBonuses(
+  base: Pick<AttackCalculationResult, "attackType" | "selectedAttack" | "weaponPhysicalAttack" | "weaponMagicalAttack">,
+  doubleAttackPct: number, skillTypeAttackPct: number,
+): AttackCalculationResult {
+  const { attackType, selectedAttack, weaponPhysicalAttack, weaponMagicalAttack } = base;
+  const doubleAttackFactor = 1 + doubleAttackPct / 100;
+  const skillTypeAttackFactor = 1 + skillTypeAttackPct / 100;
+  const selectedWeaponBaseAttack = attackType === "physical" ? weaponPhysicalAttack : weaponMagicalAttack;
 
   const attackPower = floorMath(
     selectedAttack * doubleAttackFactor * skillTypeAttackFactor,
@@ -156,26 +164,11 @@ export function calculateAttack(
       doubleAttackFactor,
   );
 
-  for (const [key, value] of Object.entries({
-    selectedAttack,
-    weaponPhysicalAttack,
-    weaponMagicalAttack,
-    attackPower,
-    lowerDamage,
-    upperDamage,
-  })) {
-    if (!Number.isFinite(value)) {
+  const result = { attackType, selectedAttack, attackPower, weaponPhysicalAttack, weaponMagicalAttack, lowerDamage, upperDamage };
+  for (const key of Object.keys(result) as (keyof AttackCalculationResult)[]) {
+    if (key !== "attackType" && !Number.isFinite(result[key])) {
       throw new RangeError(`Attack calculation produced non-finite ${key}.`);
     }
   }
-
-  return {
-    attackType: input.attackType,
-    selectedAttack,
-    attackPower,
-    weaponPhysicalAttack,
-    weaponMagicalAttack,
-    lowerDamage,
-    upperDamage,
-  };
+  return result;
 }

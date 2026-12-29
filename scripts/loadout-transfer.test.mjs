@@ -46,20 +46,14 @@ const firstMapping = mapping.selections.find((entry) => catalogs[entry.catalogFi
 const firstMappingFieldId = firstMapping.selectionField;
 const firstItem = catalogs[firstMapping.catalogFile].items.find((item) => item.active && item.slotId === firstMapping.slotId);
 const equipmentName = getEquipmentOptionName(firstItem, firstMapping.application);
-const mappedFields = new Set([
-  ...mapping.selections.map((entry) => entry.selectionField),
-  ...mapping.magicStoneSelections.inputGroups.map((entry) => entry.selectionField),
-]);
-const firstInputField = simulatorInputs.inputs.flatMap(input => input.fieldIds.map(fieldId => ({ input, fieldId })))
-  .find(({ input, fieldId }) => isFieldId(fieldId) && !mappedFields.has(fieldId)
-    && simulatorInputs.catalogs.find(catalog => catalog.id === input.catalogId)?.options.some(option => String(option.value).trim() !== ""));
-const firstInput = firstInputField?.input;
-const inputFieldId = firstInputField?.fieldId;
-const firstOption = simulatorInputs.catalogs.find((catalog) => catalog.id === firstInput.catalogId).options.find((option) => String(option.value).trim() !== "");
+// Use the same dropdown as before, independent of the order of validation catalogs.
+const inputFieldId = "GuildFountain.Stage3";
+const fountain = otherEffects.guildFountain.find(entry => entry.settingKey === inputFieldId);
+const firstOption = fountain.options.find(option => option.name && option.name !== "無關傷害").name;
 const state = {
   schemaVersion: 3,
   Job: classes.classes.find((entry) => entry.active).id,
-  values: { [firstMappingFieldId]: equipmentName, [inputFieldId]: String(firstOption.value), UnknownField: 123.45 },
+  values: { [firstMappingFieldId]: equipmentName, [inputFieldId]: firstOption, UnknownField: 123.45 },
   lowerwearAlternativeEnabled: true,
   masterBeastSpiritStoneColor: "綠",
   petSkillAttackEnabled: false,
@@ -73,7 +67,7 @@ test("numeric-code JSON export imports back to the same loadout", () => {
   assert.equal(envelope.Job, state.Job);
   assert.equal(envelope.transcendenceSkillDamageSharePct, 83);
   assert.equal(typeof envelope.values[String(codeForFieldId(firstMappingFieldId))], "number");
-  assert.equal(envelope.values[String(codeForFieldId(inputFieldId))], String(firstOption.value));
+  assert.equal(envelope.values[String(codeForFieldId(inputFieldId))], firstOption);
   assert.equal(envelope.values.UnknownField, undefined);
   assert.deepEqual(parseLoadoutJson(exported.json, state, data).state, semanticState(state));
   assert.deepEqual(exported.omittedFields, ["UnknownField"]);
@@ -151,6 +145,26 @@ test('new optional potion and raid settings normalize legacy omissions and retai
   assert.equal(restored.state.nutProtectionPotionEnabled, true);
   assert.equal(restored.state.nephronRaidEnabled, true);
   assert.equal(restored.state.suppressionTitleEnabled, true);
+});
+
+test('compact imports keep diagnostic order and original rolls when several fields fail together', () => {
+  const raw = JSON.parse(serializeLoadout(state, data, catalogIndex).json);
+  const slot = transformations.slots[0];
+  const points = 'Resonance.CooldownReduction.Points';
+  const title = 'Effect.Title';
+  raw.values[codeForFieldId(title)] = 'deleted title';
+  raw.values[codeForFieldId(slot.choiceField)] = 'deleted transformation';
+  raw.values[codeForFieldId(slot.valueField)] = 987;
+  raw.values[codeForFieldId(points)] = '101';
+  raw.values.unknown = null;
+  const result = parseLoadoutJson(JSON.stringify(raw), state, data, catalogIndex);
+  assert.deepEqual(result.clearedFields, [title, slot.choiceField, points, 'unknown', slot.valueField]);
+  assert.match(result.transformationWarnings[0], /deleted transformation.*987/);
+  assert.equal(result.state.values[firstMappingFieldId], firstItem.id);
+  raw.values[codeForFieldId(points)] = '0';
+  const valid = parseLoadoutJson(JSON.stringify(raw), state, data, catalogIndex);
+  assert.equal(valid.state.values[points], 0);
+  assert.ok(!valid.clearedFields.includes(points));
 });
 
 test("retired venue names are cleared on import", () => {
@@ -231,7 +245,7 @@ test("a removed equipment option clears only its fieldId and keeps the rest", ()
   const result = parseLoadoutJson(JSON.stringify(exported), state, changedData);
   const selectionFieldId = firstMappingFieldId;
   assert.equal(result.state.values[selectionFieldId], undefined);
-  assert.equal(result.state.values[inputFieldId], String(firstOption.value));
+  assert.equal(result.state.values[inputFieldId], firstOption);
   assert.equal(result.state.values.UnknownField, undefined);
   assert.ok(result.clearedFields.includes(selectionFieldId));
 });

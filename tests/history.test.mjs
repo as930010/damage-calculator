@@ -101,6 +101,23 @@ test('a new operation after undo clears the redo branch', () => {
   assert.deepEqual(history.undo().values, { 'Stage.Adapt': '30' });
 });
 
+test('retained edits round-trip insertion, removal and shared UTF-16 prefixes after eviction', () => {
+  const states = ['before', '🍁😇', '🍁😅', '', null, '引號"與換行\n'].map(value =>
+    state({ values: value === null ? {} : { choice: value } }));
+  const history = new LoadoutHistory(states[0], 4);
+  for (const next of states.slice(1)) history.record(next);
+  for (let round = 0; round < 2; round++) {
+    for (let i = 4; i >= 1; i--) assert.deepEqual(history.undo(), states[i]);
+    assert.equal(history.undo(), null);
+    for (let i = 2; i <= 5; i++) assert.deepEqual(history.redo(), states[i]);
+    assert.equal(history.redo(), null);
+  }
+  const disabled = new LoadoutHistory(states[0], 0);
+  assert.equal(disabled.record(states[1]), true);
+  assert.equal(disabled.matches(states[1]), true);
+  assert.equal(disabled.undo(), null);
+});
+
 test('no-op is ignored and a multi-field batch is one history step', () => {
   const current = state();
   const history = new LoadoutHistory(current);
@@ -165,6 +182,7 @@ test('1000 rapid operations remain bounded and report operation latency', () => 
   const current = structuredClone(completeSample);
   const baseline = structuredClone(current);
   const history = new LoadoutHistory(current);
+  const initialBytes = history.approximateBytes;
   const started = performance.now();
   for (let step = 1; step <= 1000; step += 1) {
     current.values['Stage.Adapt'] = step;
@@ -175,6 +193,7 @@ test('1000 rapid operations remain bounded and report operation latency', () => 
   assert.equal(history.retainedSnapshots, 51);
   assert.equal(history.undoSteps, 50);
   assert.ok(history.approximateBytes < 1_000_000);
+  assert.ok(history.approximateBytes < initialBytes * 2, 'small edits should not retain another full loadout');
   assert.equal(history.canRedo, false);
   console.log(`1000 full-state record + baseline comparisons: ${elapsedMs.toFixed(2)}ms; retained payload: ${history.approximateBytes} bytes`);
 });

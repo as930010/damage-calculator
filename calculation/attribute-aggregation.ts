@@ -42,33 +42,33 @@ function validateRules(rules: readonly AttributeRule[]): Map<string, AttributeRu
   return byKey;
 }
 
-function validateSources(
+// Append in source order while validating, so each stat needs only its own entries.
+function collectSources(
   sources: readonly StatContribution[],
   rules: ReadonlyMap<string, AttributeRule>,
   label: string,
-): void {
+  onlyKey?: string,
+): Map<string, EffectValueDetail[]> {
+  const byKey = new Map<string, EffectValueDetail[]>();
   for (const source of sources) {
     if (!source.sourceId.trim()) {
       throw new TypeError(`${label} sourceId must be a non-empty string.`);
     }
-    for (const [key, value] of Object.entries(source.stats)) {
+    for (const key in source.stats) {
+      if (!Object.hasOwn(source.stats, key)) continue;
       if (!rules.has(key)) {
         throw new Error(`${label} source ${source.sourceId} uses unknown stat ${key}.`);
       }
-      requireFinite(value, `${label}.${source.sourceId}.${key}`);
+      const valuePct = source.stats[key];
+      if (!Number.isFinite(valuePct)) throw new TypeError(`${label}.${source.sourceId}.${key} must be a finite number.`);
+      if (onlyKey !== undefined && key !== onlyKey) continue;
+      const detail = { sourceId: source.sourceId, valuePct };
+      const details = byKey.get(key);
+      if (details) details.push(detail);
+      else byKey.set(key, [detail]);
     }
   }
-}
-
-function detailsFor(sources: readonly StatContribution[], key: string): EffectValueDetail[] {
-  const details: EffectValueDetail[] = [];
-  for (const source of sources) {
-    const valuePct = source.stats[key];
-    if (valuePct !== undefined) {
-      details.push({ sourceId: source.sourceId, valuePct });
-    }
-  }
-  return details;
+  return byKey;
 }
 
 function sumDetails(details: readonly EffectValueDetail[]): number {
@@ -97,6 +97,13 @@ export function prepareCharacterAttributeInput(
   const removeConditionalStats = (sources: readonly StatContribution[]): StatContribution[] => {
     const ordinary: StatContribution[] = [];
     for (const source of sources) {
+      // Ordinary gear already has exactly the read-only stats needed by aggregation.
+      const values = source.stats;
+      if (!('strongerPct' in values || 'heatPct' in values ||
+        'multiplicativeDamagePct' in values || 'multiplicativeCritDamagePct' in values)) {
+        if (Object.keys(values).length) ordinary.push(source);
+        continue;
+      }
       const {
         strongerPct,
         heatPct,
@@ -131,7 +138,7 @@ export function prepareCharacterAttributeInput(
   };
 }
 
-function aggregateConditionalSources(
+export function aggregateConditionalSources(
   sources: readonly EffectValueDetail[],
   label: string,
 ): { totalPct: number; sources: readonly EffectValueDetail[] } {
@@ -157,13 +164,20 @@ function aggregateConditionalSources(
 export function aggregateCharacterAttributes(
   input: CharacterAttributeInput,
 ): CharacterAttributeResult {
-  const rules = validateRules(input.rules);
-  validateSources(input.sharedSources, rules, "sharedSources");
-  validateSources(input.lowerwearA, rules, "lowerwearA");
-  validateSources(input.lowerwearB, rules, "lowerwearB");
+  return aggregate(input);
+}
 
+function aggregate(input: CharacterAttributeInput, onlyKey?: string): CharacterAttributeResult {
+  const rules = validateRules(input.rules);
+  const shared = collectSources(input.sharedSources, rules, "sharedSources", onlyKey);
+  const a = collectSources(input.lowerwearA, rules, "lowerwearA", onlyKey);
+  const b = collectSources(input.lowerwearB, rules, "lowerwearB", onlyKey);
+  const dual = input.lowerwearAlternativeEnabled !== false;
   const stats: Record<string, AggregatedAttributeDetail> = {};
-  for (const [key, rule] of rules) stats[key] = aggregateStat(input, key, rule);
+  for (const [key, rule] of rules) {
+    if (onlyKey !== undefined && key !== onlyKey) continue;
+    stats[key] = aggregateStat(rule, dual, shared.get(key) ?? [], a.get(key) ?? [], dual ? b.get(key) ?? [] : []);
+  }
 
   const stronger = aggregateConditionalSources(
     input.conditionalDamage?.stronger ?? [],
@@ -197,36 +211,34 @@ export function capLowerwearTotals(
   return { rawA, rawB, effectiveA, effectiveB, average: (effectiveA + effectiveB) / 2 };
 }
 
-function aggregateStat(input: CharacterAttributeInput, key: string, rule: AttributeRule): AggregatedAttributeDetail {
-  const sharedSources = detailsFor(input.sharedSources, key);
-  const lowerwearASources = detailsFor(input.lowerwearA, key);
-  const lowerwearBSources = detailsFor(input.lowerwearAlternativeEnabled === false ? [] : input.lowerwearB, key);
+function statTotals(sharedTotal: number, lowerwearA: number, lowerwearB: number, dual: boolean, cap?: number) {
+  const lowerwearAverage = dual ? (lowerwearA + lowerwearB) / 2 : lowerwearA;
+  const total = sharedTotal + lowerwearAverage;
+  const totalBeforeCap = cap === undefined ? snapToInteger(total) : snapToBoundary(total, cap);
+  const finalTotal = cap === undefined ? totalBeforeCap
+    : dual ? capLowerwearTotals({ sharedTotal, lowerwearA, lowerwearB }, cap).average : Math.min(cap, totalBeforeCap);
+  return { lowerwearAverage, totalBeforeCap, finalTotal };
+}
+
+/** Appending a shared source leaves both lowerwear sums unchanged. */
+export function sharedTrialTotal(detail: AggregatedAttributeDetail, dual: boolean, delta: number): number {
+  return statTotals(detail.sharedTotal + delta, detail.lowerwearA, detail.lowerwearB, dual, detail.cap).finalTotal;
+}
+
+export function aggregateStat(rule: AttributeRule, dual: boolean, sharedSources: readonly EffectValueDetail[],
+  lowerwearASources: readonly EffectValueDetail[], lowerwearBSources: readonly EffectValueDetail[]): AggregatedAttributeDetail {
   const sharedTotal = sumDetails(sharedSources);
   const lowerwearA = sumDetails(lowerwearASources);
   const lowerwearB = sumDetails(lowerwearBSources);
-  const lowerwearAverage = input.lowerwearAlternativeEnabled === false
-    ? lowerwearA : (lowerwearA + lowerwearB) / 2;
   const cap = rule.cap?.value;
-  const total = sharedTotal + lowerwearAverage;
-  const totalBeforeCap = cap === undefined ? snapToInteger(total) : snapToBoundary(total, cap);
-  const subtotals = { sharedTotal, lowerwearA, lowerwearB };
-  const finalTotal = cap === undefined ? totalBeforeCap
-    : input.lowerwearAlternativeEnabled === false ? Math.min(cap, totalBeforeCap)
-    : capLowerwearTotals(subtotals, cap).average;
+  const { lowerwearAverage, totalBeforeCap, finalTotal } = statTotals(sharedTotal, lowerwearA, lowerwearB, dual, cap);
   return {
-    key, sharedSources, lowerwearASources, lowerwearBSources, ...subtotals,
+    key: rule.key, sharedSources, lowerwearASources, lowerwearBSources, sharedTotal, lowerwearA, lowerwearB,
     lowerwearAverage, totalBeforeCap, ...(cap === undefined ? {} : { cap }), finalTotal,
   };
 }
 
 /** Validate the ordinary inputs, then resolve only the preliminary stat required by weapon-base attack. */
 export function aggregatePreliminaryAttackLevel(input: CharacterAttributeInput): number {
-  const rules = validateRules(input.rules);
-  validateSources(input.sharedSources, rules, "sharedSources");
-  validateSources(input.lowerwearA, rules, "lowerwearA");
-  validateSources(input.lowerwearB, rules, "lowerwearB");
-  aggregateConditionalSources(input.conditionalDamage?.stronger ?? [], "conditionalDamage.stronger");
-  aggregateConditionalSources(input.conditionalDamage?.heat ?? [], "conditionalDamage.heat");
-  const rule = rules.get("attackLevel");
-  return rule ? aggregateStat(input, "attackLevel", rule).finalTotal : 0;
+  return aggregate(input, "attackLevel").stats.attackLevel?.finalTotal ?? 0;
 }

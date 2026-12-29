@@ -1,0 +1,13 @@
+.theme-trigger[data-theme=__ID__] .theme-trigger-swatch {
+  background:#a895bd;
+}
+
+.theme-card-__ID__ {
+  --card-edge:#65658c;
+  --card-select:#d5e2ff;
+  --card-ring:rgb(192 211 255 / 46%);
+}
+
+.theme-card-__ID__ .theme-card-art {
+  background-color:#1e214c;
+}

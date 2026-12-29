@@ -35,10 +35,10 @@
 .equipment-canvas .gear-slot {
   width: 57px;
   height: var(--eq-slot-height);
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
   gap: 2px;
   padding: 3px;
   border-radius: 6px;

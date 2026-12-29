@@ -7,7 +7,7 @@ import { calculateCombatRates } from '../dist/calculation/engine.js';
 import { resolveClassDamagePassiveContributions } from '../dist/calculation/class-damage-passives.js';
 import { projectDamage } from '../dist/frontend/projection.js';
 import { createCatalogIndex } from '../dist/frontend/catalog-index.js';
-import { buildClassData } from '../scripts/class-data.mjs';
+import { buildClassData, buildConvertedStats } from '../scripts/class-data.mjs';
 import published from './fixtures/class-damage-passives-v6.03.09.json' with { type: 'json' };
 
 const readJson = async path => JSON.parse(await readFile(new URL(`../data/${path}`, import.meta.url), 'utf8'));
@@ -140,6 +140,31 @@ test('目前各職業的三種被動與正式建置及實際傷害投影一致',
   }
 });
 
+test('DN 只共用轉換版暴傷，與原版攻擊、轉換攻擊及個人常駐被動分開', async () => {
+  const data = await readJson('../dist/data/game-data.json');
+  const roster = await readJson('../features/buff-simulator/data/classes.json');
+  const id = 'DN.FieldPowerConverted';
+  const skill = roster.find(row => row.code === 'DN').skillVersions[id];
+  assert.equal(data.classes.convertedSkillStats[id].critDamagePct, skill.converted.effects.critDamageAdditive * 100);
+  const base = { ...await readJson('examples/public-example-2026-09-28.json'), Job: 'DN' };
+  const project = enabled => projectDamage(data, { ...base, classSkillVersions: { [id]: enabled } }).result;
+  const off = project(false);
+  skill.normal.effects.buff = 0.51;
+  skill.converted.effects.buff = 0.23;
+  for (const ratio of [0, 0.1725]) {
+    skill.converted.effects.critDamageAdditive = ratio;
+    data.classes.convertedSkillStats = buildConvertedStats(roster);
+    assert.deepEqual(project(false), off);
+    const on = project(true);
+    assert.deepEqual(on.attack, off.attack);
+    assert.equal(on.classCritDamagePassivePct, off.classCritDamagePassivePct);
+    assert.ok(Math.abs(on.attributes.stats.critDamagePct.finalTotal - off.attributes.stats.critDamagePct.finalTotal - ratio * 100) < 1e-10);
+    assert.equal(on.finalDamage.finalDamage > off.finalDamage.finalDamage, ratio > 0);
+  }
+  delete skill.converted.effects.critDamageAdditive;
+  assert.throws(() => buildConvertedStats(roster), /DN.*critDamageAdditive/);
+});
+
 test('職業清單多一筆即可選取、計算並加入指定支線，不要求支線等長', async () => {
   const classes = await readJson('classes.json');
   const data = JSON.parse(await readFile(new URL('../dist/data/game-data.json', import.meta.url), 'utf8'));
@@ -153,11 +178,14 @@ test('職業清單多一筆即可選取、計算並加入指定支線，不要�
     extremization: [{ id: 'ext-1', method: 'nonDiminishing', valuePct: 15 }],
     spiritRecord: { branch, traits: [] },
   });
-  Object.assign(data, buildClassData({ classes, attack: await readJson('attack-parameters.json'),
+  Object.assign(data, buildClassData({ classes, simulatorInputs: await readJson('simulator-input-options.json'), attack: await readJson('attack-parameters.json'),
     spiritRecord: await readJson('spirit-record-effects.json') }));
   const index = createCatalogIndex(data);
   assert.equal(index.resolveActiveClassCode(id.toLowerCase()), id);
   assert.equal(index.resolveSpiritClassCode(id), id);
+  for (const field of data.spiritRecord.classSelectors.settingKeys) {
+    assert.deepEqual(index.validationCatalog(field).options.map(option => option.value), classes.classes.map(row => row.id));
+  }
   assert.deepEqual(data.spiritRecord.branchBonuses.filter(b => b.eligibleClasses.includes(id)).map(b => b.name), [branch]);
   const rates = calculateCombatRates({ classId: id, classEffects: data.classCombatEffects,
     baseCritRatePct: 0, baseExtremizationPct: 0 });

@@ -29,7 +29,10 @@ export interface RequiredSelection {
 }
 export interface GameData {
   layout: LayoutDocument;
-  classes: { classes: { id: string; name: string; active: boolean; attackType: "physical" | "magical" }[] };
+  classes: {
+    classes: { id: string; name: string; active: boolean; attackType: "physical" | "magical" }[];
+    convertedSkillStats: Readonly<Record<string, StatContribution['stats']>>;
+  };
   attributes: { attributes: AttributeMetadata[] };
   parameters: {
     characterBase: Record<string, number>;
@@ -61,7 +64,7 @@ export interface GameData {
   weaponAppraisals: { groups: Record<string, { settingKey: string; options: NamedStatOption[] }> };
   weaponGrades: {
     settingKey: string;
-    options: NamedStatOption[];
+    options: Pick<NamedStatOption, 'id' | 'name'>[];
     colorGroups: {
       id: string; name: string; settingKeys: string[]; options: NamedStatOption[];
       presetByGrade: Record<string, string>;
@@ -125,20 +128,17 @@ export const GAME_DATA_FILES = {
   colorSetEffects: "color-set-effects.json",
 } as const satisfies Record<Exclude<keyof GameData, "catalogs" | "classCombatEffects" | "classDamagePassives">, string>;
 
-declare const __GAME_ASSET_PATHS__: Readonly<Record<string, string>>;
-export async function readJson<T>(path: string, cache: RequestCache = "no-store"): Promise<T> {
+export async function readJson<T>(path: string, cache: RequestCache = "no-store", onHeaders?: (headers: Headers) => void): Promise<T> {
+  const name = path.replace(/\.json$/, '');
+  const versioned = document.querySelector<HTMLMetaElement>(`meta[name="${name}-url"]`)?.content;
   const buildRevision = document.querySelector<HTMLMetaElement>('meta[name="build-revision"]')?.content ?? "dev";
-  const versioned = typeof __GAME_ASSET_PATHS__ === 'undefined' ? undefined : __GAME_ASSET_PATHS__[path];
-  const response = await fetch(versioned ? `./data/${versioned}` : `./data/${path}?v=${encodeURIComponent(buildRevision)}`, { cache });
+  const response = await fetch(versioned ?? `./data/${path}?v=${encodeURIComponent(buildRevision)}`, { cache: versioned ? 'force-cache' : cache });
   if (!response.ok) throw new Error(`無法讀取 ${path}：${response.status}`);
+  onHeaders?.(response.headers);
   return response.json() as Promise<T>;
 }
-export async function loadGameData(): Promise<GameData> {
-  const url = document.querySelector<HTMLMetaElement>('meta[name="game-data-url"]')?.content;
-  if (!url) return readJson<GameData>("game-data.json", "force-cache");
-  const response = await fetch(url, { cache: "force-cache" });
-  if (!response.ok) throw new Error(`無法讀取 game-data.json：${response.status}`);
-  return response.json() as Promise<GameData>;
+export function loadGameData(onHeaders?: (headers: Headers) => void): Promise<GameData> {
+  return readJson<GameData>("game-data.json", "force-cache", onHeaders);
 }
 export const escapeHtml = (value: unknown): string => String(value ?? "").replace(/[&<>"']/g, (character) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);

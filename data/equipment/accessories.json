@@ -6,12 +6,10 @@
       "name": "Type-Q女王的勳章",
       "slotId": "weaponAccessory",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "allSkillDamagePct": 18
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": null,
         "effectCount": null
@@ -22,12 +20,10 @@
       "name": "暗鬼的徽章",
       "slotId": "weaponAccessory",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "allSkillDamagePct": 15
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": null,
         "effectCount": null
@@ -38,12 +34,10 @@
       "name": "火魔的印記",
       "slotId": "weaponAccessory",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "allSkillDamagePct": 10
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": null,
         "effectCount": null
@@ -54,7 +48,6 @@
       "name": "被侵蝕的荊棘角",
       "slotId": "faceTop",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "description": "使用特殊主動技能時，增加所有技能傷害+4%(最大3重疊、再發動等待時間為5秒)；重疊至上限時變更為持續300秒的Buff，增加12%所有技能傷害、3%攻擊力。",
       "pickerDescription": "動作速度 3%",
@@ -62,7 +55,6 @@
         "adaptabilityPct": 3,
         "multiplicativeDamagePct": 15.0580645161291
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -73,13 +65,11 @@
       "name": "MAESTRO光環",
       "slotId": "faceTop",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "adaptabilityPct": 2,
         "multiplicativeDamagePct": 10.25
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -90,13 +80,11 @@
       "name": "魂靈皇冠",
       "slotId": "faceTop",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "adaptabilityPct": 2,
         "multiplicativeDamagePct": 5
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -107,13 +95,11 @@
       "name": "麻木皇冠",
       "slotId": "faceTop",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "doubleAttackPct": -5,
         "multiplicativeDamagePct": 10
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -125,10 +111,8 @@
       "name": "亞特瑪臉中",
       "slotId": "faceMiddle",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {},
-      "effects": [],
       "appraisal": {
         "canAppraise": true,
         "effectCount": 3
@@ -140,10 +124,8 @@
       "name": "亞特瑪臉下",
       "slotId": "faceBottom",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {},
-      "effects": [],
       "appraisal": {
         "canAppraise": true,
         "effectCount": 3
@@ -154,13 +136,11 @@
       "name": "精銳格雷特的面甲",
       "slotId": "faceBottom",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "adaptabilityPct": 3,
         "multiplicativeDamagePct": 6
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -171,13 +151,11 @@
       "name": "巴力溫毛飾",
       "slotId": "faceBottom",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "adaptabilityPct": 2,
         "multiplicativeDamagePct": 5
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -188,13 +166,11 @@
       "name": "瑪瑙碎片",
       "slotId": "faceBottom",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "adaptabilityPct": 2,
         "defenseIgnorePct": 5
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -205,14 +181,12 @@
       "name": "格雷特的勳章",
       "slotId": "earring",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "adaptabilityPct": 2,
         "critDamagePct": 3,
         "multiplicativeDamagePct": 6
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -223,14 +197,12 @@
       "name": "天線耳環",
       "slotId": "earring",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "critDamagePct": 3,
         "adaptabilityPct": 2,
         "multiplicativeDamagePct": 4
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -241,13 +213,11 @@
       "name": "軍團幹部裝飾",
       "slotId": "earring",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "critDamagePct": 3,
         "adaptabilityPct": 2
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -258,10 +228,8 @@
       "name": "憤怒戒指",
       "slotId": "ringA",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {},
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -272,13 +240,11 @@
       "name": "鬥士憤怒戒指",
       "slotId": "ringA",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "doubleAttackPct": 0.5,
         "critRatePct": 1
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": true,
         "effectCount": 2
@@ -289,12 +255,10 @@
       "name": "完整的能量變換裝置",
       "slotId": "ringA",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "multiplicativeDamagePct": 3
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -305,12 +269,10 @@
       "name": "鏡之世界的碎片",
       "slotId": "ringA",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "multiplicativeDamagePct": 4
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -321,13 +283,11 @@
       "name": "命運的預言書",
       "slotId": "support",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "critDamagePct": 5,
         "adaptabilityPct": 3
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": null,
         "effectCount": null
@@ -338,13 +298,11 @@
       "name": "機器人偶頭",
       "slotId": "support",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "extremizationPct": 10,
         "adaptabilityPct": 2
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": null,
         "effectCount": null
@@ -355,12 +313,10 @@
       "name": "夢緣香爐",
       "slotId": "support",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "adaptabilityPct": 3
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": null,
         "effectCount": null
@@ -371,12 +327,10 @@
       "name": "普萊卡斯的形象",
       "slotId": "support",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "adaptabilityPct": 5
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": null,
         "effectCount": null
@@ -387,13 +341,11 @@
       "name": "攜帶式能量環",
       "slotId": "support",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "critDamagePct": 3,
         "adaptabilityPct": 2
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": null,
         "effectCount": null
@@ -404,12 +356,10 @@
       "name": "魔族之眼",
       "slotId": "support",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "critDamagePct": 5
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": null,
         "effectCount": null
@@ -420,12 +370,10 @@
       "name": "粉絲手燈",
       "slotId": "support",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "allSkillDamagePct": 1
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": null,
         "effectCount": null
@@ -437,14 +385,12 @@
       "name": "亞特瑪上衣 - 橘",
       "slotId": "top",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "bleedDamagePct": 6,
         "fullHealthKillDamagePct": 10,
         "adaptabilityPct": 3
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": true,
         "effectCount": 3
@@ -456,14 +402,12 @@
       "name": "亞特瑪上衣 - 米",
       "slotId": "top",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "bleedDamagePct": 5,
         "fullHealthKillDamagePct": 10,
         "adaptabilityPct": 2
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": true,
         "effectCount": 3
@@ -475,14 +419,12 @@
       "name": "亞特瑪上衣 - 紫",
       "slotId": "top",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "bleedDamagePct": 4,
         "fullHealthKillDamagePct": 10,
         "adaptabilityPct": 2
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": true,
         "effectCount": 3
@@ -494,14 +436,12 @@
       "name": "亞特瑪上衣 - 綠",
       "slotId": "top",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "bleedDamagePct": 3,
         "fullHealthKillDamagePct": 10,
         "adaptabilityPct": 2
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": true,
         "effectCount": 3
@@ -513,14 +453,12 @@
       "name": "亞特瑪上衣 - 藍",
       "slotId": "top",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "bleedDamagePct": 2,
         "fullHealthKillDamagePct": 10,
         "adaptabilityPct": 2
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": true,
         "effectCount": 3
@@ -531,12 +469,10 @@
       "name": "靈魂的枷鎖",
       "slotId": "bottom",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "allSkillDamagePct": 5
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -547,13 +483,11 @@
       "name": "發光之花",
       "slotId": "bottom",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "critRatePct": 10,
         "adaptabilityPct": 2
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -564,11 +498,9 @@
       "name": "夢繞氣息",
       "slotId": "bottom",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "pickerDescription": "動作速度 7%",
       "stats": {},
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -580,10 +512,8 @@
       "name": "亞特瑪手臂",
       "slotId": "arm",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {},
-      "effects": [],
       "appraisal": {
         "canAppraise": true,
         "effectCount": 3
@@ -594,13 +524,11 @@
       "name": "新皇后的手臂裝飾",
       "slotId": "arm",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "polarizationPct": 1,
         "adaptabilityPct": 2
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -612,10 +540,8 @@
       "name": "亞特瑪項鍊",
       "slotId": "necklace",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {},
-      "effects": [],
       "appraisal": {
         "canAppraise": true,
         "effectCount": 3
@@ -626,7 +552,6 @@
       "name": "班德王國項鍊",
       "slotId": "necklace",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 25,
@@ -634,7 +559,6 @@
         "doubleAttackPct": 3,
         "critRatePct": 1.5
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -645,12 +569,10 @@
       "name": "堅毅的鬥士項鍊",
       "slotId": "necklace",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "critRatePct": 1
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": true,
         "effectCount": 2
@@ -661,12 +583,10 @@
       "name": "強烈的技術戒指",
       "slotId": "ringB",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "strongSkillDamagePct": 20
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -677,12 +597,10 @@
       "name": "超越的技術戒指",
       "slotId": "ringB",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "transcendenceSkillDamagePct": 20
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0
@@ -693,14 +611,12 @@
       "name": "強烈鬥士的技術戒指",
       "slotId": "ringB",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "doubleAttackPct": 0.5,
         "critRatePct": 1,
         "strongSkillDamagePct": 20
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": true,
         "effectCount": 2
@@ -711,14 +627,12 @@
       "name": "超越鬥士的技術戒指",
       "slotId": "ringB",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "doubleAttackPct": 0.5,
         "critRatePct": 1,
         "transcendenceSkillDamagePct": 20
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": true,
         "effectCount": 2
@@ -729,13 +643,11 @@
       "name": "技術的戒指",
       "slotId": "ringB",
       "typeId": "accessories",
-      "level": null,
       "active": true,
       "stats": {
         "transcendenceSkillDamagePct": 20,
         "strongSkillDamagePct": 20
       },
-      "effects": [],
       "appraisal": {
         "canAppraise": false,
         "effectCount": 0

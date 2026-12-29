@@ -1,6 +1,7 @@
 import { combineExternalSources, parseDefensePercentage, requireDefenseRate } from '../calculation/battle-defense.ts';
 import type { DefenseContribution } from '../features/buff-simulator/calculation/types.ts';
 
+export const NO_TEAM = '目前沒有可引用的有效隊伍配置。請先至隊伍增益模擬完成設定。';
 export const BATTLE_DEFENSE_KEY = 'damage-calculator.battle-defense.v1';
 export interface ManualDefenseSource { kind: 'manual'; id: string; name: string; percentage: string }
 export interface TeamDefenseSource { kind: 'team'; id: string; name?: string; snapshot: TeamDefenseSnapshot }
@@ -141,14 +142,29 @@ export function teamDefenseIgnoreAdditive(value: BattleDefenseEnvironment): numb
 /** One page store, with explicit same-document notifications and cross-document storage sync. */
 export function createBattleDefenseStore(host: Window) {
   let lastRaw: string | null | undefined;
-  let value = defaultBattleDefense(); let readError = ''; let storageError = '';
+  let value = defaultBattleDefense(); let readError = ''; let storageError = ''; let rateError = '';
   const listeners = new Set<() => void>();
   const calculationListeners = new Set<() => void>();
-  const read = () => {
-    try { lastRaw = host.localStorage.getItem(BATTLE_DEFENSE_KEY); value = parseBattleDefense(lastRaw); readError = ''; }
-    catch (error) { readError = error instanceof Error ? error.message : '無法讀取戰鬥破防設定。'; }
+  const read = (onResume = false) => {
+    let raw: string | null;
+    try {
+      raw = host.localStorage.getItem(BATTLE_DEFENSE_KEY);
+    } catch (error) {
+      if (onResume) return false; // Keep the page usable if storage is temporarily unavailable.
+      readError = error instanceof Error ? error.message : '無法讀取戰鬥破防設定。';
+      return true;
+    }
+    if (raw === lastRaw && !readError && !storageError) return false;
+    lastRaw = raw;
+    try { value = parseBattleDefense(raw); readError = ''; storageError = ''; }
+    catch (error) { readError = (error as Error).message; }
+    return true;
   };
-  const rate = (): number | null => { try { return readError ? null : externalDefenseRate(value); } catch { return null; } };
+  const rate = (): number | null => {
+    rateError = '';
+    try { return readError ? null : externalDefenseRate(value); }
+    catch (error) { rateError = (error as Error).message; return null; }
+  };
   const additive = (): number | null => { try { return readError ? null : teamDefenseIgnoreAdditive(value); } catch { return null; } };
   read();
   let currentRate = rate(), currentAdditive = additive();
@@ -159,18 +175,20 @@ export function createBattleDefenseStore(host: Window) {
     listeners.forEach(listener => listener());
     if (calculationChanged) calculationListeners.forEach(listener => listener());
   };
-  const synchronize = (event: StorageEvent) => { if (event.key === BATTLE_DEFENSE_KEY || event.key === null) { read(); notify(); } };
+  const synchronize = (event: StorageEvent) => { if ((event.key === BATTLE_DEFENSE_KEY || event.key === null) && read()) notify(); };
   host.addEventListener('storage', synchronize);
-  const resume = () => { try { if (host.localStorage.getItem(BATTLE_DEFENSE_KEY) !== lastRaw) { read(); notify(); } } catch { /* Keep the current page value. */ } };
+  const resume = () => { if (read(true)) notify(); };
   host.addEventListener('pageshow', resume);
   return {
     get value() { return value; },
-    get error() { try { if (readError) return readError; externalDefenseRate(value); return storageError; } catch (error) { return (error as Error).message; } },
+    get error() { return readError || rateError || storageError; },
     get hasReadError() { return readError !== ''; },
     get rate() { return currentRate; },
     get defenseIgnoreAdditive() { return currentAdditive; },
     set(next: BattleDefenseEnvironment) {
-      value = parseBattleDefense(JSON.stringify(next)); readError = ''; storageError = '';
+      const raw = JSON.stringify(next);
+      if (raw === lastRaw && !readError && !storageError) return;
+      value = parseBattleDefense(raw); readError = ''; storageError = '';
       try { lastRaw = JSON.stringify(value); host.localStorage.setItem(BATTLE_DEFENSE_KEY, lastRaw); }
       catch { storageError = '此瀏覽器無法保存戰鬥破防設定；目前只在本頁生效。'; }
       notify();

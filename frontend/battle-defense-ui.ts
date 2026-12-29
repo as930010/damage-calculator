@@ -1,20 +1,13 @@
 import { combineDefenseRates, isDefensePercentageDraft, parseDefensePercentage } from '../calculation/battle-defense.ts';
-import type { LoadoutCalculationResult } from '../calculation/loadout-engine.ts';
-import { findTeamDefenseSource, replaceTeamDefenseSource, teamRevision, teamSnapshotUpdateReason, type BattleDefenseStore } from './battle-defense-state.ts';
-import { TEAM_STATE_KEY } from '../features/buff-simulator/frontend/saved-state.ts';
-
-// One lazy module boundary serves both freshness checks and explicit imports.
-const loadTeamReferenceModule = () => import('./team-defense-reference.ts');
+import { NO_TEAM, findTeamDefenseSource, replaceTeamDefenseSource, teamRevision, teamSnapshotUpdateReason, type BattleDefenseStore } from './battle-defense-state.ts';
+import { TEAM_STATE_KEY } from '../features/buff-simulator/frontend/storage-keys.ts';
+import { loadTeamDefenseDataRevision, loadTeamDefenseReferences } from './team-defense-loader.ts';
 
 const percentageText = (value: number, places: number) => (value * 100).toFixed(places).replace(/0+$/, '').replace(/\.$/, '');
 const setText = (node: Element, text: string) => {
   if (node.textContent !== text) node.textContent = text;
 };
 const shown = (value: number | null, places = 4) => value === null ? '—' : percentageText(value, places) + '%';
-export function equipmentDefenseRates(result: LoadoutCalculationResult | undefined, fallback?: number): number[] {
-  return result ? (result.lowerwearConfigurations?.map(c => (c.result.attributes.stats.defenseIgnorePct?.finalTotal ?? 0) / 100)
-    ?? [(result.attributes.stats.defenseIgnorePct?.finalTotal ?? 0) / 100]) : fallback === undefined ? [] : [fallback / 100];
-}
 
 /** Mounted once. Input and source-row nodes survive recalculation and cross-page updates. */
 export function createBattleDefenseEditor(store: BattleDefenseStore, teamUrl: URL) {
@@ -132,7 +125,7 @@ export function createBattleDefenseEditor(store: BattleDefenseStore, teamUrl: UR
   };
 
   let currentDataRevision: string | undefined, checkedSnapshotRevision: string | undefined;
-  let versionRequest: Promise<void> | undefined, disposed = false, versionCheckFailed = false;
+  let versionRequest: Promise<string> | undefined, disposed = false, versionCheckFailed = false;
   const updateSnapshotNotice = () => {
     const team = currentTeam();
     if (!team) return;
@@ -146,21 +139,24 @@ export function createBattleDefenseEditor(store: BattleDefenseStore, teamUrl: UR
       : reason === 'team' ? '隊伍配置已有更新，可重新引用破防量。目前仍使用原快照。'
       : versionCheckFailed ? '目前無法確認隊伍效果資料版本，仍使用原快照；可稍後重新引用。' : '';
   };
-  const checkSnapshotVersion = (force = false) => {
+  const checkSnapshotVersion = async (force = false) => {
     const snapshot = currentTeam()?.snapshot;
     if (!snapshot || disposed || versionRequest || (!force && checkedSnapshotRevision === snapshot.dataRevision)) return;
     checkedSnapshotRevision = snapshot.dataRevision;
-    versionRequest = (async () => {
-      try {
-        const { loadTeamDefenseDataRevision } = await loadTeamReferenceModule();
-        const revision = await loadTeamDefenseDataRevision(teamUrl);
-        if (!disposed) { currentDataRevision = revision; versionCheckFailed = false; updateSnapshotNotice(); }
-      } catch {
-        if (!disposed) {
-          versionCheckFailed = true; updateSnapshotNotice();
-        }
-      } finally { versionRequest = undefined; }
-    })();
+    const request = loadTeamDefenseDataRevision(teamUrl);
+    versionRequest = request;
+    try {
+      const revision = await request;
+      if (disposed || versionRequest !== request) return;
+      currentDataRevision = revision;
+      versionCheckFailed = false;
+    } catch {
+      if (disposed || versionRequest !== request) return;
+      versionCheckFailed = true;
+    } finally {
+      if (versionRequest === request) versionRequest = undefined;
+    }
+    updateSnapshotNotice();
   };
 
   const render = () => {
@@ -281,12 +277,14 @@ export function createBattleDefenseEditor(store: BattleDefenseStore, teamUrl: UR
   root.addEventListener('click', event => {
     const button = (event.target as Element).closest<HTMLButtonElement>('button');
     if (!button) return;
-    if (button.dataset.referenceMode) {
+    if (button.dataset.referenceMode && button.dataset.referenceMode !== referenceMode) {
       cancelImport();
       referenceMode = button.dataset.referenceMode as ReferenceMode;
       renderReferenceSelection();
     }
-    if (button.dataset.defenseMode) set({ mode: button.dataset.defenseMode as typeof store.value.mode });
+    if (button.dataset.defenseMode && (button.dataset.defenseMode !== store.value.mode || store.error)) {
+      set({ mode: button.dataset.defenseMode as typeof store.value.mode });
+    }
     if (button.hasAttribute('data-defense-add')) {
       const id = window.crypto.randomUUID(); set({ sources: [...store.value.sources, { kind: 'manual', id, name: '', percentage: '' }] }); rows.get(id)?.querySelector('input')?.focus();
     }
@@ -316,6 +314,7 @@ export function createBattleDefenseEditor(store: BattleDefenseStore, teamUrl: UR
     buttons[index].click(); buttons[index].focus();
   });
   target.addEventListener('change', () => {
+    if (target.value === referenceTargets.challenge) return;
     cancelImport();
     referenceTargets.challenge = target.value; renderReferenceSelection();
   });
@@ -327,11 +326,12 @@ export function createBattleDefenseEditor(store: BattleDefenseStore, teamUrl: UR
     const request = ++importRequest; importButton.disabled = true; importStatus.textContent = '正在讀取隊伍…';
     let imported = false;
     try {
-      const { loadTeamDefenseReferences } = await loadTeamReferenceModule();
       const refs = await loadTeamDefenseReferences(localStorage.getItem(TEAM_STATE_KEY), teamUrl, mode);
       if (request !== importRequest || disposed) return;
       const ref = refs.refs.find(ref => ref.target === selectedTarget);
       if (!ref) { importStatus.textContent = `目前尚無已保存的${targetLabels[selectedTarget] ?? '隊伍'}配置。`; target.focus(); return; }
+      // Older checks may still be in flight when an explicit import completes.
+      versionRequest = undefined;
       versionCheckFailed = false; currentDataRevision = checkedSnapshotRevision = refs.dataRevision;
       set({ sources: replaceTeamDefenseSource(store.value, { mode: refs.mode, target: ref.target, rate: ref.rate, contributions: ref.contributions,
         sourceRevision: refs.sourceRevision, dataRevision: refs.dataRevision, defenseIgnoreAdditive: ref.defenseIgnoreAdditive ?? 0, importedAt: new Date().toISOString() }) });
@@ -339,7 +339,7 @@ export function createBattleDefenseEditor(store: BattleDefenseStore, teamUrl: UR
       importStatus.textContent = '已引用破防率快照。隊伍變更後可按「重新引用」。';
     } catch (error) {
       if (request !== importRequest || disposed) return;
-      importStatus.textContent = error instanceof Error && error.message.startsWith('目前') ? error.message : '目前沒有可引用的有效隊伍配置。請先至隊伍增益模擬完成設定。';
+      importStatus.textContent = error instanceof Error && error.message.startsWith('目前') ? error.message : NO_TEAM;
     } finally {
       if (request === importRequest && !disposed) importButton.disabled = false;
       if (!disposed && (imported || request === importRequest) && restoreFocus && document.activeElement === document.body) {

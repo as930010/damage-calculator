@@ -6,37 +6,32 @@
       "name": "東方美食",
       "slotId": "one-piece-costumes",
       "typeId": "one-piece-costumes",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 25.0,
         "magicalAttack": 25.0,
         "extremizationPct": 3.0,
         "adaptabilityPct": 3.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "one-piece-costumes-cc80e4b42591",
       "name": "天下一味",
       "slotId": "one-piece-costumes",
       "typeId": "one-piece-costumes",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 25.0,
         "magicalAttack": 25.0,
         "critRatePct": 3.0,
         "polarizationPct": 3.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "one-piece-costumes-growth-transparent",
       "name": "成長強化透明時裝",
       "slotId": "one-piece-costumes",
       "typeId": "one-piece-costumes",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
@@ -44,82 +39,71 @@
         "critRatePct": 5.0,
         "extremizationPct": 5.0,
         "allSkillDamagePct": 4.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "one-piece-costumes-80f4924cb34b",
       "name": "貝斯馬共存節",
       "slotId": "one-piece-costumes",
       "typeId": "one-piece-costumes",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 25.0,
         "magicalAttack": 25.0,
         "extremizationPct": 3.0,
         "bleedDamagePct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "one-piece-costumes-1ea57b09512d",
       "name": "艾利亞諾德共存節",
       "slotId": "one-piece-costumes",
       "typeId": "one-piece-costumes",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 20.0,
         "magicalAttack": 20.0,
         "extremizationPct": 3.0,
         "allSkillDamagePct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "one-piece-costumes-8ea6657956e0",
       "name": "運動女僕",
       "slotId": "one-piece-costumes",
       "typeId": "one-piece-costumes",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 20.0,
         "magicalAttack": 20.0,
         "critRatePct": 3.0,
         "allSkillDamagePct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "one-piece-costumes-5f39f7831987",
       "name": "共存節禮服",
       "slotId": "one-piece-costumes",
       "typeId": "one-piece-costumes",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 20.0,
         "magicalAttack": 20.0,
         "doubleAttackPct": 1.0,
         "critRatePct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "one-piece-costumes-d5243fda69e6",
       "name": "高貴格鬥士",
       "slotId": "one-piece-costumes",
       "typeId": "one-piece-costumes",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 40.0,
         "magicalAttack": 40.0,
         "allSkillDamagePct": 1.0
-      },
-      "effects": []
+      }
     }
   ]
 }

@@ -1,14 +1,12 @@
 import { migrateStoredBossDefense } from '../buff-simulator/frontend/boss-defense-migration.ts';
 import { createBattleDefenseStore } from '../../frontend/battle-defense-state.ts';
-import { createBattleDefenseEditor, equipmentDefenseRates } from '../../frontend/battle-defense-ui.ts';
+import { createBattleDefenseEditor } from '../../frontend/battle-defense-ui.ts';
 import { createDisclosurePreferences } from '../../frontend/disclosure-preferences.ts';
-import { evaluateLoadout } from '../../frontend/projection.ts';
 import { escapeHtml, loadGameData } from '../../frontend/data.ts';
 import type { GameData } from '../../frontend/data.ts';
-import { parseState, stateKey, type LoadoutState } from '../../frontend/state.ts';
-import { readRatingLoadout, readArmorRatingLoadout } from './loadout.ts';
-import { scoreConfiguration, type Selection } from './scoring.ts';
-import { normalizeTransformationSelections, UNRELATED_TRANSFORMATION } from '../../calculation/transformation-selections.ts';
+import { stateKey } from '../buff-simulator/frontend/storage-keys.ts';
+import type { LoadoutState } from '../../frontend/state.ts';
+import type { Selection } from './scoring.ts';
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = byId('loadout-status');
@@ -18,6 +16,7 @@ const output = byId('score-output');
 const preview = byId('score-preview');
 const [previewScore, previewGain] = preview.querySelectorAll('strong');
 const comparisons = byId('roll-comparisons');
+const rollDisclosure = byId<HTMLDetailsElement>('roll-disclosure');
 const rollFilter = byId('roll-filter');
 const filterStatus = byId('roll-filter-status');
 const rollToggle = byId<HTMLButtonElement>('roll-toggle');
@@ -31,23 +30,26 @@ battleDefense.subscribeCalculation(() => { if (data && state) activate(); });
 const formatter = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 });
 const pct = (gain: number | null) => gain === null ? '無法計算' : (gain * 100).toFixed(2) + '%';
 const message = (err: unknown) => err instanceof Error ? err.message : '無法讀取目前配裝。';
-type Context = ReturnType<typeof readRatingLoadout> | ReturnType<typeof readArmorRatingLoadout>;
+type RatingEngine = typeof import('./loadout.ts');
+type Context = ReturnType<RatingEngine['readRatingLoadout' | 'readArmorRatingLoadout']>;
 let mode: 'weapon' | 'armor' = 'weapon';
 let part = 'upper';
 let state: LoadoutState | undefined;
 const drafts = new Map<string, Selection[]>();
 const draftKey = () => mode === 'weapon' ? mode : 'armor:' + part;
 let data: GameData | undefined;
+let engine: RatingEngine | undefined;
 let context: Context | undefined;
 let simulation: Selection[] = [];
 let savedRaw: string | null | undefined;
 
-function evaluate(lines: Selection[]) {
-  if (!context) throw new Error('尚未取得配裝。');
-  return scoreConfiguration(context, lines);
+function writeText(node: Element, text: string) {
+  if (node.textContent !== text) node.textContent = text;
 }
+
 function showScore() {
-  const normalized = normalizeTransformationSelections(simulation);
+  if (!context || !engine) return;
+  const normalized = engine.normalizeTransformationSelections(simulation);
   const changed = normalized.some((line, i) => line.choice !== simulation[i].choice || line.roll !== simulation[i].roll);
   simulation = normalized;
   if (changed) {
@@ -55,15 +57,21 @@ function showScore() {
     syncSimulation();
   }
   try {
-    const score = evaluate(simulation);
-    previewScore.textContent = score.pr.toFixed(2);
-    previewGain.textContent = pct(score.gain);
-    preview.hidden = false;
-    output.innerHTML = `<div class="score-verdict">
+    const score = engine.scoreConfiguration(context, simulation);
+    if (!output.firstElementChild) {
+      output.innerHTML = `<div class="score-verdict">
       <div><span>變換分數</span><small>相對頂變換的提升比例</small></div>
-      <strong>${score.pr.toFixed(2)}</strong>
-      <p class="score-grade">${escapeHtml(score.grade)}</p>
-    </div><dl class="score-metrics"><dt>目前提升幅度</dt><dd>${pct(score.gain)}</dd></dl>`;
+      <strong></strong>
+      <p class="score-grade"></p>
+    </div><dl class="score-metrics"><dt>目前提升幅度</dt><dd></dd></dl>`;
+    }
+    const points = score.pr.toFixed(2), gain = pct(score.gain);
+    writeText(previewScore, points);
+    writeText(previewGain, gain);
+    writeText(output.querySelector('strong')!, points);
+    writeText(output.querySelector('.score-grade')!, score.grade);
+    writeText(output.querySelector('dd')!, gain);
+    if (preview.hidden) preview.hidden = false;
   } catch (error) {
     preview.hidden = true;
     output.textContent = message(error);
@@ -81,18 +89,32 @@ function valueOptions(line: Selection) {
   return (found === undefined ? '<option value="">請選有效數值</option>' : '') +
     [...rule.rolls].reverse().map(value => `<option value="${value}"${value === found ? ' selected' : ''}>${rollLabel(rule, value)}</option>`).join('');
 }
-function syncSimulation() {
-  if (!context) return;
+function syncSimulation(changedIndex?: number) {
+  if (!context || !engine) return;
+  const { UNRELATED_TRANSFORMATION } = engine;
+  const { rules } = context;
+  const occupied = new Set(simulation.map(item => item.choice));
   simulation.forEach((line, i) => {
     const select = editor.querySelector<HTMLSelectElement>(`select[data-choice="${i}"]`)!;
-    const occupied = new Set(simulation.filter((_, j) => i !== j).map(item => item.choice));
-    select.replaceChildren(new Option('未設定', ''), ...context!.rules
-      .filter(rule => !occupied.has(rule.choice))
-      .map(rule => new Option(rule.label, rule.choice)), new Option(UNRELATED_TRANSFORMATION, UNRELATED_TRANSFORMATION));
-    select.value = line.choice;
+    const available = rules.filter(rule => rule.choice === line.choice || !occupied.has(rule.choice));
+    if (changedIndex === undefined) {
+      select.replaceChildren(new Option('未設定', ''), ...available.map(rule => new Option(rule.label, rule.choice)),
+        new Option(UNRELATED_TRANSFORMATION, UNRELATED_TRANSFORMATION));
+      select.value = line.choice;
+    } else if (i !== changedIndex) {
+      // Keep the current selection, all other tiers and the two repeatable options.
+      const taken = simulation[changedIndex].choice;
+      if (taken && taken !== UNRELATED_TRANSFORMATION) {
+        [...select.options].find(option => option.value === taken)?.remove();
+      }
+      available.forEach((rule, j) => {
+        if (select.options[j + 1]?.value !== rule.choice) select.add(new Option(rule.label, rule.choice), j + 1);
+      });
+      return;
+    }
     const roll = editor.querySelector<HTMLSelectElement>(`select[data-roll="${i}"]`)!;
     roll.innerHTML = valueOptions(line);
-    roll.disabled = !context!.rules.some(rule => rule.choice === line.choice);
+    roll.disabled = !rules.some(rule => rule.choice === line.choice);
   });
 }
 function referenceGroup(title: string, lines: readonly Selection[], gain: number | null) {
@@ -102,82 +124,133 @@ function referenceGroup(title: string, lines: readonly Selection[], gain: number
   }).join('');
   return `<section><h3>${title}</h3><dl>${rows}</dl><p>參考提升幅度：${pct(gain)}</p></section>`;
 }
-function visibleCards() {
-  return [...comparisons.querySelectorAll<HTMLDetailsElement>('details.roll-card:not([hidden])')];
+let rollInputs: HTMLInputElement[] = [];
+let rollCards: HTMLDetailsElement[] = [];
+const visibleCards: HTMLDetailsElement[] = [];
+
+function syncRollTable(card: HTMLDetailsElement, refreshValues = false) {
+  // Keep the summary and open state. Reuse the computed gains when the rows are shown again.
+  const table = card.querySelector('table');
+  if (!rollDisclosure.open || !card.open || card.hidden || !context) {
+    table?.remove();
+    return;
+  }
+  if (table && !refreshValues) return;
+  const comparison = context.comparisons.find(item => item.rule.choice === card.dataset.rollChoice);
+  if (!comparison) return;
+  const { rule, gains } = comparison;
+  if (table) {
+    const rows = table.tBodies[0].rows;
+    gains.forEach((gain, i) => {
+      const cell = rows[rows.length - 1 - i].cells[1];
+      const value = pct(gain);
+      if (cell.textContent !== value) cell.textContent = value;
+    });
+    return;
+  }
+  const rows = rule.rolls.map((roll, i) => `<tr><td>${rollLabel(rule, roll)}</td><td>${pct(gains[i])}</td></tr>`).reverse();
+  card.insertAdjacentHTML('beforeend', `<table><caption>${escapeHtml(rule.label)}</caption><thead><tr><th scope="col">數值</th><th scope="col">提升幅度</th></tr></thead><tbody>${rows.join('')}</tbody></table>`);
 }
 function syncRollToggle() {
-  const cards = visibleCards();
-  rollToggle.disabled = !cards.length;
-  const label = cards.length && cards.every(card => card.open) ? '全部收合' : '全部展開';
+  const disabled = !visibleCards.length;
+  if (rollToggle.disabled !== disabled) rollToggle.disabled = disabled;
+  const label = !disabled && visibleCards.every(card => card.open) ? '全部收合' : '全部展開';
   if (rollToggle.textContent !== label) rollToggle.textContent = label;
 }
 rollToggle.addEventListener('click', () => {
-  const cards = visibleCards();
-  const expand = cards.some(card => !card.open);
-  for (const card of cards) card.open = expand;
+  const expand = visibleCards.some(card => !card.open);
+  for (const card of visibleCards) {
+    card.open = expand;
+    syncRollTable(card);
+  }
   syncRollToggle();
 });
-comparisons.addEventListener('toggle', syncRollToggle, true);
+comparisons.addEventListener('toggle', event => {
+  if (event.target instanceof HTMLDetailsElement) syncRollTable(event.target);
+  syncRollToggle();
+}, true);
+rollDisclosure.addEventListener('toggle', () => visibleCards.forEach(card => syncRollTable(card)));
 
 function filterRollComparisons() {
-  const selected = new Set([...rollFilter.querySelectorAll<HTMLInputElement>('input:checked')].map(input => input.value));
-  const cards = comparisons.querySelectorAll<HTMLElement>('.roll-card');
-  for (const card of cards) card.hidden = !selected.has(card.dataset.rollChoice ?? '');
-  comparisons.toggleAttribute('data-filtered', selected.size === 1);
-  filterStatus.textContent = `已選 ${selected.size}／${cards.length}`;
+  // Inputs and cards are built in the same rule order. A change event can
+  // cover multiple checkboxes, but only changed cards need their table synced.
+  visibleCards.length = 0;
+  for (let i = 0; i < rollCards.length; i++) {
+    const card = rollCards[i];
+    const checked = rollInputs[i].checked;
+    if (checked) visibleCards.push(card);
+    const hidden = !checked;
+    if (card.hidden === hidden) continue;
+    card.hidden = hidden;
+    if (card.open) syncRollTable(card);
+  }
+  comparisons.toggleAttribute('data-filtered', visibleCards.length === 1);
+  writeText(filterStatus, `已選 ${visibleCards.length}／${rollCards.length}`);
   syncRollToggle();
 }
 
 rollFilter.addEventListener('change', filterRollComparisons);
 
 function showLoadout(next: Context) {
+  // Keep the user's focus and expanded tables when only the gains have changed.
+  const sameCatalog = context?.rules.length === next.rules.length && context.rules.every((rule, i) => {
+    const nextRule = next.rules[i];
+    return rule.choice === nextRule.choice && rule.label === nextRule.label && rule.step === nextRule.step
+      && rule.valueMultiplier === nextRule.valueMultiplier && rule.rolls.length === nextRule.rolls.length
+      && rule.rolls.every((value, j) => value === nextRule.rolls[j]);
+  });
+  const lines = drafts.get(draftKey()) ?? next.actual;
+  const sameSelection = sameCatalog && lines.length === simulation.length && lines.every((line, i) =>
+    line.choice === simulation[i].choice && line.roll === simulation[i].roll);
   context = next;
-  simulation = (drafts.get(draftKey()) ?? next.actual).map(line => ({ ...line }));
+  simulation = lines.map(line => ({ ...line }));
   const { job, rules } = next;
   status.textContent = `${job.name} · ${'targetLabel' in next ? next.targetLabel + ' 內布隆' : '武器'} +${next.enhancement} · ${mode === 'weapon' ? '不含武器變換' : '不含目標防具變換'}攻擊力等級 ${formatter.format(next.attackLevel)} · 強烈 ${formatter.format(next.weighting.strongSharePct)}%／超越 ${formatter.format(next.weighting.transcendenceSharePct)}% · Boss 防禦 ${next.bossDefense}%`;
   if (next.warnings.length) status.textContent += ' ' + next.warnings.join(' ');
   const fields = editor.querySelectorAll('fieldset');
   fields.forEach((field, i) => { (field as HTMLFieldSetElement).hidden = i >= simulation.length; });
-  simulation.forEach((line, index) => {
+  simulation.forEach((_, index) => {
     const field = fields[index];
-    const choice = field.querySelector<HTMLSelectElement>('[data-choice]')!;
-    const value = field.querySelector<HTMLSelectElement>('[data-roll]')!;
-    const selected = rules.find(rule => rule.choice === line.choice);
-    choice.replaceChildren(new Option('未設定', ''), ...rules.map(rule => new Option(rule.label, rule.choice)));
-    if (line.choice && !selected) choice.add(new Option(line.choice));
-    choice.value = line.choice;
-    value.innerHTML = valueOptions(line);
-    value.disabled = !selected;
     const actual = next.actual[index];
     const actualRule = rules.find(rule => rule.choice === actual.choice);
     const original = actual.choice ? (actualRule?.label ?? actual.choice) + ' ' + (actualRule && actual.roll !== null ? rollLabel(actualRule, actual.roll) : '未填') : '未設定';
     field.querySelector('small')!.textContent = '目前配裝 · ' + original;
     field.disabled = false;
   });
-  syncSimulation();
+  if (!sameSelection) syncSimulation();
   byId('score-bounds').innerHTML = referenceGroup(mode === 'weapon' ? '最低收益參考（四條）' : '最低收益參考（三條）', next.lowerSelection, next.lower) + referenceGroup('頂變換參考', next.upperSelection, next.upper);
-  const previous = new Map([...rollFilter.querySelectorAll<HTMLInputElement>('input')].map(input => [input.value, input.checked]));
+  if (!sameCatalog) buildRollCards(next);
+  rollCards.forEach((card, index) => {
+    const valid = next.comparisons[index].gains.filter((gain): gain is number => gain !== null && Number.isFinite(gain));
+    const best = valid.length ? pct(Math.max(...valid)) : '—';
+    const summary = card.querySelector('strong')!;
+    if (summary.textContent !== best) summary.textContent = best;
+    if (card.open && !card.hidden) syncRollTable(card, sameCatalog);
+  });
+  workspace.hidden = false;
+  showScore();
+}
+function buildRollCards(next: Context) {
+  const previous = new Map(rollInputs.map(input => [input.value, input.checked]));
+  rollInputs = [];
   rollFilter.replaceChildren(...next.comparisons.map(({ rule }) => {
     const label = document.createElement('label');
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.value = rule.choice;
     input.checked = previous.get(rule.choice) ?? true;
+    rollInputs.push(input);
     label.append(input, document.createTextNode(rule.label));
     return label;
   }));
-  const expanded = new Set(Array.from(comparisons.querySelectorAll<HTMLDetailsElement>('details[open]'), card => card.dataset.rollChoice));
-  comparisons.innerHTML = next.comparisons.map(({ rule, gains }) => {
-    const rows = rule.rolls.map((roll, i) => `<tr><td>${rollLabel(rule, roll)}</td><td>${pct(gains[i])}</td></tr>`).reverse();
-    const valid = gains.filter((gain): gain is number => gain !== null && Number.isFinite(gain));
-    const best = valid.length ? pct(Math.max(...valid)) : '—';
+  const expanded = new Set(rollCards.filter(card => card.open).map(card => card.dataset.rollChoice));
+  comparisons.innerHTML = next.comparisons.map(({ rule }) => {
     return `<details class="roll-card" data-roll-choice="${escapeHtml(rule.choice)}"${expanded.has(rule.choice) ? ' open' : ''}>
-      <summary><span>${escapeHtml(rule.label)}</span><small>最高提升 <strong>${best}</strong></small></summary>
-      <table><caption>${escapeHtml(rule.label)}</caption><thead><tr><th scope="col">數值</th><th scope="col">提升幅度</th></tr></thead><tbody>${rows.join('')}</tbody></table></details>`;
+      <summary><span>${escapeHtml(rule.label)}</span><small>最高提升 <strong></strong></small></summary>
+      </details>`;
   }).join('');
+  rollCards = [...comparisons.querySelectorAll<HTMLDetailsElement>('.roll-card')];
   filterRollComparisons();
-  workspace.hidden = false;
-  showScore();
 }
 editor.addEventListener('change', event => {
   const select = event.target;
@@ -185,18 +258,21 @@ editor.addEventListener('change', event => {
   if (select.dataset.choice !== undefined) {
     const index = Number(select.dataset.choice);
     const choice = select.value;
+    if (!simulation[index] || simulation[index].choice === choice) return;
     const rule = context.rules.find(item => item.choice === choice);
     const previous = simulation[index].roll;
     simulation[index] = { choice, roll: rule?.rolls.find(roll => roll === previous) ?? null };
-    const value = editor.querySelector<HTMLSelectElement>(`select[data-roll="${index}"]`)!;
-    value.innerHTML = valueOptions(simulation[index]);
-    value.disabled = !rule;
+    syncSimulation(index);
   } else if (select.dataset.roll !== undefined) {
-    simulation[Number(select.dataset.roll)].roll = select.value === '' ? null : Number(select.value);
-  }
-  syncSimulation();
-  drafts.set(draftKey(), simulation.map(line => ({ ...line })));
+    const line = simulation[Number(select.dataset.roll)];
+    const roll = select.value === '' ? null : Number(select.value);
+    if (!line || line.roll === roll) return;
+    line.roll = roll;
+    // A new roll never changes the available attributes or other slots.
+    if (select.value && select.options[0]?.value === '') select.remove(0);
+  } else return;
   showScore();
+  drafts.set(draftKey(), simulation.map(line => ({ ...line })));
 });
 
 function addCalculatorLink(parent: HTMLElement) {
@@ -206,18 +282,47 @@ function addCalculatorLink(parent: HTMLElement) {
   link.textContent = '前往傷害計算機';
   parent.append(' ', link);
 }
-function refresh(force: boolean) {
-  if (!data) return;
+async function refresh(force: boolean) {
+  if (reload.disabled) return;
   try {
-    const raw = localStorage.getItem(stateKey);
-    if (!force && savedRaw === raw) return;
+    let raw = localStorage.getItem(stateKey);
+    if (savedRaw === raw) {
+      if (!force) return;
+      // Defense changes already refresh the active context. An explicit reload
+      // still discards local edits, including edits on other parts and tabs.
+      if (context) {
+        const resetEditor = drafts.has(draftKey());
+        drafts.clear();
+        if (resetEditor) showLoadout(context);
+        return;
+      }
+    }
+    if (raw && (!engine || !data)) {
+      reload.disabled = true;
+      status.textContent = '正在讀取配裝…';
+      try {
+        [data, engine] = await Promise.all([loadGameData(), import('./loadout.ts')]);
+      } catch {
+        throw new Error('遊戲資料載入失敗，請重新讀取。');
+      } finally {
+        reload.disabled = false;
+      }
+      // The active loadout may have changed in another tab while these assets loaded.
+      raw = localStorage.getItem(stateKey);
+    }
     savedRaw = raw;
-    state = parseState(raw) ?? undefined;
-    if (!state) throw new Error('尚未取得配裝。請先設定職業、武器與關卡。');
+    const draft = raw && data && engine?.readScoreDraft(data, raw);
+    if (!draft) throw new Error('尚未取得配裝。請先設定職業、武器與關卡。');
+    state = draft.state;
     drafts.clear();
+    defenseEditor.setEquipment(draft.rates);
     activate();
   } catch (error) {
+    savedRaw = undefined;
+    state = undefined;
+    defenseEditor.setEquipment([]);
     context = undefined;
+    visibleCards.forEach(card => syncRollTable(card));
     simulation = [];
     workspace.hidden = true;
     status.textContent = error instanceof SyntaxError ? '已保存的配裝無法解析，請回首頁確認。' : message(error);
@@ -225,34 +330,36 @@ function refresh(force: boolean) {
   }
 }
 function activate() {
+  if (!data || !state || !engine) return;
   byId('armor-part-field').hidden = mode !== 'armor';
   try {
-    if (!data || !state) throw new Error('尚未取得有效配裝。');
     byId('target-status').textContent = '';
-    const equipment = evaluateLoadout(data, state, false);
-    defenseEditor.setEquipment(equipmentDefenseRates(equipment.damage?.result, equipment.attributes?.stats.defenseIgnorePct?.finalTotal));
-    showLoadout(mode === 'weapon' ? readRatingLoadout(data, state, battleDefense.rate, battleDefense.defenseIgnoreAdditive) : readArmorRatingLoadout(data, state, part, battleDefense.rate, battleDefense.defenseIgnoreAdditive));
+    showLoadout(mode === 'weapon'
+      ? engine.readRatingLoadout(data, state, battleDefense.rate, battleDefense.defenseIgnoreAdditive)
+      : engine.readArmorRatingLoadout(data, state, part, battleDefense.rate, battleDefense.defenseIgnoreAdditive));
     editor.hidden = false;
     byId('configuration-rating').hidden = false;
     workspace.querySelector<HTMLElement>('.score-jump')!.hidden = false;
-    byId('roll-disclosure').hidden = false;
+    rollDisclosure.hidden = false;
   } catch (error) {
     context = undefined;
+    visibleCards.forEach(card => syncRollTable(card));
     editor.hidden = true;
     preview.hidden = true;
     byId('configuration-rating').hidden = true;
     workspace.querySelector<HTMLElement>('.score-jump')!.hidden = true;
     output.textContent = '';
     byId('score-bounds').textContent = '';
-    byId('roll-disclosure').hidden = true;
+    rollDisclosure.hidden = true;
     byId('target-status').textContent = message(error);
-    status.textContent = state ? `${state.Job} · ${mode === 'armor' ? '防具' : '武器'}屬性變換` : message(error);
-    workspace.hidden = !state;
-    addCalculatorLink(state ? byId('target-status') : status);
+    status.textContent = `${state.Job} · ${mode === 'armor' ? '防具' : '武器'}屬性變換`;
+    workspace.hidden = false;
+    addCalculatorLink(byId('target-status'));
   }
 }
 const modes = [...document.querySelectorAll<HTMLButtonElement>('[data-mode]')];
 modes.forEach(button => button.addEventListener('click', () => {
+  if (button.dataset.mode === mode) return;
   mode = button.dataset.mode as typeof mode;
   modes.forEach(item => { item.setAttribute('aria-selected', String(item === button)); item.tabIndex = item === button ? 0 : -1; });
   activate();
@@ -266,19 +373,13 @@ document.querySelector('.mode-switch')!.addEventListener('keydown', event => {
   modes[next].click(); modes[next].focus();
 });
 byId<HTMLSelectElement>('armor-part').addEventListener('change', event => {
-  part = (event.target as HTMLSelectElement).value;
+  const next = (event.target as HTMLSelectElement).value;
+  if (next === part) return;
+  part = next;
   activate();
 });
-async function load() {
-  reload.disabled = true;
-  try {
-    data ??= await loadGameData();
-    refresh(true);
-  } catch { workspace.hidden = true; status.textContent = '遊戲資料載入失敗，請重新讀取。'; }
-  finally { reload.disabled = false; }
-}
-reload.addEventListener('click', () => void load());
+reload.addEventListener('click', () => void refresh(true));
 window.addEventListener('storage', event => { if (event.key === stateKey || event.key === null) refresh(false); });
 window.addEventListener('pageshow', () => refresh(false));
 migrateStoredBossDefense();
-void load();
+void refresh(true);

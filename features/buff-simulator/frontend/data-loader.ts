@@ -1,10 +1,11 @@
+import { readCorePayloads, teamDataFile, type CoreCatalogPayloads } from './catalog-files.ts';
 import { getClassSkillVersionOptions, type ClassSkillVersionOption } from '../calculation/class-skill-definitions.ts';
 import { GREEN_CONTROL_BUFF_COMPONENTS } from '../calculation/support-magazines.ts';
 import type {
   CalculationParameters,
   DamageBase,
   ControlTimeCategory,
-  ClassModeProfile,
+  TeamClassProfile,
   ClassRecord,
   EffectKey,
   EffectValues,
@@ -31,11 +32,14 @@ interface RawCalculationParameters {
 interface TeamSkillVersion extends ClassSkillVersionOption {
   normal: EffectValues;
   converted: EffectValues;
+  effectTypes: readonly EffectTypeDefinition[];
 }
 
 export interface CoreCatalog {
   classes: ClassRecord[];
-  classEffects: ClassModeProfile[];
+  classesByInput: ReadonlyMap<string, TeamClassProfile>;
+  uniqueClassCodes: string[];
+  classProfiles: TeamClassProfile[];
   classSkillVersions: ReadonlyMap<string, readonly TeamSkillVersion[]>;
   damageBase: DamageBase;
   effectTypes: EffectTypeDefinition[];
@@ -49,13 +53,7 @@ export interface CoreCatalog {
   };
 }
 
-export interface CoreCatalogPayloads {
-  classes: unknown;
-  classEffects: unknown;
-  effectTypes: unknown;
-  loadoutOptions: unknown;
-  calculationParameters: unknown;
-}
+export { coreCatalogFiles, readCorePayloads, type CoreCatalogPayloads } from './catalog-files.ts';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -76,6 +74,13 @@ function assertUnique(values: string[], label: string): void {
   if (new Set(values).size !== values.length) throw new TypeError(`${label} contains duplicate IDs`);
 }
 
+// Validate in the stored unit so the browser and maintenance tools agree.
+export function effectValueIssue({ key, unit }: EffectTypeDefinition, value: number) {
+  if ((key === 'defenseBreak' || key === 'shield' || key === 'defenseIgnoreAdditive') && (value < 0 || value > 1)) return 'ratio';
+  if (value < 0 && ['critDamageAdditive', 'bossDamageAdditive', 'multiplicativeCritDamage', 'legacyCompositeBuff'].includes(key)) return 'negative';
+  if (unit === 'count' && (!Number.isInteger(value) || value < 0)) return 'count';
+}
+
 export function parseCoreCatalog(payloads: CoreCatalogPayloads): CoreCatalog {
   const classes = requireArray<ClassRecord>(payloads.classes, "classes");
   if (!isRecord(payloads.classEffects) || payloads.classEffects.schemaVersion !== 2) {
@@ -87,33 +92,33 @@ export function parseCoreCatalog(payloads: CoreCatalogPayloads): CoreCatalog {
   if (!isRecord(payloads.calculationParameters)) throw new TypeError("calculationParameters must be an object");
   const raw = payloads.calculationParameters as unknown as RawCalculationParameters;
 
+  const classById = new Map<string, ClassRecord>();
+  const uniqueClassCodes: string[] = [];
   for (const item of classes) {
     if (!isRecord(item) || typeof item.id !== "string" || !item.id.trim()
       || typeof item.code !== "string" || !item.code.trim()) throw new TypeError("Invalid class identity");
+    classById.set(item.id, item);
+    if (item.uniquenessGroup === 'green-control') uniqueClassCodes.push(item.code);
   }
-  assertUnique(classes.map((item) => item.id), "classes");
+  if (classById.size !== classes.length) throw new TypeError("classes contains duplicate IDs");
   assertUnique(classes.map((item) => item.code), "class codes");
   assertUnique(effectTypes.map((item) => item.key), "effectTypes");
   assertUnique(loadoutOptions.map((item) => item.id), "loadoutOptions");
 
-  const classById = new Map(classes.map((item) => [item.id, item]));
-  const effectKeys = new Set(effectTypes.map((item) => item.key));
+  const effectsByKey = new Map(effectTypes.map(item => [item.key, item]));
   const parseEffects = (value: unknown, label: string): EffectValues => {
-    if (!isRecord(value)) throw new TypeError(`${label} must be an effects object`);
+    if (!isRecord(value)) throw new TypeError(`請檢查 ${label} 的效果設定。沒有團隊效果時請填 {}。`);
     const effects: EffectValues = {};
-    for (const [key, rawValue] of Object.entries(value)) {
-      if (!effectKeys.has(key as EffectKey)) throw new TypeError(`Unknown effect key ${key}`);
-      const number = requireFinite(rawValue, `${label}.${key}`);
-      if ((key === "defenseBreak" || key === "shield" || key === "defenseIgnoreAdditive") && (number < 0 || number > 1)) {
-        throw new TypeError(`${label}.${key} must be a ratio between 0 and 1`);
+    for (const key of Object.keys(value)) {
+      const definition = effectsByKey.get(key as EffectKey);
+      if (!definition) throw new TypeError(`${label} 找不到效果 ${key}，請核對 effect-types.json 的欄位名稱。`);
+      const number = requireFinite(value[key], `${label}.${key}`);
+      switch (effectValueIssue(definition, number)) {
+        case 'ratio': throw new TypeError(`${label}.${key} must be a ratio between 0 and 1`);
+        case 'negative': throw new TypeError(`${label}.${key} must be nonnegative`);
+        case 'count': throw new TypeError(`${label}.${key} must be a nonnegative count`);
       }
-      if (['critDamageAdditive', 'bossDamageAdditive', 'multiplicativeCritDamage', 'legacyCompositeBuff'].includes(key) && number < 0) {
-        throw new TypeError(`${label}.${key} must be nonnegative`);
-      }
-      if (effectTypes.find(effect => effect.key === key)?.unit === "count" && (!Number.isInteger(number) || number < 0)) {
-        throw new TypeError(`${label}.${key} must be a nonnegative count`);
-      }
-      effects[key as EffectKey] = number;
+      effects[definition.key] = number;
     }
     return effects;
   };
@@ -126,45 +131,62 @@ export function parseCoreCatalog(payloads: CoreCatalogPayloads): CoreCatalog {
   if (!(damageBase.critDamagePct > 0) || damageBase.bossDamagePct < 0) throw new RangeError("Invalid default damage attributes");
   const parseSkillEffect = (value: unknown, label: string): EffectValues => {
     if (!isRecord(value) || Object.keys(value).some(key => key !== "effects")) {
-      throw new TypeError(`${label} must specify a skill's effects`);
+      throw new TypeError(`請檢查 ${label}，技能效果要放在 effects 裡。`);
     }
-    return parseEffects(value.effects, label);
+    return parseEffects(value.effects, label + '.effects');
   };
   const classSkillVersions = new Map<string, TeamSkillVersion[]>();
-  const profiles = new Map<string, { code: string; effects: EffectValues; challengeEffects?: EffectValues }>();
+  const profilesById = new Map<string, TeamClassProfile>();
   for (const entry of entries) {
-    if (!isRecord(entry) || typeof entry.classId !== "string" || !classById.has(entry.classId)) {
-      throw new TypeError("Unknown class in classEffects");
+    if (!isRecord(entry) || typeof entry.classId !== "string") {
+      throw new TypeError("隊伍增益缺少職業代碼。");
     }
-    if (entry.code !== classById.get(entry.classId)!.code) throw new TypeError(`Invalid code for ${entry.classId}`);
-    if (profiles.has(entry.classId)) throw new TypeError(`Duplicate class ${entry.classId}`);
+    const classId = entry.classId;
+    const record = classById.get(classId);
+    if (!record) throw new TypeError(`隊伍增益找不到職業 ${classId}，請核對職業代碼。`);
+    const code = record.code;
+    if (entry.code !== code) throw new TypeError(`隊伍增益的職業代碼不一致，${classId} 應填 ${code}。`);
+    if (profilesById.has(classId)) throw new TypeError(`隊伍增益的職業 ${code} 重複了，請保留一筆。`);
     if (Object.keys(entry).some(key => !["classId", "code", "effects", "challengeEffects", "skillVersions"].includes(key))) {
-      throw new TypeError(`Unknown class-effects field for ${entry.classId}`);
+      throw new TypeError(`隊伍增益的 ${code} 有無法辨識的欄位。`);
     }
     if (Object.hasOwn(entry, "skillVersions")) {
       const versions = entry.skillVersions;
-      if (!isRecord(versions)) throw new TypeError(`Invalid skill versions for ${entry.code}`);
-      const options = getClassSkillVersionOptions(entry.code as string, 'team');
-      classSkillVersions.set(entry.code as string, Object.entries(versions).map(([id, version]) => {
+      if (!isRecord(versions)) throw new TypeError(`請檢查 ${code} 的技能版本設定 skillVersions。`);
+      const options = getClassSkillVersionOptions(code, 'team');
+      classSkillVersions.set(code, Object.entries(versions).map(([id, version]) => {
         const option = options.find(item => item.id === id);
         if (!option || !isRecord(version) || Object.keys(version).some(key => key !== "normal" && key !== "converted")) {
-          throw new TypeError(`Invalid skill version ${id} for ${entry.code}`);
+          throw new TypeError(`請檢查 ${code} 的技能 ${id} 是否支援原版 normal 和轉換版 converted。`);
         }
-        return { ...option, normal: parseSkillEffect(version.normal, `${id}.normal`), converted: parseSkillEffect(version.converted, `${id}.converted`) };
+        const normal = parseSkillEffect(version.normal, `${id}.normal`);
+        const converted = parseSkillEffect(version.converted, `${id}.converted`);
+        return { ...option, normal, converted,
+          effectTypes: effectTypes.filter(({ key }) => normal[key] !== undefined || converted[key] !== undefined) };
       }));
     }
-    profiles.set(entry.classId, {
-      code: entry.code as string,
-      effects: parseEffects(entry.effects, entry.classId),
-      ...(Object.hasOwn(entry, "challengeEffects") ? { challengeEffects: parseEffects(entry.challengeEffects, `${entry.classId}.challenge`) } : {}),
-    });
+    const effects = parseEffects(entry.effects, code + '.effects');
+    // 挑戰雙隊有專屬設定時整份取代，即使是空物件。否則複製單隊效果，兩邊各自獨立。
+    const challengeEffects = Object.hasOwn(entry, 'challengeEffects')
+      ? parseEffects(entry.challengeEffects, code + '.challengeEffects') : { ...effects };
+    profilesById.set(classId, { record, single: effects, challenge: challengeEffects });
   }
-  if (profiles.size !== classes.length) throw new TypeError("classEffects must include every class");
-  // A challenge override replaces the entire effect object; it never adds to the common base.
-  const classEffects: ClassModeProfile[] = (["single", "challenge"] as const).flatMap(mode =>
-    [...profiles].map(([classId, profile]) => ({ classId, code: profile.code, mode,
-      effects: { ...(mode === "challenge" ? profile.challengeEffects ?? profile.effects : profile.effects) } })),
-  );
+  if (profilesById.size !== classes.length) {
+    const missing = classes.filter(item => !profilesById.has(item.id)).map(item => item.code);
+    throw new TypeError(`隊伍增益缺少 ${missing.join('、')} 的效果資料。`);
+  }
+  // Aliases follow roster order even when the effect records arrive in another order.
+  const classesByInput = new Map<string, TeamClassProfile>();
+  for (const item of classes) {
+    if (!item.enabled) continue;
+    const profile = profilesById.get(item.id)!;
+    const code = item.code.toLocaleLowerCase();
+    if (!classesByInput.has(code)) classesByInput.set(code === item.id ? item.id : code, profile);
+    if (item.name && item.name !== item.code) {
+      const name = item.name.toLocaleLowerCase();
+      if (!classesByInput.has(name)) classesByInput.set(name, profile);
+    }
+  }
 
   for (const option of loadoutOptions) {
     if (option.presentation !== undefined && option.presentation !== "background") {
@@ -182,7 +204,7 @@ export function parseCoreCatalog(payloads: CoreCatalogPayloads): CoreCatalog {
       }
     }
     for (const [key, spec] of Object.entries(option.effects)) {
-      if (!effectKeys.has(key as EffectKey)) throw new TypeError(`Unknown effect key ${key}`);
+      if (!effectsByKey.has(key as EffectKey)) throw new TypeError(`Unknown effect key ${key}`);
       if (spec?.kind === "fixed") parseEffects({ [key]: spec.value }, option.id);
       else if (spec?.kind === "scaled-parameter"
         && ["movementSpeedShoePercent", "skillDamageGlovePercent"].includes(spec.parameter)
@@ -212,7 +234,7 @@ export function parseCoreCatalog(payloads: CoreCatalogPayloads): CoreCatalog {
     },
   };
 
-  return { classes, classEffects, classSkillVersions, damageBase, effectTypes, loadoutOptions, parameters };
+  return { classes, classesByInput, uniqueClassCodes, classProfiles: [...profilesById.values()], classSkillVersions, damageBase, effectTypes, loadoutOptions, parameters };
 }
 
 export function parseSkillReferenceCatalog(payload: unknown, classes: readonly ClassRecord[]): SkillReferenceCatalog {
@@ -230,27 +252,26 @@ export function parseSkillReferenceCatalog(payload: unknown, classes: readonly C
   return skillReference;
 }
 
-// Production substitutes only versioned URL strings; data remains external and skills stay lazy.
-declare const __BUFF_ASSET_PATHS__: Readonly<Record<string, string>>;
-async function fetchJson(baseUrl: URL, path: string, fetcher: typeof fetch): Promise<unknown> {
-  const versioned = typeof __BUFF_ASSET_PATHS__ === "undefined" ? undefined : __BUFF_ASSET_PATHS__[path];
-  const response = await fetcher(new URL(versioned ?? path, baseUrl), { cache: versioned ? "force-cache" : "no-cache" });
+// Production HTML points to hashed data. Source builds still load the separate files.
+function dataUrl(name: string) {
+  return typeof document === 'undefined' ? undefined : document.querySelector<HTMLMetaElement>(`meta[name="${name}-url"]`)?.content;
+}
+async function fetchJson(baseUrl: URL, path: string, fetcher: typeof fetch, versioned?: string): Promise<unknown> {
+  const url = versioned ? new URL(versioned, document.baseURI) : new URL(path, baseUrl);
+  const response = await fetcher(url, { cache: versioned ? "force-cache" : "no-cache" });
   if (!response.ok) throw new Error(`Unable to load ${path}: HTTP ${response.status}`);
   return response.json() as Promise<unknown>;
 }
 
 /** Load version-controlled JSON from the site's same-origin data directory. */
 export async function loadCoreCatalog(baseUrl: URL, fetcher: typeof fetch = fetch): Promise<CoreCatalog> {
-  const [classes, classEffects, effectTypes, loadoutOptions, calculationParameters] = await Promise.all([
-    fetchJson(baseUrl, "classes.json", fetcher),
-    fetchJson(baseUrl, "class-effects.json", fetcher),
-    fetchJson(baseUrl, "effect-types.json", fetcher),
-    fetchJson(baseUrl, "loadout-options.json", fetcher),
-    fetchJson(baseUrl, "calculation-parameters.json", fetcher),
-  ]);
-  return parseCoreCatalog({ classes, classEffects, effectTypes, loadoutOptions, calculationParameters });
+  const teamUrl = dataUrl('team-data');
+  const payloads = teamUrl
+    ? await fetchJson(baseUrl, teamDataFile, fetcher, teamUrl) as CoreCatalogPayloads
+    : await readCorePayloads(name => fetchJson(baseUrl, name, fetcher));
+  return parseCoreCatalog(payloads);
 }
 
 export async function loadSkillReferenceCatalog(baseUrl: URL, classes: readonly ClassRecord[], fetcher: typeof fetch = fetch): Promise<SkillReferenceCatalog> {
-  return parseSkillReferenceCatalog(await fetchJson(baseUrl, "skill-reference.json", fetcher), classes);
+  return parseSkillReferenceCatalog(await fetchJson(baseUrl, "skill-reference.json", fetcher, dataUrl('skill-reference')), classes);
 }

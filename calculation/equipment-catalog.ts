@@ -64,8 +64,8 @@ export interface SimulatorEquipmentMappingDocument {
 }
 
 export interface SimulatorEquipmentSelectionInput {
-  /** Selected permanent item IDs, keyed by semantic selection field ID. */
-  selectedItems: Readonly<Record<string, string | null | undefined>>;
+  /** Read only mapped selection fields. The same loadout can also contain numeric inputs. */
+  selectedItems: Readonly<Record<string, string | number | null | undefined>>;
   /** Named boolean switches such as Lowerwear.Alternative.Enabled. */
   enabledValues?: Readonly<Record<string, boolean | undefined>>;
 }
@@ -87,11 +87,13 @@ export function resolveEquipmentItemContribution(
   expectedSlotId: string,
   sourceId: string,
   application?: EquipmentApplication,
+  indexedItem?: EquipmentCatalogItem,
 ): StatContribution {
   if (!itemId.trim() || !expectedSlotId.trim() || !sourceId.trim()) {
     throw new TypeError("itemId, expectedSlotId, and sourceId must not be empty.");
   }
-  const item = document.items.find((candidate) => candidate.id === itemId);
+  // Keep the full lookup on a miss so invalid slots and inactive items retain their diagnostics.
+  const item = indexedItem?.id === itemId ? indexedItem : document.items.find(candidate => candidate.id === itemId);
   if (!item) throw new RangeError("Unknown equipment item id: " + itemId);
   if (!item.active) throw new RangeError("Equipment item is inactive: " + item.name);
   if (item.slotId !== expectedSlotId) {
@@ -139,7 +141,7 @@ export function resolveEquipmentItemContributionByName(
   if (matches.length > 1) {
     throw new RangeError("Equipment name " + itemName + " is ambiguous in slot " + expectedSlotId + ".");
   }
-  return resolveEquipmentItemContribution(document, matches[0].id, expectedSlotId, sourceId, application);
+  return resolveEquipmentItemContribution(document, matches[0].id, expectedSlotId, sourceId, application, matches[0]);
 }
 
 /** Return the application-specific display name for an application-specific option such as a magic stone. */
@@ -162,6 +164,7 @@ export function resolveSimulatorEquipmentContributions(
   mapping: SimulatorEquipmentMappingDocument,
   catalogs: Readonly<Record<string, EquipmentCatalogDocument>>,
   input: SimulatorEquipmentSelectionInput,
+  itemForField?: (field: string, id: string) => EquipmentCatalogItem | undefined,
 ): SimulatorEquipmentContributionGroups {
   const contributions: Record<"shared" | "lowerwearA" | "lowerwearB", StatContribution[]> = {
     shared: [],
@@ -177,17 +180,18 @@ export function resolveSimulatorEquipmentContributions(
     configuration: "shared" | "lowerwearA" | "lowerwearB" = "shared",
   ): void => {
     if (enabledBy && input.enabledValues?.[enabledBy] !== true) return;
-    const itemName = input.selectedItems[selectionField];
-    if (itemName == null || itemName.trim() === "") return;
+    const itemId = String(input.selectedItems[selectionField] ?? "");
+    if (!itemId.trim()) return;
     const catalog = catalogs[catalogFile];
     if (!catalog) throw new RangeError("Missing equipment catalog: " + catalogFile);
     contributions[configuration].push(
       resolveEquipmentItemContribution(
         catalog,
-        itemName,
+        itemId,
         slotId,
         "simulator:" + selectionField,
         application,
+        itemForField?.(selectionField, itemId),
       ),
     );
   };

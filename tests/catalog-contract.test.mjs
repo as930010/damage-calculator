@@ -14,7 +14,7 @@ import { clearInvalidAccessoryAppraisals } from '../dist/frontend/loadout-normal
 import { isFieldId } from '../dist/frontend/field-ids.js';
 import { readState } from '../dist/frontend/state.js';
 import { gameData } from './loadout-evaluation-harness.mjs';
-import { uiPage } from './ui-update-harness.mjs';
+import { openInspectorSection, uiPage } from './ui-update-harness.mjs';
 
 const historical = JSON.parse(await readFile(new URL('./fixtures/data-contract/equipment-identities-v1.json', import.meta.url)));
 const base = { ...readState('KE'), lowerwearAlternativeEnabled:true };
@@ -98,6 +98,7 @@ function openSlot(doc, slot) {
   const button = doc.querySelector('[data-slot-id="' + slot + '"]');
   assert.ok(button, slot);
   button.click();
+  if (slot === gameData.layout.slots.find(s => s.weapon).id) openInspectorSection(doc, '武器鑑定');
   for (const node of doc.querySelectorAll('#inspector [data-field-id]')) assert.ok(isFieldId(node.dataset.fieldId),slot + ': unregistered Picker ' + node.dataset.fieldId);
 }
 function inputFor(doc,field,data) {
@@ -117,7 +118,9 @@ function checkControl(doc, field, value, data) {
 for (const nephron of [false,true]) test('all current equipment, stone and applicable appraisal choices survive canvas import/export: ' + (nephron?'內布隆':'百億'), async t => {
   const data = gameData;
   const sets = catalogs(data, nephron);
-  const page = await uiPage(base,null);
+  const page = await uiPage(base, null, {
+    storage: { 'damage-calculator.disclosures.v1': JSON.stringify({ 'weapon-magic-stone': true }) },
+  });
   const doc = page.dom.window.document;
   let checked = 0;
   try {
@@ -361,10 +364,11 @@ test('weapon and armor stone summaries are cached with the original equipment ch
   const index = createCatalogIndex(gameData);
   const catalog = gameData.mapping.magicStoneSelections.catalogFile;
   let formats = 0;
-  const choices = createPickerChoices(index, catalog, stats => { formats++; return summary(stats); });
+  const choices = createPickerChoices(index, stats => { formats++; return summary(stats); });
   for (const application of ['armor', 'weapon']) {
-    const list = choices.magicStoneChoices(application);
-    const items = index.activeCatalogItems(catalog);
+    const mapping = [...index.equipmentMappings.values()].find(m => m.catalogFile === catalog && m.application === application);
+    const list = choices.magicStoneChoices(mapping);
+    const items = gameData.catalogs[catalog].items.filter(item => item.active);
     assert.ok(list.length > 1);
     assert.deepEqual(list.map(choice => choice.value), items.map(item => item.id));
     assert.deepEqual(list.map(choice => choice.label), items.map(item => item.targetApplications[application].sourceName));
@@ -373,7 +377,7 @@ test('weapon and armor stone summaries are cached with the original equipment ch
     assert.deepEqual(list.map(choice => choice.detail), items.map(item => summary(item.targetApplications[application].stats)));
     assert.ok(list.some(choice => /\d%/.test(choice.detail)));
     const count = formats;
-    assert.equal(choices.magicStoneChoices(application), list);
+    assert.equal(choices.magicStoneChoices(mapping), list);
     assert.equal(formats, count);
   }
 });

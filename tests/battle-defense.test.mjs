@@ -8,12 +8,13 @@ import { combineDefenseRates, combineExternalSources, parseDefensePercentage, is
 import { calculateFinalDamage } from '../dist/calculation/final-damage.js';
 import { finalDamageInputs } from '../dist/calculation/loadout-engine.js';
 import { defaultBattleDefense, parseBattleDefense, externalDefenseRate, createBattleDefenseStore, BATTLE_DEFENSE_KEY, teamRevision, teamSnapshotUpdateReason, teamDefenseIgnoreAdditive, replaceTeamDefenseSource, findTeamDefenseSource } from '../dist/frontend/battle-defense-state.js';
-import { teamDefenseReferences, loadTeamDefenseDataRevision, loadTeamDefenseReferences } from '../dist/frontend/team-defense-reference.js';
-import { parseCoreCatalog } from '../dist/features/buff-simulator/frontend/data-loader.js';
+import { teamDefenseReferences } from '../dist/frontend/team-defense-reference.js';
+import { loadTeamDefenseDataRevision, loadTeamDefenseReferences } from '../dist/frontend/team-defense-loader.js';
+import { coreCatalogFiles, parseCoreCatalog } from '../dist/features/buff-simulator/frontend/data-loader.js';
 import { parseSavedSimulatorState, resolveSavedMembers, resolveSavedOptions } from '../dist/features/buff-simulator/frontend/saved-state.js';
 import { calculateChallenge, calculateTeam } from '../dist/features/buff-simulator/calculation/engine.js';
 import { projectBeneficiaryDamage } from '../dist/frontend/beneficiary-defense.js';
-import { projectDamage, evaluateLoadout } from '../dist/frontend/projection.js';
+import { projectAttributes, projectDamage, evaluateLoadout } from '../dist/frontend/projection.js';
 import { createBaselineEvaluationCache } from '../dist/frontend/baseline-evaluation.js';
 import { readRatingLoadout, readArmorRatingLoadout } from '../dist/features/transformation-score/loadout.js';
 import { scoreConfiguration } from '../dist/features/transformation-score/scoring.js';
@@ -23,7 +24,8 @@ const json = p => {
 };
 const data = json('../dist/data/game-data.json'), state = json('../data/examples/public-example-2026-09-28.json');
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-11 * Math.max(1, Math.abs(expected)), `${actual} != ${expected}`);
-const catalog = parseCoreCatalog(Object.fromEntries(Object.entries({ classes:'classes', classEffects:'class-effects', effectTypes:'effect-types', loadoutOptions:'loadout-options', calculationParameters:'calculation-parameters' }).map(([key,name])=>[key,json('../dist/buff-simulator/data/'+name+'.json')])));
+const teamPayloads = Object.fromEntries(Object.entries(coreCatalogFiles).map(([key,name])=>[key,json('../dist/buff-simulator/data/'+name)]));
+const catalog = parseCoreCatalog(teamPayloads);
 const manualSource = (id, percentage, name = '') => ({ kind:'manual', id, name, percentage });
 const legacyEnvironment = (mode, sources, teamSnapshot = null) => ({ schemaVersion:1, mode, manualPercentage:'10', sources, teamSnapshot });
 const testSnapshot = (rate, extra = {}) => ({ mode:'single', target:'single', rate, sources:['confirmed'], sourceRevision:'test', dataRevision:'test', importedAt:'2026-11-07', ...extra });
@@ -134,6 +136,44 @@ test('Cosmetic storage changes notify editors but not calculation consumers', ()
   } finally {store.dispose();host.close();}
 });
 
+test('Repeated defense updates skip writes and notifications, but failed writes can be retried', () => {
+  const host = new EventTarget();
+  let raw = null, writes = 0, renders = 0, calculations = 0, blocked = false;
+  host.localStorage = {
+    getItem() { if (blocked) throw new Error('unavailable'); return raw; },
+    setItem(key, value) { writes++; if (blocked) throw new Error('unavailable'); raw = value; },
+  };
+  const store = createBattleDefenseStore(host);
+  store.subscribe(() => renders++);
+  store.subscribeCalculation(() => calculations++);
+  const sync = () => host.dispatchEvent(Object.assign(new Event('storage'), { key: BATTLE_DEFENSE_KEY }));
+  try {
+    const draft = { ...store.value, mode:'sources', sources:[manualSource('first', '8.')] };
+    store.set(draft);
+    store.set(structuredClone(draft));
+    sync();
+    assert.deepEqual([writes, renders, calculations], [1, 1, 1]);
+    assert.equal(store.rate, null);
+    assert.match(store.error, /第 1 條/);
+    blocked = true;
+    store.set({ ...draft, sources:[manualSource('first', '8.5')] });
+    host.dispatchEvent(new Event('pageshow'));
+    close(store.rate, .085);
+    assert.match(store.error, /無法保存/);
+    blocked = false;
+    store.set(store.value);
+    assert.equal(store.error, '');
+    assert.deepEqual([writes, renders, calculations], [3, 3, 2]);
+    const saved = raw;
+    raw = '{'; sync();
+    assert.equal(store.hasReadError, true);
+    assert.equal(store.rate, null);
+    raw = saved; host.dispatchEvent(new Event('pageshow'));
+    close(store.rate, .085);
+    assert.equal(store.error, '');
+  } finally { store.dispose(); }
+});
+
 test('Same-page notifications, storage sync and loadout isolation', () => {
   const dom=new JSDOM('',{url:'https://test.local'}),host=dom.window;host.localStorage.setItem('dab-loadout-v1','untouched');
   const store=createBattleDefenseStore(host);let notified=0;store.subscribe(()=>notified++);
@@ -197,11 +237,40 @@ test('VI snapshot data freshness is independent of source revision and never ove
   close(externalDefenseRate(parseBattleDefense(JSON.stringify(environment))),.354);assert.equal(environment.teamSnapshot.dataRevision,'old-data');
   const D=.7192,options=resolveSavedOptions(catalog,parseSavedSimulatorState(raw,catalog).optionsByTeam.single);
   const expected=1-(1-.1925)*options.reduce((remaining,o)=>remaining*(1-(o.effects.defenseBreak??0)),1);close(refs.refs[0].rate,expected);
-  const manifest=json('../site-dist/buff-simulator/asset-manifest.json');const names=['classes','class-effects','effect-types','loadout-options','calculation-parameters'];const paths=names.map(n=>manifest.data['data/'+n+'.json']);
-  const fetchBefore=globalThis.fetch,requests=[];globalThis.fetch=async url=>{const path=new URL(url).pathname.split('/buff-simulator/')[1];requests.push(path);return{ok:true,json:async()=>path==='asset-manifest.json'?manifest:json('../site-dist/buff-simulator/'+path)};};
-  try {const revision=await loadTeamDefenseDataRevision(new URL('https://test.local/buff-simulator/'));assert.equal(revision,paths.join('|'));assert.deepEqual(requests,['asset-manifest.json']);
-    const imported=await loadTeamDefenseReferences(raw,new URL('https://test.local/buff-simulator/'));assert.equal(imported.dataRevision,revision);close(imported.refs[0].rate,expected);assert.equal(requests.length,7);
-    globalThis.fetch=async()=>({ok:true,json:async()=>({data:{}})});await assert.rejects(loadTeamDefenseDataRevision(new URL('https://test.local/buff-simulator/')),/有效隊伍/);
+  const manifest = json('../site-dist/buff-simulator/asset-manifest.json');
+  const paths = manifest.teamRevision.split('|');
+  const oldData = Object.fromEntries(Object.values(coreCatalogFiles).map((name,i) => ['data/' + name, paths[i]]));
+  const bundle = manifest.data['data/team-data.json'];
+  const compact = json('../site-dist/buff-simulator/team-asset-manifest.json');
+  assert.deepEqual(compact, { teamRevision: manifest.teamRevision, data: { 'data/team-data.json': bundle } });
+  const teamUrl = new URL('https://test.local/buff-simulator/');
+  const fetchBefore = globalThis.fetch;
+  try {
+    for (const [version, sources] of [[compact, [bundle]], [manifest, [bundle]], [{ data: oldData }, paths]]) {
+      const requests = [];
+      const checks = ['team-asset-manifest.json'];
+      if (version !== compact) checks.push('asset-manifest.json');
+      globalThis.fetch = async (url, options) => {
+        const path = new URL(url).pathname.split('/buff-simulator/')[1];
+        requests.push(path);
+        if (checks.includes(path)) assert.equal(options.cache, 'no-cache');
+        if (path === 'team-asset-manifest.json' && version !== compact) return { ok: false, status: 404 };
+        const payload = checks.includes(path) ? version
+          : path === bundle ? teamPayloads : Object.values(teamPayloads)[paths.indexOf(path)];
+        return { ok: true, json: async () => payload };
+      };
+      const revision = await loadTeamDefenseDataRevision(teamUrl);
+      assert.equal(revision, paths.join('|'));
+      assert.deepEqual(requests, checks);
+      const imported = await loadTeamDefenseReferences(raw, teamUrl);
+      assert.equal(imported.dataRevision, revision);
+      close(imported.refs[0].rate, expected);
+      assert.deepEqual(requests, [...checks, ...checks, ...sources]);
+    }
+    for (const broken of [{data:{}}, {data:manifest.data}, {...manifest,data:{'data/team-data.json':'../other.json'}}]) {
+      globalThis.fetch=async()=>({ok:true,json:async()=>broken});
+      await assert.rejects(loadTeamDefenseDataRevision(teamUrl),/有效隊伍/);
+    }
   }finally{globalThis.fetch=fetchBefore;}
   const before=projectDamage(data,state,.354),after=projectDamage(data,state,expected);assert.notEqual(before.result.finalDamage.finalDamage,after.result.finalDamage.finalDamage);
   close(scoreConfiguration(readRatingLoadout(data,state,expected),readRatingLoadout(data,state,expected).actual).after,after.result.finalDamage.finalDamage);
@@ -308,13 +377,24 @@ test('Readonly Buff beneficiary adapter reads saved equipment and defaults missi
   try{const raw=JSON.stringify(state),result=await readBeneficiaryDefense('test:data',raw),expected=projectDamage(data,state).result;
     const rates=expected.lowerwearConfigurations?.map(c=>c.result.attributes.stats.defenseIgnorePct.finalTotal/100)??[expected.attributes.stats.defenseIgnorePct.finalTotal/100];
     assert.deepEqual(result,{rates,source:'loadout'});assert.equal(JSON.stringify(state),raw);
+    const partial = structuredClone(state);
+    delete partial.values['Weapon.ENHC'];
+    assert.equal(evaluateLoadout(data, partial, false).damage, null);
+    const percent = projectAttributes(data, partial).stats.defenseIgnorePct.finalTotal;
+    assert.deepEqual(await readBeneficiaryDefense('test:data', JSON.stringify(partial)),
+      { rates: [percent / 100], source: 'loadout' });
+    partial.values['Weapon.ENHC'] = 'Lv.99999';
+    await assert.rejects(readBeneficiaryDefense('test:data', JSON.stringify(partial)), /99999/);
     await readBeneficiaryDefense('test:data',raw);assert.equal(calls,1);
     await assert.rejects(readBeneficiaryDefense('test:data','{'));
   }finally{globalThis.fetch=fetchBefore;}
 });
 
 test('Explicit reference modes resolve both saved rosters independently of last mode and preserve scope',()=>{
-  const scoped=structuredClone(catalog);for(const p of scoped.classEffects)if(p.code==='LA')p.effects.defenseBreak=p.mode==='single'?.1:.4;
+  const scoped = structuredClone(catalog);
+  const la = scoped.classProfiles.find(p => p.record.code === 'LA');
+  la.single.defenseBreak = .1;
+  la.challenge.defenseBreak = .4;
   for(const lastMode of['single','challenge']){
     const saved=savedTeam(lastMode);saved.membersByTeam={single:['LA','LA'],first:['LA','LA'],second:['IM']};
     const disabled=Object.fromEntries(scoped.loadoutOptions.filter(o=>o.userInput?.kind!=='percentage').map(o=>[o.id,false]));saved.optionsByTeam={single:disabled,first:disabled,second:disabled};
@@ -355,7 +435,9 @@ test('Support magazine levels survive cross-mode parsing without altering defens
 test('Imported contribution rates use the engine winners and catalog option order across both routes', () => {
   const scoped = structuredClone(catalog);
   const classRates = new Map([['LA', .1], ['VI', .1925], ['NP', .12], ['BL', .15]]);
-  for (const profile of scoped.classEffects) if (classRates.has(profile.code)) profile.effects.defenseBreak = classRates.get(profile.code);
+  for (const { record, single, challenge } of scoped.classProfiles) {
+    if (classRates.has(record.code)) single.defenseBreak = challenge.defenseBreak = classRates.get(record.code);
+  }
   const options = (...on) => Object.fromEntries(scoped.loadoutOptions.filter(option => !option.userInput).map(option => [option.id, on.includes(option.id)]));
   const saved = savedTeam();
   saved.membersByTeam = { single: ['VI', 'VI', 'LA'], first: ['LA', 'NP', 'LA'], second: ['BL', 'VI', 'LA'] };

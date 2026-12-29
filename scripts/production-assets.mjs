@@ -1,4 +1,5 @@
 import { build } from 'esbuild';
+import { coreCatalogFiles, teamDataFile, teamManifestFile } from '../features/buff-simulator/frontend/catalog-files.ts';
 import { createHash } from 'node:crypto';
 import { readFile, readdir, mkdir, writeFile, rm, lstat } from 'node:fs/promises';
 import { dirname, resolve, relative, join, posix } from 'node:path';
@@ -43,59 +44,218 @@ async function dataFiles(directory, prefix = 'data') {
   return files;
 }
 
-/** Bundle already compiled ESM once. Returns files in memory for version/update tests. */
-export async function productionAssets({ root, compiled, buff = false, html, cssOverrides = {}, dataOverrides = {}, treeShaking = true, plugin }) {
-  if (!html || html.includes('<!-- site-')) throw new Error('Expected rendered HTML before asset generation');
-  const files = new Map(), data = {}, css = [];
-  for (const [path, original] of await dataFiles(join(compiled, 'data'))) {
-    const bytes = dataOverrides[path] ?? original;
-    const name = path.replace(/\.json$/, `.${contentHash(bytes)}.json`);
-    files.set(name, bytes);
-    data[path] = name;
+// Follow only static imports. Lazy tools and workers have their own entry points.
+export function staticModules(js, entry) {
+  const modules = new Set([entry]);
+  for (const name of modules) {
+    for (const dep of js[name].imports) if (dep.kind === 'import-statement') modules.add(dep.path);
   }
-  const defines = { [buff ? '__BUFF_ASSET_PATHS__' : '__GAME_ASSET_PATHS__']: JSON.stringify(Object.fromEntries(
-    Object.entries(data).filter(([name]) => name.endsWith('.json')).map(([name, hashed]) => [name.slice(5), hashed.slice(5)]))) };
-  const outdir = resolve(root, 'site-dist/assets');
-  const result = await build({ absWorkingDir: root, entryPoints: [join(compiled, 'frontend/main.js')],
-    outdir, bundle: true, minify: true, treeShaking, splitting: true, format: 'esm', target: 'es2022',
+  return modules;
+}
+
+export function preloadLinks(js, entry, dataPaths, prefix = './') {
+  const hints = [...staticModules(js, entry)].map(path => `<link rel="modulepreload" href="${prefix}${path}">`);
+  const dataHints = dataPaths.map(path => {
+    if (!path) throw new Error('Missing startup data asset');
+    return `<link rel="preload" as="fetch" crossorigin href="${prefix}${path}">`;
+  });
+  return { hints, dataHints };
+}
+
+export function preloadStartup(html, js, entry, dataPaths, prefix = './', loadout) {
+  const { hints, dataHints } = preloadLinks(js, entry, dataPaths, prefix);
+  if (loadout) {
+    const engine = preloadLinks(js, loadout.entry, [], prefix);
+    const conditionalHints = engine.hints.filter(link => !hints.includes(link));
+    // Decide before stylesheets block inline scripts. The app still works if storage is unavailable.
+    const conditional = `<template id="loadout-preloads">${conditionalHints.join('')}${dataHints.join('')}</template>`
+      + `<script>try{if(localStorage.getItem(${JSON.stringify(loadout.stateKey)}))document.head.append(document.getElementById("loadout-preloads").content)}catch{}</script>`;
+    html = html.replace('<link rel="stylesheet"', conditional + '\n    <link rel="stylesheet"');
+  } else {
+    // Queue the game catalog alongside the entry, before the shared engine chunks.
+    hints.unshift(...dataHints);
+  }
+  // Let supporting browsers fetch the destination HTML on intent, without executing the other page.
+  hints.push('<script type="speculationrules">{"prefetch":[{"where":{"selector_matches":".site-tabs a:not([aria-current])"},"eagerness":"moderate"}]}</script>');
+  return html.replace('</head>', hints.join('\n') + '\n</head>');
+}
+
+const versionedPath = (path, bytes) => path.replace(/\.json$/, `.${contentHash(bytes)}.json`);
+
+// Bundle the always-needed team data once. Keep the original revision string so a
+// packaging change alone cannot invalidate an existing team-defense snapshot.
+function packTeamData(files, data) {
+  const payload = {};
+  const revision = [];
+  for (const [key, file] of Object.entries(coreCatalogFiles)) {
+    const path = 'data/' + file;
+    const url = data[path];
+    if (!url || !files.has(url)) throw new Error('Missing team catalog: ' + file);
+    revision.push(url);
+    payload[key] = JSON.parse(files.get(url));
+    files.delete(url);
+    delete data[path];
+  }
+  const bytes = Buffer.from(JSON.stringify(payload) + '\n');
+  const path = 'data/' + teamDataFile;
+  if (data[path]) throw new Error('Generated team data conflicts with source file: ' + path);
+  const url = versionedPath(path, bytes);
+  data[path] = url;
+  files.set(url, bytes);
+  const teamRevision = revision.join('|');
+  // A snapshot freshness check only needs this subset of the deployment manifest.
+  files.set(teamManifestFile, Buffer.from(JSON.stringify({ teamRevision, data: { [path]: url } })));
+  return teamRevision;
+}
+
+// esbuild groups files reached by the same entries. Give the small, browser-independent
+// helpers common importers so they don't become a dozen separate network requests.
+// Only entries that already process a loadout share the heavier projection engine.
+function groupSharedModules(compiled, entries, scriptOverrides) {
+  const shared = [
+    'frontend/battle-defense-state', 'frontend/damage-summary-view', 'frontend/ice-optimizer-handoff',
+    'frontend/attribute-label', 'features/buff-simulator/frontend/boss-defense-migration',
+    'features/buff-simulator/frontend/catalog-files', 'features/buff-simulator/calculation/aggregation',
+    'features/buff-simulator/calculation/class-skill-definitions',
+  ];
+  const loadout = [...shared, 'frontend/projection', 'frontend/right-ice-cooldown'];
+  const groups = new Map(Object.values(entries).map(path => [path, loadout]));
+  groups.set(join(compiled, 'frontend/loadout-transfer.js'), loadout);
+  groups.set(entries['transformation-score'], shared);
+  groups.set(entries['ice-optimizer'], shared);
+  groups.set(join(compiled, 'frontend/team-defense-reference.js'), shared);
+  return { name: 'shared-modules', setup(builder) {
+    // A failed import is retried by changing the transfer URL. Keep its implementation
+    // in that file, not a second uncached chunk whose failed URL would stay unchanged.
+    builder.onResolve({ filter: /\/loadout-transfer\.js$/ }, ({ importer, path, resolveDir }) => {
+      if (importer === entries['beneficiary-defense']) return { path: resolve(resolveDir, path), suffix: '?beneficiary' };
+    });
+    builder.onLoad({ filter: /\.js$/ }, async ({ path }) => {
+      const group = groups.get(path);
+      if (!group) return;
+      const source = scriptOverrides[slash(relative(compiled, path))] ?? await readFile(path, 'utf8');
+      const imports = group.map(file => `import "./${slash(relative(dirname(path), join(compiled, file)))}.js";`);
+      return { contents: [source, ...imports].join('\n') };
+    });
+  } };
+}
+
+async function bundleScripts({ root, compiled, buff, files, js, treeShaking, scriptOverrides }) {
+  const site = resolve(root, 'site-dist');
+  const entryPoints = { main: join(compiled, 'frontend/main.js') };
+  if (!buff) Object.assign(entryPoints, {
+    'ice-optimizer': join(compiled, 'features/ice-optimizer/frontend/main.js'),
+    'ice-worker': join(compiled, 'features/ice-optimizer/frontend/worker.js'),
+    'transformation-score': join(compiled, 'features/transformation-score/main.js'),
+    'ice-loadout': join(compiled, 'features/transformation-score/loadout.js'),
+    'beneficiary-defense': join(compiled, 'frontend/beneficiary-defense.js'),
+  });
+  const result = await build({ absWorkingDir: root, entryPoints, outdir: join(site, 'assets'),
+    bundle: true, minify: true, treeShaking, splitting: true, format: 'esm', target: 'es2022',
     charset: 'utf8', entryNames: '[name]-[hash]', chunkNames: 'chunks/[name]-[hash]',
-    define: defines, metafile: true, write: false, plugins: plugin ? [plugin] : [] });
-  const js = {};
-  let entry;
+    metafile: true, write: false, plugins: buff ? [] : [groupSharedModules(compiled, entryPoints, scriptOverrides)] });
+  const bySource = new Map();
   for (const output of result.outputFiles) {
-    const name = `assets/${slash(relative(outdir, output.path))}`;
-    files.set(name, output.contents);
+    const path = slash(relative(site, output.path));
     const meta = result.metafile.outputs[slash(relative(root, output.path))];
-    js[name] = { imports: meta.imports.filter(item => !item.external).map(item => ({
-      path: slash(relative(resolve(root, 'site-dist'), resolve(root, item.path))), kind: item.kind,
+    if (!meta || files.has(path)) throw new Error(`Missing metadata or duplicate script: ${path}`);
+    files.set(path, output.contents);
+    js[path] = { imports: meta.imports.filter(item => !item.external).map(item => ({
+      path: slash(relative(site, resolve(root, item.path))), kind: item.kind,
     })) };
-    if (meta.entryPoint === slash(relative(root, join(compiled, 'frontend/main.js')))) entry = name;
+    if (meta.entryPoint) bySource.set(slash(meta.entryPoint), path);
   }
-  if (!entry) throw new Error('Missing production entry');
-  const transfer = buff ? undefined : js[entry].imports.find(item => item.kind === 'dynamic-import' && /\/loadout-transfer-/.test(item.path))?.path;
-  if (!buff && !transfer) throw new Error('Missing loadout transfer chunk');
+  const entries = {};
+  for (const [name, source] of Object.entries(entryPoints)) {
+    const path = bySource.get(slash(relative(root, source)));
+    if (!path) throw new Error(`Missing production entry: ${name}`);
+    entries[name] = path;
+  }
+  return { entries, metafile: result.metafile };
+}
+
+// Keep versioned JSON URLs in the document so balance updates reuse the cached JS.
+function dataLinks(data) {
+  const links = [];
+  for (const [name, path] of Object.entries(data)) {
+    if (!name.endsWith('.json')) continue;
+    const match = /^data\/([\w/-]+)\.json$/.exec(name);
+    if (!match || !/^data\/[\w/-]+\.[a-f0-9]{16}\.json$/.test(path)) throw Error('Invalid JSON asset path: ' + name);
+    links.push(`<meta name="${match[1]}-url" content="./${path}">`);
+  }
+  return links;
+}
+
+export async function bundleStylesheets({ root, html, files, buff = false, cssOverrides = {} }) {
+  const css = [];
   html = html.replace(/href="\.\/frontend\/([^"?]+\.css)(?:\?[^"]*)?"/g, (_match, name) => {
     if (name.includes('/') || name.includes('\\') || css.some(item => item.source === name)) throw new Error('Invalid stylesheet reference');
     css.push({ source: name });
     return `href="__CSS_${css.length - 1}__"`;
   });
+  if (!css.length) throw new Error('Missing production CSS');
+  const stylesheets = new Map(await Promise.all(css.map(async ({ source }) => [
+    source, minifyCss(cssOverrides[source] ?? await readFile(join(root, 'frontend', source), 'utf8')),
+  ])));
+  // Only combine adjacent, unconditional homepage links. Keep the source order,
+  // both manifest entries and the separate site-shell URL shared by the four tools.
+  const pair = /(<link rel="stylesheet" href="__CSS_0__"\s*\/?>)\s*<link rel="stylesheet" href="__CSS_1__"\s*\/?>/;
+  const combine = !buff && css[0].source === 'styles.css' && css[1]?.source === 'polish.css'
+    && pair.test(html) && !/@(?:charset|import|namespace)\b/i.test(stylesheets.get('polish.css'));
+  if (combine) html = html.replace(pair, '$1');
   for (const [i, item] of css.entries()) {
-    const bytes = Buffer.from(minifyCss(cssOverrides[item.source] ?? await readFile(join(root, 'frontend', item.source), 'utf8')));
+    if (combine && i === 1) {
+      item.path = css[0].path;
+      continue;
+    }
+    const content = stylesheets.get(item.source);
+    const bytes = Buffer.from(combine && i === 0 ? content + '\n' + stylesheets.get('polish.css') : content);
     item.path = `assets/${item.source.replace(/\.css$/, `-${contentHash(bytes)}.css`)}`;
     files.set(item.path, bytes);
     html = html.replace(`__CSS_${i}__`, `./${item.path}`);
   }
-  if (!css.length) throw new Error('Missing production CSS');
+  return { html, css, stylesheets };
+}
+
+/** Bundle already compiled ESM once. Returns files in memory for version/update tests. */
+export async function productionAssets({ root, compiled, buff = false, html, cssOverrides = {}, dataOverrides = {}, treeShaking = true, scriptOverrides = {} }) {
+  if (!html || html.includes('<!-- site-')) throw new Error('Expected rendered HTML before asset generation');
+  const files = new Map(), data = {};
+  for (const [path, original] of await dataFiles(join(compiled, 'data'))) {
+    const bytes = dataOverrides[path] ?? original;
+    const name = versionedPath(path, bytes);
+    files.set(name, bytes);
+    data[path] = name;
+  }
+  const teamRevision = buff ? packTeamData(files, data) : undefined;
+  const js = {};
+  const { entries, metafile } = await bundleScripts({ root, compiled, buff, files, js, treeShaking, scriptOverrides });
+  const entry = entries.main;
+  const transfer = buff ? undefined : js[entry].imports.find(item => item.kind === 'dynamic-import' && /\/loadout-transfer-/.test(item.path))?.path;
+  if (!buff && !transfer) throw new Error('Missing loadout transfer chunk');
+  const { html: linkedHtml, css, stylesheets } = await bundleStylesheets({ root, html, files, buff, cssOverrides });
+  html = linkedHtml;
   html = html.replace(/src="\.\/frontend\/main\.js(?:\?[^"]*)?"/, `src="./${entry}"`);
-  if (!buff) html = html.replace('content="__BUILD_REVISION__"', `content="${contentHash(files.get(data['data/game-data.json']))}"`)
-    .replace('</head>', `<meta name="game-data-url" content="./${data['data/game-data.json']}">\n<meta name="loadout-transfer-url" content="./${transfer}">\n</head>`);
-  files.set('index.html', Buffer.from(html));
+  const links = dataLinks(data);
+  if (!buff) {
+    html = html.replace('content="__BUILD_REVISION__"', `content="${contentHash(files.get(data['data/game-data.json']))}"`);
+    links.push(`<meta name="loadout-transfer-url" content="./${transfer}">`);
+    // Start only the requested, build-listed example alongside the app, before CSS blocks scripts.
+    links.push('<script id="sample-preload">{const id=new URLSearchParams(location.search).get("sample"),'
+      + 'meta=id&&document.getElementsByName("examples/"+id+"-url")[0];'
+      + 'if(meta){const link=document.createElement("link");link.rel="preload";link.setAttribute("as","fetch");'
+      + 'link.crossOrigin="anonymous";link.href=meta.content;document.head.append(link)}}</script>');
+  }
+  const anchor = buff ? '</head>' : '<link rel="stylesheet"';
+  html = html.replace(anchor, links.join('\n') + '\n' + anchor);
+  const startup = buff ? teamDataFile : 'game-data.json';
+  files.set('index.html', Buffer.from(preloadStartup(html, js, entry, [data['data/' + startup]])));
   files.set('.nojekyll', Buffer.alloc(0));
-  const manifest = { format: 1, entry, js, css, data, ...(transfer ? { transfer } : {}), files: Object.fromEntries(
+  const manifest = { format: 1, entry, js, css, data, ...(teamRevision ? { teamRevision } : {}), ...(transfer ? { transfer } : {}), files: Object.fromEntries(
     [...files].sort(([a], [b]) => a.localeCompare(b, 'en')).map(([name, bytes]) => [name, { bytes: bytes.length, hash: contentHash(bytes) }])) };
   validateAssets(files, manifest);
   files.set('asset-manifest.json', Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`));
-  return { files, manifest, metafile: result.metafile };
+  return { files, manifest, metafile, entries, stylesheets };
 }
 
 export function validateAssets(files, manifest, prefix = '') {
@@ -121,6 +281,7 @@ export function validateAssets(files, manifest, prefix = '') {
     if (!files.has(prefix + dependency.path)) throw new Error(`Unresolved JS dependency: ${dependency.path}`);
   }
   for (const name of Object.values(manifest.data)) if (!files.has(prefix + name)) throw new Error(`Unresolved data: ${name}`);
+  for (const link of dataLinks(manifest.data)) if (!html.includes(link)) throw new Error('Invalid JSON link: ' + link);
   if (manifest.transfer && (!manifest.js[manifest.transfer] || !html.includes(`name="loadout-transfer-url" content="./${manifest.transfer}"`))) throw new Error('Invalid transfer retry URL');
   if (!html.includes(`src="./${manifest.entry}"`) || /__(?:BUILD|STYLESHEET)_REVISION__/.test(html)) throw new Error('Invalid production HTML');
 }

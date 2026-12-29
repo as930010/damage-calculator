@@ -3,10 +3,39 @@ import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseGameJson } from "./game-json.mjs";
+import { parseClassCombatEffects } from "../calculation/class-effects.ts";
+
+test("game data reports both duplicate key locations but allows separate records and quoted text", () => {
+  const valid = JSON.stringify([{id: 'A', label: '{"id":2}', stats: {id: 1}}, {id: 'B'}]);
+  assert.deepEqual(parseGameJson('data/classes.json', valid), JSON.parse(valid));
+  const duplicate = '{\r\n  "stats": {"bossDamagePct": 12,\r\n    "bossDamage\\u0050ct": 0}\r\n}';
+  assert.throws(() => parseGameJson('data/classes.json', duplicate), /data\/classes\.json.*bossDamagePct.*重複.*第 2 行第 13 欄.*第 3 行第 5 欄/);
+});
+
+test("game data points to the damaged line and suggests a correction without changing the input", () => {
+  for (const [source, hint] of [
+    ['{"id":"EX"\r\n "active": true}', /第 2 行第 2 欄.*逗號/],
+    ['{"id":"EX",}', /第 1 行.*多了逗號/],
+    ['{"values":[1],\n"more":[2,]}', /第 2 行.*多了逗號/],
+    ['{"skill":"２０％",\n"amount":２０}', /第 2 行.*半形「2」/],
+    ['{"value":15%}', /不能加百分號/],
+    ['{"value":1', /結尾不完整/],
+  ]) assert.throws(() => parseGameJson("data/classes.json", source), hint);
+});
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = async path => JSON.parse(await readFile(join(root, path), "utf8"));
 const { classCombatEffects: classCombat, classDamagePassives: classPassives } = await read("dist/data/game-data.json");
+test('職業被動輸入錯誤能指出職業、欄位、筆數和可填內容', () => {
+  const first = { id: 'ext-1', method: 'diminishing', valuePct: 5 };
+  const check = extra => parseClassCombatEffects({ ...classCombat, classes: {
+    Job2: { critRate: [], extremization: [first, { ...first, id: 'ext-2', ...extra }] },
+  } });
+  assert.throws(() => check({ valuePct: '15%' }), /Job2.*極大化.*第 2 筆.*valuePct.*15% 填 15/);
+  assert.throws(() => check({ method: '?' }), /Job2.*極大化.*第 2 筆.*method.*nonDiminishing/);
+  assert.throws(() => check({ id: 'ext-1' }), /Job2.*極大化.*第 2 筆.*ext-1.*重複/);
+});
 const [effects, inputOptions, colorSet, parameters, resonance, spiritRecord, weaponAppraisals, weaponGrades, weaponGrowth, giantStones, armorAppraisals, atma, chips, combatRate, masterBeast, raidSets, accessoryEffects, attack, attributes, circuits, classes, innerwear, nephron, pets, rightIce, equipmentLayout] = await Promise.all([
   read("data/other-effect-options.json"),
   read("data/simulator-input-options.json"),

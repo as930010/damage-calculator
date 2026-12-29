@@ -1,0 +1,35 @@
+/* 頁面背景、文字、分隔線和按鈕。停用這款主題時，網站仍有基本配色。 */
+html[data-site-theme="__ID__"] body.site-page {
+  --site-ground: #10141b;
+  --site-surface: #191f29;
+  --site-text: #e8edf5;
+  --site-muted: #a9b7cc;
+  --site-border: #344153;
+  --site-action-surface: #263c59;
+  --site-action-edge: #6c91c5;
+  --site-control-surface: #1a222d;
+  --site-field-surface: #141b24;
+  --site-control-hover: #29374a;
+  --site-control-edge: #6b7a90;
+  --site-control-hover-edge: #8a9db9;
+  --site-control-disabled: #1a2029;
+  --site-control-disabled-text: #8999ad;
+  --site-focus-ring: #a3c2eb;
+  --site-danger: #f4a7a1;
+  --site-warning: #f0b66d;
+  --site-success: #a9d8bc;
+}
+
+.theme-trigger[data-theme=__ID__] .theme-trigger-swatch {
+  background:#496286;
+}
+
+.theme-card-__ID__ {
+  --card-edge:#576681;
+  --card-select:#b9cce9;
+  --card-ring:rgb(155 183 221 / 40%);
+}
+
+.theme-card-__ID__ .theme-card-art {
+  background-color:#111a30;
+}

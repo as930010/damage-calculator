@@ -1,18 +1,21 @@
 import type { GameData } from '../../../frontend/data.ts';
+import { catalogIdentity } from '../../../frontend/catalog-identity.ts';
 
-const cache = new WeakMap<GameData, ReturnType<typeof buildIceSlots>>();
-function buildIceSlots(data: GameData) {
+type Catalog = ReturnType<typeof catalogIdentity>;
+const cache = new WeakMap<Catalog, ReturnType<typeof buildIceSlots>>();
+function buildIceSlots(data: GameData, catalog: Catalog) {
   const slots = new Map<string, Map<string, string>>();
   const keys = new Map<string, string>();
-  for (const mapping of data.mapping.selections.filter(m => m.catalogFile === 'equipment/right-ice.json')) {
+  for (const { field, items: entries } of catalog.rightIce().fields) {
     const items = new Map<string, string>();
-    for (const item of data.catalogs[mapping.catalogFile].items.filter(i => i.active && i.slotId === mapping.slotId)) {
+    for (const { item } of entries.values()) {
+      if (!item) continue;
       const key = item.seriesId ?? item.id;
       if (items.has(key)) throw new RangeError('同部位、同系列存在重複候選：' + key);
       items.set(key, item.id);
       keys.set(item.id, key);
     }
-    slots.set(mapping.selectionField, items);
+    slots.set(field, items);
   }
   // The two historical sort orders are part of the bounded search policy.
   // Choices with identical damage must not start different searches after a translation change.
@@ -25,8 +28,9 @@ function buildIceSlots(data: GameData) {
 }
 
 export function iceSlots(data: GameData) {
-  let index = cache.get(data);
-  if (!index) { index = buildIceSlots(data); cache.set(data, index); }
+  const catalog = catalogIdentity(data);
+  let index = cache.get(catalog);
+  if (!index) { index = buildIceSlots(data, catalog); cache.set(catalog, index); }
   return index;
 }
 

@@ -1,8 +1,9 @@
 import { referenceBuff } from '../../../tests/balance-reference.mjs';
 import { parseDamageBasis } from '../frontend/damage-basis-state.ts';
+import { draftJournalKey, stateKey } from '../frontend/storage-keys.ts';
 import { resolveLoadoutOption } from '../calculation/options.ts';
 import { SUPPORT_MAGAZINE_LEVELS, supportMagazineBonus, supportMagazineLevelKey } from '../calculation/support-magazines.ts';
-import { parseSavedSimulatorState, resolveSavedMembers, resolveSavedOptions } from '../frontend/saved-state.ts';
+import { parseSavedSimulatorState, resolveSavedMembers, resolveSavedOptions, resolveTeamClass } from '../frontend/saved-state.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -12,7 +13,7 @@ import { calculateBeneficiaryDefenseGain } from '../calculation/defense.ts';
 import { cappedMultiplicativeBonus, rankSupport } from '../calculation/aggregation.ts';
 import { calculateControlTimes } from '../calculation/control-time.ts';
 import { calculateProductStat } from '../../../calculation/multiplicative.ts';
-import { calculateTeam, calculateChallenge } from '../calculation/engine.ts';
+import { calculateTeam, calculateChallenge, calculateTeamDefense } from '../calculation/engine.ts';
 import { boot as bootWithData, fixturesUrl, sourceData, storageKey } from './dom-harness.mjs';
 import { capture, edit, scenarios } from './scenarios.mjs';
 
@@ -72,23 +73,32 @@ test('team caps and thresholds absorb round-off but keep real differences', () =
 async function open(t, options) { const h = await boot(options); t.after(h.close); return h; }
 function work(h, expected) {
   for (const [key, value] of Object.entries(expected)) assert.equal(h.calls[key], value, key);
-  assert.equal(h.calls.updateResults, h.calls.resultWrites, 'each result update writes the actual DOM once');
+  assert.equal(h.calls.updateResults, h.calls.resultWrites + h.calls.resultPatches, 'one full render or in-place update per result round');
   if (h.query('.skill-reference').open) {
-    assert.equal(h.calls.updateSkillReference, h.calls.skillWrites, 'each loaded skill update writes the actual DOM once');
+    assert.equal(h.calls.updateSkillReference, h.calls.skillWrites + h.calls.skillPatches, 'one list replacement or in-place update per changed result');
   } else {
     assert.equal(h.calls.skillWrites, 0, 'collapsed skill references do not build content');
+    assert.equal(h.calls.skillPatches, 0, 'collapsed skill references do not patch content');
   }
 }
 
-// The archived results retain their original IEEE-754 tails. Compare only engine numbers
-// within a few machine epsilons; keep the HTML, storage and result structure exact.
+function openBreakdowns(h, selector = '#results details') {
+  for (const panel of h.app.querySelectorAll(selector)) {
+    panel.open = true;
+    h.event(panel, 'toggle');
+  }
+}
+
 function archivedResultHash(h) {
-  // Compare the complete original breakdown against its historical digest.
-  // Validate the source labels separately below.
+  // The historical document included the complete breakdown even when collapsed.
+  assert.equal(h.app.querySelectorAll('#results details[open]').length, 0);
+  openBreakdowns(h);
   const original = h.query('#results').cloneNode(true);
+  original.querySelectorAll('details').forEach(panel => { panel.open = false; });
   original.querySelectorAll('.result-source').forEach(node => node.remove());
   return createHash('sha256').update(original.innerHTML).digest('hex');
 }
+// Keep the historical IEEE-754 tails in the fixture. Only engine numbers have a tolerance.
 function matchArchivedNumbers(actual, expected) {
   if (typeof actual === 'number' && typeof expected === 'number'
     && Math.abs(actual - expected) <= 16 * Number.EPSILON * Math.max(1, Math.abs(expected))) return expected;
@@ -113,6 +123,76 @@ for (const [name, setup] of Object.entries(scenarios)) {
 }
 
 
+test('collapsed results release detail rows and restore the current team without recalculation', async t => {
+  const h = await open(t);
+  h.clickMode('challenge');
+  const details = () => h.app.querySelectorAll('#results details');
+  assert.equal(details().length, 6);
+  assert.ok([...details()].every(panel => panel.childElementCount === 1));
+  const first = details()[1];
+  h.reset();
+  first.open = true;
+  h.event(first, 'toggle');
+  h.event(first, 'toggle');
+  assert.equal(h.app.querySelectorAll('.detail-grid').length, 1);
+  const original = first.textContent;
+  work(h, { calculateTeam: 0, updateResults: 0, storage: 0 });
+  edit(h, '[data-member][data-team="first"]', 'NP');
+  const updated = details()[1];
+  assert.equal(updated.open, true);
+  assert.notEqual(updated.textContent, original);
+  const updatedText = updated.textContent;
+  h.reset();
+  updated.open = false;
+  h.event(updated, 'toggle');
+  assert.equal(h.app.querySelectorAll('.detail-row').length, 0);
+  openBreakdowns(h);
+  assert.equal(updated.textContent, updatedText);
+  assert.equal(h.app.querySelectorAll('.detail-grid').length, 3);
+  assert.equal(h.app.querySelectorAll('.control-time-grid').length, 3);
+  work(h, { calculateTeam: 0, updateResults: 0, storage: 0 });
+});
+
+test('challenge edits retain all cards, reuse only unchanged routes and match a fresh calculation', async t => {
+  const h = await open(t);
+  scenarios.configuredChallenge(h);
+  openBreakdowns(h);
+  const cards = [...h.app.querySelectorAll('.result-card')];
+  const details = cards.map(card => card.querySelector('.calculation-details'));
+  const editRoute = async (selector, value, unchanged) => {
+    const grids = cards.map(card => card.querySelector('.detail-grid'));
+    const original = cards.map(card => card.outerHTML);
+    details[0].querySelector('summary').focus();
+    h.reset();
+    edit(h, selector, value);
+    work(h, { calculateChallenge: 1, calculateTeam: unchanged === null ? 3 : 2, updateResults: 1,
+      resolveSavedMembers: selector.startsWith('[data-member') ? 1 : 0,
+      resolveSavedOptions: selector.startsWith('[data-option') ? 1 : 0,
+      memberScans: 0, resultWrites: 0, resultPatches: 1, storage: 1 });
+    assert.equal(h.window.document.activeElement, details[0].querySelector('summary'));
+    for (const [index, card] of cards.entries()) {
+      assert.ok(card.isConnected && details[index].isConnected && details[index].open);
+      if (index === unchanged) {
+        assert.equal(card.outerHTML, original[index]);
+        assert.ok(grids[index].isConnected);
+      }
+    }
+    const fresh = await open(t, { saved: h.saved() });
+    openBreakdowns(fresh);
+    assert.deepEqual(capture(h).results, capture(fresh).results);
+    assert.equal(h.query('#results').innerHTML, fresh.query('#results').innerHTML);
+  };
+  await editRoute('[data-member][data-team="first"]', 'FP', 1);
+  const version = '[data-member-skill-version="FP.FatalShotConverted"]';
+  await editRoute(version, !h.query(version).checked, 1);
+  await editRoute('[data-option-value="skill-damage-gloves"][data-team="second"]', 15, 0);
+  await editRoute('#boss-reduction', 82, null);
+  edit(h, '#boss-reduction', 100);
+  assert.equal(h.app.querySelector('.result-card'), null);
+  edit(h, '#boss-reduction', 82);
+  assert.equal(h.app.querySelectorAll('.result-card details[open]').length, 6);
+});
+
 test('team source labels follow checked options, valid members and all three live breakdowns', async t => {
   const h = await open(t);
   assert.match(h.query('.result-source').textContent, /僅配置效果 · 0\/6/);
@@ -131,6 +211,8 @@ test('team source labels follow checked options, valid members and all three liv
 
 test('Buff mode tabs keep one sequential stop and move focus with the selected panel', async t => {
   const h = await open(t);
+  const shared = ['#buff-mode-single', '#buff-mode-challenge', '#class-list', '[data-skill-query]']
+    .map(selector => [selector, h.query(selector)]);
   const key = name => h.window.document.activeElement.dispatchEvent(
     new h.window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
   h.query('[data-mode="single"]').focus();
@@ -143,6 +225,7 @@ test('Buff mode tabs keep one sequential stop and move focus with the selected p
   key('Home');
   assert.equal(h.window.document.activeElement, h.query('#buff-mode-single'));
   assert.equal(h.app.querySelectorAll('[data-member]').length, 6);
+  for (const [selector, node] of shared) assert.equal(h.query(selector), node, selector);
 });
 
 test('single/challenge round-trip restores separate rosters, percentages, toggles and Boss values', async t => {
@@ -264,13 +347,35 @@ test('blank, malformed and negative percentages preserve the existing number con
 test('Chinese skill search and clear update only skill references, without roster scans', async t => {
   const h = await open(t); await h.openSkills(); h.reset();
   const completeReference = h.query('[data-skill-results]').innerHTML;
+  const entriesBefore = [...h.app.querySelectorAll('.skill-entry')];
+  const kept = [...h.app.querySelectorAll('.skill-entry')].find(entry => entry.textContent.includes('護盾'));
+  const card = kept.closest('.skill-result');
   const search = edit(h, '[data-skill-query]', '護盾');
   work(h, { calculateTeam: 0, updateResults: 0, storage: 0, saveCurrentInputs: 0, memberScans: 0, updateSkillReference: 1 });
   assert.ok(h.query('[data-skill-results]').textContent.includes('護盾'));
+  assert.equal(h.calls.skillWrites, 0);
+  assert.ok(kept.isConnected && card.isConnected);
+  for (const row of h.app.querySelectorAll('.skill-result')) {
+    const entries = [...row.querySelectorAll('.skill-entry')];
+    assert.ok(entries.length && entries.every(entry => entry.textContent.includes('護盾')));
+    assert.equal(row.querySelector('.skill-role-heading span').textContent, entries.length + ' 項技能');
+  }
   h.reset(); h.event(search, 'change');
   work(h, { calculateTeam: 0, updateResults: 0, storage: 0, updateSkillReference: 0 });
   edit(h, '[data-skill-query]', '');
+  assert.ok(kept.isConnected && card.isConnected);
   assert.equal(h.query('[data-skill-results]').innerHTML, completeReference);
+  edit(h, '[data-skill-query]', '完全不存在的技能');
+  assert.ok(entriesBefore.every(entry => !entry.isConnected));
+  edit(h, '[data-skill-query]', '傷害');
+  edit(h, '[data-skill-query]', '');
+  const restored = h.app.querySelectorAll('.skill-entry');
+  assert.equal(restored.length, entriesBefore.length);
+  entriesBefore.forEach((entry, i) => assert.equal(restored[i], entry));
+  assert.equal(h.query('[data-skill-results]').innerHTML, completeReference);
+  h.setSkillsOpen(false);
+  await h.openSkills();
+  assert.notEqual(h.query('.skill-entry'), entriesBefore[0]);
 });
 
 test('skill reference retains selected-class filtering and no-match behavior', async t => {
@@ -310,8 +415,8 @@ for (const mode of ['single', 'challenge']) {
   test(`${mode}: input/change duplicate member selection runs only one necessary calculation round`, async t => {
     const h = await open(t); if (mode === 'challenge') h.clickMode(mode);
     const input = h.query('[data-member]'); h.reset(); input.value = 'DaB'; h.event(input); h.event(input, 'change');
-    work(h, { calculateTeam: mode === 'single' ? 1 : 3, calculateChallenge: mode === 'single' ? 0 : 1,
-      updateResults: 1, storage: 1, updateSkillReference: 1, saveCurrentInputs: 1 });
+    work(h, { calculateTeam: mode === 'single' ? 1 : 2, calculateChallenge: mode === 'single' ? 0 : 1,
+      updateResults: 1, resultWrites: 0, resultPatches: 1, storage: 1, updateSkillReference: 1, saveCurrentInputs: 1 });
   });
 }
 
@@ -330,6 +435,15 @@ test('same numeric values and repeated untouched fields skip work; rapid real ch
   for (const value of ['26', '27', '26', '']) { input.value = value; h.event(input); h.event(input, 'change'); }
   work(h, { calculateTeam: 4, updateResults: 4, storage: 4 });
   assert.equal(h.saved().optionsByTeam.single['skill-damage-gloves'], 0);
+  const bossDamage = edit(h, '[data-damage-attribute="bossDamagePct"]', '127.5');
+  h.reset();
+  bossDamage.value = '127.50';
+  h.event(bossDamage);
+  h.event(bossDamage, 'compositionend');
+  work(h, { calculateTeam: 0, updateResults: 0, storage: 0 });
+  bossDamage.value = '127.51';
+  h.event(bossDamage);
+  work(h, { calculateTeam: 1, updateResults: 1, storage: 1 });
 });
 
 test('one mode switch owns one shell and one result round; clicking the active mode is a no-op', async t => {
@@ -425,6 +539,50 @@ test('first expansion loads once, keeps catalog order and icons, and reuses the 
   assert.equal(h.app.querySelectorAll('.skill-entry').length, 251);
   h.clickMode('challenge'); await h.openSkills();
   assert.equal(skillRequests(h), 1);
+});
+
+test('unchanged class filters keep skill rows while member validation and saving remain live', async t => {
+  const h = await open(t);
+  await h.openSkills();
+  const all = h.query('.skill-result');
+  h.reset();
+  edit(h, '[data-member]', 'unknown');
+  assert.equal(h.calls.skillWrites, 0);
+  assert.equal(h.query('.skill-result'), all);
+  assert.match(h.query('#results').textContent, /尚未辨識/);
+  edit(h, '[data-member]', 'DaB');
+  const selected = h.query('.skill-result');
+  assert.equal(h.app.querySelectorAll('.skill-result').length, 1);
+  h.reset();
+  edit(h, '[data-member]', 'dab');
+  edit(h, '[data-member-index="1"]', 'DaB');
+  assert.deepEqual(h.saved().membersByTeam.single.slice(0, 2), ['dab', 'DaB']);
+  assert.equal(h.query('.skill-result'), selected);
+  assert.equal(h.calls.skillWrites, 0);
+  const search = edit(h, '[data-skill-query]', '不存在');
+  h.event(search, 'compositionstart');
+  h.clickMode('challenge');
+  assert.equal(h.query('[data-skill-query]').value, '');
+  assert.equal(h.query('.skill-reference').open, false);
+  await h.openSkills();
+  assert.ok(h.app.querySelectorAll('.skill-result').length > 1);
+  edit(h, '[data-skill-query]', '不存在');
+  assert.equal(h.query('[data-skill-results]').textContent, '沒有符合的技能。');
+});
+
+test('skill search releases other classes when a roster is selected', async t => {
+  const h = await open(t);
+  await h.openSkills();
+  const first = h.query('.skill-entry');
+  edit(h, '[data-skill-query]', '護盾');
+  edit(h, '[data-member]', 'DaB');
+  edit(h, '[data-skill-query]', '');
+  assertReference(h, ['DaB']);
+  const selected = h.query('.skill-result');
+  edit(h, '[data-member]', '');
+  assertReference(h);
+  assert.ok(selected.isConnected);
+  assert.notEqual(h.query('.skill-entry'), first);
 });
 
 test('first expansion creates only the selected class, and open rosters/search remain live', async t => {
@@ -553,41 +711,96 @@ test('New classes stay out of historical Buff snapshots without changing the liv
   assert.equal(parseCoreCatalog({ ...corePayloads, classes: historical }).classes.length, corePayloads.classes.length);
 });
 
+test('team input lookup keeps the first enabled name or code and is scoped to the loaded roster', () => {
+  const input = structuredClone(corePayloads);
+  const [first, second] = input.classes;
+  first.name = second.code;
+  second.name = '舊名稱';
+  input.classEffects.classes.reverse();
+  const override = input.classEffects.classes.find(role => role.classId === second.id);
+  override.challengeEffects = { resistanceReduction: 77 };
+  const catalog = parseCoreCatalog(input);
+  assert.equal(resolveTeamClass(catalog, ' ' + second.code.toLowerCase() + ' '), first);
+  assert.equal(resolveTeamClass(catalog, '舊名稱'), second);
+  const [a, b] = resolveSavedMembers(catalog, [second.code, '', '舊名稱'], 'challenge');
+  assert.equal(a.classId, first.id);
+  assert.equal(b.classId, second.id);
+  assert.equal(b.effects.resistanceReduction, 77);
+  const next = structuredClone(input);
+  next.classes[0].enabled = false;
+  const reloaded = parseCoreCatalog(next);
+  assert.equal(resolveTeamClass(reloaded, first.code), undefined);
+  assert.equal(resolveTeamClass(reloaded, second.code), next.classes[1]);
+  assert.equal(resolveTeamClass(catalog, second.code), first);
+});
+
+test('defense imports share team exclusions and do not evaluate unrelated damage bonuses', () => {
+  const member = { classId: 'a', classCode: 'A', effects: { defenseBreak: .2, defenseIgnoreAdditive: .03,
+    get critDamageAdditive() { throw new Error('unexpected damage calculation'); } } };
+  const input = { members: [member, member], options: [{ id: 'b', effects: { defenseBreak: .5 } }] };
+  const defense = calculateTeamDefense(input);
+  closeNumber(defense.defenseBreak, .6);
+  assert.equal(defense.defenseIgnoreAdditive, .03);
+  assert.deepEqual(defense.defenseContributions.map(row => [row.id, row.rate]),
+    [['class:a', .2], ['class:a', .03], ['loadout:b', .5]]);
+});
+
 test('All classes preserve default effects outside the documented balance corrections', () => {
   const catalog=parseCoreCatalog(corePayloads);
   assert.equal(corePayloads.classEffects.classes.length, catalog.classes.length);
-  assert.equal(catalog.classEffects.length, catalog.classes.length * 2);
-  for(const role of catalog.classes){const profiles=catalog.classEffects.filter(p=>p.classId===role.id);assert.equal(profiles.length,2);assert.deepEqual(profiles[0].effects,profiles[1].effects);assert.notEqual(profiles[0].effects,profiles[1].effects);assert.equal('estimatedDamageScore' in profiles[0],false);}
+  assert.equal(catalog.classProfiles.length, catalog.classes.length);
+  for (const role of catalog.classes) {
+    const profile = catalog.classProfiles.find(p => p.record === role);
+    assert.deepEqual(Object.keys(profile).sort(), ['challenge', 'record', 'single']);
+    assert.deepEqual(profile.single, profile.challenge);
+    assert.notEqual(profile.single, profile.challenge);
+  }
   assert.equal(corePayloads.classEffects.classes.filter(p=>p.challengeEffects).length,0);
   const changed={RM:['buff','debuff'],DaB:['mpRecoveryPerSecond'],PR:['buff','legacyCompositeBuff','mpRecoveryPerSecond','debuffCleanse'],BL:['actionSpeedMultiplicative'],NP:['mpRecoveryPerSecond'],LA:['buff','multiplicativeCritDamage','debuff','defenseIgnoreAdditive'],VI:['defenseBreak'],DN:['buff','critDamageAdditive'],LI:['buff','bossDamageAdditive'],AD:['buff','legacyCompositeBuff','bossDamageAdditive'],HE:['buff','legacyCompositeBuff','multiplicativeCritDamage'],CeL:['buff','legacyCompositeBuff']};
   const previousVariantEffects = {
     KE: { defenseBreak: .2, attackReduction: -.12 }, SH: { buff: .06 },
     ES: { shield: .15 }, MP: { defenseBreak: .196 },
   };
-  const projection = catalog.classEffects.map(p => {
-    const effects = { ...resolveSavedMembers(catalog, [p.code], p.mode)[0]?.effects, ...previousVariantEffects[p.code] };
-    if (p.code === 'DN') delete effects.shield;
-    if (p.code === 'MP') delete effects.magicalAttackReduction;
-    return { code: p.code, mode: p.mode, effects: Object.fromEntries(Object.entries(effects)
-      .filter(([key]) => !changed[p.code]?.includes(key)).sort(([a], [b]) => a.localeCompare(b))) };
-  }).sort((a, b) => (a.code + ':' + a.mode).localeCompare(b.code + ':' + b.mode));
+  const projection = catalog.classes.flatMap(({ code }) => ['single','challenge'].map(mode => {
+    const effects = { ...resolveSavedMembers(catalog, [code], mode)[0]?.effects, ...previousVariantEffects[code] };
+    if (code === 'DN') delete effects.shield;
+    if (code === 'MP') delete effects.magicalAttackReduction;
+    return { code, mode, effects: Object.fromEntries(Object.entries(effects)
+      .filter(([key]) => !changed[code]?.includes(key)).sort(([a], [b]) => a.localeCompare(b))) };
+  })).sort((a, b) => (a.code + ':' + a.mode).localeCompare(b.code + ':' + b.mode));
   assert.equal(createHash('sha256').update(JSON.stringify(projection)).digest('hex'),'f2b89089061ccf9be751acda2ee84a0c2e3e3afefe30ea7a53f7bef9f445fcd0');
-  for(const mode of ['single','challenge']){const fx=code=>catalog.classEffects.find(p=>p.code===code&&p.mode===mode).effects;
+  for(const mode of ['single','challenge']){const fx=code=>catalog.classProfiles.find(p=>p.record.code===code)[mode];
     closeNumber(fx('RM').debuff,.12);assert.equal('buff' in fx('RM'),false);assert.equal('mpRecoveryPerSecond' in fx('DaB'),false);closeNumber(fx('PR').mpRecoveryPerSecond,.05);assert.equal(fx('PR').buff,.179675);assert.equal(fx('PR').debuffCleanse,2);closeNumber(fx('BL').actionSpeedMultiplicative,.1);closeNumber(fx('NP').mpRecoveryPerSecond,.2);
     assert.equal(fx('LA').buff,.05);assert.equal(fx('LA').multiplicativeCritDamage,.05);assert.equal(fx('HE').multiplicativeCritDamage,.16);assert.equal(fx('LI').bossDamageAdditive,.08);closeNumber(fx('LA').debuff,.05);closeNumber(fx('LA').defenseIgnoreAdditive,.05);closeNumber(fx('LA').defenseBreak,.1);closeNumber(fx('VI').defenseBreak,.1925);
   }
+});
+
+test('class effect errors identify the editable field, and overrides remain separate from the source', () => {
+  const input = structuredClone(corePayloads);
+  const row = input.classEffects.classes[0];
+  delete row.effects;
+  assert.throws(() => parseCoreCatalog(input), error => error.message.includes(row.code + '.effects') && error.message.includes('{}'));
+  row.effects = { buff: .11 };
+  row.challengeEffects = { shield: .2 };
+  const { single, challenge } = parseCoreCatalog(input).classProfiles.find(p => p.record.id === row.classId);
+  assert.deepEqual(single, { buff: .11 });
+  assert.deepEqual(challenge, { shield: .2 });
+  single.buff = .3;
+  challenge.shield = 0;
+  assert.deepEqual(row.effects, { buff: .11 });
+  assert.deepEqual(row.challengeEffects, { shield: .2 });
 });
 
 test('Schema 2 rejects incompatible, duplicate, incomplete, unknown and non-finite class data', () => {
   const mutations=[p=>p.classEffects.schemaVersion=1,p=>p.classEffects.classes.push(p.classEffects.classes[0]),p=>p.classEffects.classes.pop(),p=>p.classEffects.classes[0].classId='unknown',p=>p.classEffects.classes[0].code='wrong',p=>p.classEffects.classes[0].effects.unknown=1,p=>p.classEffects.classes[0].effects.buff=NaN,p=>p.classEffects.classes[0].effects.buff=Infinity,p=>p.classEffects.classes[0].effects.defenseBreak=1.01,p=>p.classEffects.classes[0].effects.defenseBreak=-.01,p=>p.classEffects.classes[0].effects.superArmor=.5,p=>p.classEffects.classes[0].challengeEffects=null,p=>p.classEffects.classes[0].challengeEffects={buff:Infinity},p=>p.classes[1].code=p.classes[0].code];
   for(const mutate of mutations){const input=structuredClone(corePayloads);mutate(input);assert.throws(()=>parseCoreCatalog(input));}
   const input=structuredClone(corePayloads);input.classEffects.classes[0].effects.attackReduction=-.12;assert.doesNotThrow(()=>parseCoreCatalog(input),'retain existing negative attack-reduction semantics');
-  input.classEffects.classes[0].challengeEffects={};const catalog=parseCoreCatalog(input);assert.deepEqual(catalog.classEffects.find(p=>p.classId===input.classEffects.classes[0].classId&&p.mode==='challenge').effects,{},'empty override replaces the base');
+  input.classEffects.classes[0].challengeEffects={};const catalog=parseCoreCatalog(input);assert.deepEqual(catalog.classProfiles.find(p=>p.record.id===input.classEffects.classes[0].classId).challenge,{},'empty override replaces the base');
 });
 
 test('IM 20% Debuff and VI 19.25% defense use full precision in both modes and format only for display', async t => {
   const catalog=parseCoreCatalog(corePayloads);
-  const member=(code,mode)=>{const p=catalog.classEffects.find(p=>p.code===code&&p.mode===mode);return{classId:p.classId,classCode:p.code,effects:p.effects};};
+  const member=(code,mode)=>resolveSavedMembers(catalog,[code],mode)[0];
   for(const mode of ['single','challenge']){
     const common={mode,defense:{bossDamageReduction:catalog.parameters.bossDamageReduction,challengeBreakCoefficient:catalog.parameters.challengeBreakCoefficient}};
     const im=calculateTeam({...common,members:[member('IM',mode)]});closeNumber(im.debuffIncrease,.2);
@@ -600,12 +813,57 @@ test('IM 20% Debuff and VI 19.25% defense use full precision in both modes and f
   h.clickMode('challenge');edit(h,'[data-member][data-team="first"]','VI');const final=capture(h).results.at(-1),values=final.breakdown.find(e=>e.key==='defenseBreak').values;closeNumber(values[0],.1925);closeNumber(final.defenseBreak,1-values.reduce((remaining,value)=>remaining*(1-value),1));
 });
 
+test('homepage changes only refresh defense notes and leave team results and open details untouched', async t => {
+  const h = await open(t);
+  const notify = key => h.window.dispatchEvent(new h.window.StorageEvent('storage', { key }));
+  const storage = h.window.localStorage;
+  for (const mode of ['single', 'challenge']) {
+    h.clickMode(mode);
+    h.reset();
+    notify(stateKey);
+    assert.equal(h.calls.updateResults, 0);
+    edit(h, '[data-member]', 'LA');
+    const details = h.query('.calculation-details');
+    details.open = true;
+    h.event(details, 'toggle');
+    const breakdown = details.querySelector('.detail-grid');
+    assert.ok(breakdown);
+    const notes = () => [...h.app.querySelectorAll('#results .result-card .roster-note')];
+    assert.equal(notes().length, mode === 'single' ? 1 : 2);
+    const previous = notes()[0];
+    const original = h.query('#results').textContent;
+    storage.setItem(draftJournalKey, 'switching');
+    storage.setItem(stateKey, JSON.stringify({ mode }));
+    h.reset();
+    notify(draftJournalKey);
+    notify(stateKey);
+    assert.equal(notes()[0], previous);
+    storage.removeItem(draftJournalKey);
+    h.reset();
+    notify(draftJournalKey);
+    notify(stateKey);
+    await new Promise(resolve => h.window.setTimeout(resolve, 0));
+    // This harness lacks the homepage bridge, so the same zero-rate fallback returns.
+    assert.equal(h.query('#results').textContent, original);
+    const settled = notes()[0];
+    notify(null);
+    h.event(h.window, 'pageshow');
+    assert.equal(notes()[0], settled);
+    assert.equal(details.querySelector('.detail-grid'), breakdown);
+    assert.equal(h.calls.updateResults + h.calls.calculateTeam + h.calls.calculateChallenge, 0);
+    assert.equal(h.calls.storage, 0);
+    edit(h, '[data-member]', '');
+    assert.equal(notes().length, 0);
+    storage.removeItem(stateKey);
+  }
+});
+
 test('LA additive ignore is unique per source, independent of Buff/Debuff and dynamically evaluated',async t=>{
   closeNumber(calculateBeneficiaryDefenseGain(.087,.05,.915,.9601),.03698444627481265);
   for(const[e,l,b,d]of[[0,.05,0,0],[.087,.05,1,.9601],[0,0,0,.9601]])closeNumber(calculateBeneficiaryDefenseGain(e,l,b,d),0);
   assert.notEqual(calculateBeneficiaryDefenseGain(.087,.05,.915,.9601),calculateBeneficiaryDefenseGain(.2,.05,.915,.9601));
   for(const[e,l,b,d]of[[.98,.05,.5,.9],[0,.05,1,1],[NaN,.05,0,.9],[-.1,.05,0,.9]])assert.throws(()=>calculateBeneficiaryDefenseGain(e,l,b,d));
-  const catalog=parseCoreCatalog(corePayloads),profile=catalog.classEffects.find(p=>p.code==='LA'&&p.mode==='single'),member={classId:profile.classId,classCode:profile.code,effects:profile.effects};
+  const catalog=parseCoreCatalog(corePayloads),[member]=resolveSavedMembers(catalog,['LA'],'single');
   const one=calculateTeam({mode:'single',members:[member],damageBase:catalog.damageBase,defense:{bossDamageReduction:.9601}}),duplicate=calculateTeam({mode:'single',members:[member,member],damageBase:catalog.damageBase,defense:{bossDamageReduction:.9601}});closeNumber(one.defenseIgnoreAdditive,.05);assert.deepEqual(duplicate.breakdown,one.breakdown);closeNumber(one.defenseBreak,.1);closeNumber(one.totalDamageMultiplier,1.05*(235+7.5)/235*1.05/(1-.9601*.1));
   const challenge=calculateChallenge({firstTeam:{members:[member]},secondTeam:{members:[member]},damageBase:catalog.damageBase,defense:{challengeBreakCoefficient:.9601}});for(const r of Object.values(challenge))closeNumber(r.defenseIgnoreAdditive,.05);
   const h=await open(t);edit(h,'[data-member]','LA');assert.match(h.query('#results').textContent,/裝備無視防禦加算 \+5.00%/);assert.match(h.query('#results').textContent,/0% 試算/);assert.match(h.query('#results').textContent,/此項獨立表示，上方增益未包含此條。/);
@@ -669,6 +927,7 @@ test('Magazine Checkbox and Select update once, preserve focus and disabled draf
   assert.equal(info.textContent,'攻擊力 Buff +0.5%');
   h.reset();edit(h,'[data-option="'+id+'"]',true);h.event(box,'change');work(h,{calculateTeam:1,updateResults:1,storage:1,shell:0});assert.equal(level.disabled,false);
   level.focus();h.reset();edit(h,'[data-magazine-level="'+id+'"]',5);h.event(level,'change');work(h,{calculateTeam:1,updateResults:1,storage:1,shell:0});assert.equal(h.window.document.activeElement,level);assert.equal(h.query('[data-magazine-level="'+id+'"]'),level);
+  openBreakdowns(h, '.calculation-details');
   closeNumber(capture(h).results.at(-1).breakdown.find(e=>e.key==='buff').values[0],.2824);assert.match(h.query('.calculation-details').textContent,/支援彈匣I Lv.5 · NP/);assert.match(h.query('.calculation-details').textContent,/攻擊力 Buff 12.00% → 14.50%/);
   edit(h,'[data-option="'+id+'"]',false);assert.equal(level.disabled,true);assert.equal(level.value,'5');assert.equal(h.saved().optionsByTeam.single[id+'-level'],5);closeNumber(capture(h).results.at(-1).breakdown.find(e=>e.key==='buff').values[0],.2544);
   edit(h,'[data-option="'+id+'"]',true);closeNumber(capture(h).results.at(-1).breakdown.find(e=>e.key==='buff').values[0],.2824);
@@ -980,6 +1239,7 @@ test('The standalone damage panel precedes the roster and details use the same o
     assert.equal(panel.querySelectorAll('input:not(:disabled)').length, 2);
     assert.equal(panel.querySelector('#damage-basis-help').textContent, 'Boss 傷害請填面板值。若職業 Buff 已提高致命傷害或 Boss 傷害，請先扣除加成，避免重複計算。');
     assert.ok(h.app.querySelectorAll('.calculation-details').length > 0);
+    openBreakdowns(h, '.calculation-details');
     for (const details of h.app.querySelectorAll('.calculation-details')) {
       const rows = [...details.querySelectorAll('.detail-row > span')].map(row => row.textContent);
       assert.deepEqual(rows.slice(0, 4), ['Buff增幅', '致命傷害加算', 'Boss 傷害加算', 'Debuff增幅']);
@@ -1094,6 +1354,7 @@ test('The red top keeps its saved toggle and shows the raw bonus separately from
   assert.match(h.query(selector).closest('label').textContent, /百億紅套上衣／暴上/);
   edit(h, '[data-member][data-team="single"]', 'LA');
   edit(h, '[data-member][data-team="single"][data-member-index="1"]', 'HE');
+  openBreakdowns(h, '.calculation-details');
   const rows = () => [...h.app.querySelectorAll('.calculation-details .detail-row')];
   const row = label => rows().find(entry => entry.firstElementChild.textContent === label)?.textContent;
   assert.ok(row('基礎乘算暴傷').includes('LA +5% × HE +16% × 百億紅套上衣／暴上 +10%'));
@@ -1269,7 +1530,7 @@ test('Confirmed converted-only reference skills are marked once and have no togg
     assert.equal(catalog.classSkillVersions.has(code), false);
     for (const mode of ['single', 'challenge']) {
       const [member] = resolveSavedMembers(catalog, [code], mode);
-      assert.deepEqual(member.effects, catalog.classEffects.find(profile => profile.code === code && profile.mode === mode).effects);
+      assert.deepEqual(member.effects, catalog.classProfiles.find(p => p.record.code === code)[mode]);
     }
   }
 });

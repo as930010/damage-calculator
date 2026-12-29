@@ -1,5 +1,7 @@
 import { iceSlots } from './series-order.ts';
-import { isThreeSetIceCandidate, rankIceRecommendations, searchIce } from './search.ts';
+import { isThreeSetIceCandidate, rankIceRecommendations, searchIce, withSelections } from './search.ts';
+import { projectDamage } from '../../../frontend/projection.ts';
+import { attributeDifferences } from './attribute-differences.ts';
 import type { IceResult, IceSearchResult, IceStrategyMetrics } from './search.ts';
 import type { GameData } from '../../../frontend/data.ts';
 import type { LoadoutState } from '../../../frontend/state.ts';
@@ -47,6 +49,16 @@ self.addEventListener('message', async (event: MessageEvent<{
     const first = await run('A');
     a = first.result;
     const second = await run('C');
+    // Compute display-only differences once, after both strategies agree on the final ranks.
+    const { data, state, externalDefenseBreakRate = 0, defenseIgnoreAdditive = 0 } = event.data;
+    const project = (loadout: LoadoutState) => projectDamage(data, loadout, externalDefenseBreakRate, defenseIgnoreAdditive);
+    let baseline: ReturnType<typeof project> | undefined;
+    for (const group of merged) for (const item of group.alternatives ?? [group]) {
+      if (item.isBaseline) continue;
+      baseline ??= project(state);
+      const outfit = withSelections(state, item.choices, item.seriesIds, data.rightIceSets.selectionFields);
+      item.attributeChanges = attributeDifferences(data, state.Job, baseline, project(outfit)).join('、');
+    }
     const result: IceSearchResult = { ...second.result, results: merged,
       evaluated: a.evaluated + second.result.evaluated,
       budgetUsed: a.budgetUsed + second.result.budgetUsed,

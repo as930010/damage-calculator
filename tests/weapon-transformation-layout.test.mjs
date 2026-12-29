@@ -6,12 +6,22 @@ import { projectDamage } from '../dist/frontend/projection.js';
 import { parseState } from '../dist/frontend/state.js';
 import { parseLoadoutJson, serializeLoadout } from '../dist/frontend/loadout-transfer.js';
 import { gameData, sample } from './loadout-evaluation-harness.mjs';
-import { uiPage } from './ui-update-harness.mjs';
+import { openInspectorSection, uiPage } from './ui-update-harness.mjs';
 
 test('武器變換的四組屬性和數值依序使用共用容器格線', async t => {
   const page = await uiPage(parseState(JSON.stringify(sample)), null);
   t.after(() => page.dom.window.close());
-  const grid = page.dom.window.document.querySelector('#inspector .weapon-transformation-grid');
+  const { document } = page.dom.window;
+  const before = page.readState();
+  assert.equal(document.querySelector('#inspector .weapon-transformation-grid, #inspector .weapon-engraving-row'), null);
+  const section = openInspectorSection(document, '武器變換');
+  const grid = document.querySelector('#inspector .weapon-transformation-grid');
+  section.open = false;
+  openInspectorSection(document, '武器變換');
+  assert.equal(section.querySelector('.weapon-transformation-grid'), grid);
+  assert.equal(section.querySelectorAll('.weapon-transformation-grid').length, 1);
+  assert.equal(document.querySelector('#inspector .weapon-engraving-row'), null);
+  assert.deepEqual(page.readState(), before);
   assert.ok(grid.matches('.editor-section-body > .attribute-value-grid'));
   assert.deepEqual([...grid.children].map(field => field.dataset.fieldId),
     gameData.transformations.slots.flatMap(slot => [slot.choiceField, slot.valueField]));
@@ -23,6 +33,7 @@ test('weapon transformations accept repeated unrelated effects and retain visibl
   const page = await uiPage(original, null);
   t.after(() => page.dom.window.close());
   const { document, Event } = page.dom.window;
+  openInspectorSection(document, '武器變換');
   const picker = id => document.querySelector(`.weapon-transformation-grid [data-field-id="${id}"]`);
   function choices(field) {
     const input = picker(field).querySelector('input');
@@ -92,5 +103,6 @@ test('an unselected historical weapon transformation remains blank', async t => 
   const page = await uiPage(original, null);
   t.after(() => page.dom.window.close());
   assert.equal(page.readState().values[slot.choiceField], undefined);
+  openInspectorSection(page.dom.window.document, '武器變換');
   assert.equal(page.dom.window.document.querySelector(`[data-field-id="${slot.choiceField}"] input`).value, '');
 });

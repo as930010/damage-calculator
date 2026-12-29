@@ -226,18 +226,36 @@ test('delayed transfer preserves export intent and newer imports win while core 
 test('Buff production matches source single/challenge HTML and keeps skills lazy, cached and isolated from calculation', async () => {
   const source = await buffPage(), page = await buffPage({ production: true });
   try {
-    assert.equal(page.requests.length, 5); assert.ok(!page.requests.some(path => path.startsWith('skill-reference')));
+    assert.equal(page.requests.length, 1);
+    assert.match(page.requests[0], /^team-data\.[a-f0-9]{16}\.json$/);
+    assert.ok(!page.requests.some(path => path.startsWith('skill-reference')));
     assert.equal(page.query('[data-skill-results]').childElementCount, 0);
     for (const name of ['configuredSingle', 'configuredChallenge']) {
       scenarios[name](source); scenarios[name](page);
       assert.equal(capture(page).resultHtmlHash, capture(source).resultHtmlHash);
       assert.deepEqual(page.saved(), source.saved());
+      for (const open of [true, false]) {
+        for (const target of [source, page]) {
+          const results = target.query('#results');
+          for (const detail of results.querySelectorAll('details')) {
+            detail.open = open;
+            target.event(detail, 'toggle');
+          }
+          const cards = results.querySelectorAll('.result-card').length;
+          assert.ok(cards > 0);
+          for (const grid of ['.control-time-grid', '.detail-grid']) {
+            assert.equal(results.querySelectorAll(grid).length, open ? cards : 0);
+          }
+        }
+        assert.equal(page.query('#results').innerHTML, source.query('#results').innerHTML);
+      }
     }
     const before = page.query('#results').innerHTML, saved = page.saved();
     await source.openSkills(); await page.openSkills();
     assert.equal(capture(page).skillHtmlHash, capture(source).skillHtmlHash);
-    assert.equal(page.requests.length, 6);
-    page.setSkillsOpen(false); await page.openSkills(); assert.equal(page.requests.length, 6);
+    assert.equal(page.requests.length, 2);
+    assert.match(page.requests[1], /^skill-reference\.[a-f0-9]{16}\.json$/);
+    page.setSkillsOpen(false); await page.openSkills(); assert.equal(page.requests.length, 2);
     const search = page.query('[data-skill-query]'); search.value = '傷害'; page.event(search);
     assert.equal(page.query('#results').innerHTML, before); assert.deepEqual(page.saved(), saved);
   } finally { source.close(); page.close(); }
@@ -266,6 +284,7 @@ test('production transformation score follows the active loadout and keeps simul
   const workspace = document.querySelector('#score-workspace');
   const savedKey = 'dab-loadout-v1';
   const active = JSON.stringify(sample);
+  let requests = 0;
   try {
     localStorage.setItem('dab-baseline-v1', active);
     const runtime = await createRuntime({ dom, instrument: false, globals: {
@@ -273,21 +292,41 @@ test('production transformation score follows the active loadout and keeps simul
       fetch: async url => {
         const asset = new URL(url, document.baseURI);
         assert.ok(asset.href.startsWith(base + 'data/game-data.'));
+        requests++;
         return { ok: true, json: async () => JSON.parse(await readFile(join(dir, asset.href.slice(base.length)), 'utf8')) };
       },
     } });
     const entry = document.querySelector('script[type="module"]').src.slice(base.length);
     await runtime.load('site-dist/' + entry);
     await waitFor(() => workspace.hidden, 'a saved comparison baseline alone cannot be scored');
+    assert.equal(requests, 0);
+    const scoringModules = () => runtime.loadedFiles().filter(path => path.includes('/ice-loadout-'));
+    assert.equal(scoringModules().length, 0);
+    localStorage.setItem(savedKey, active);
+    dom.window.dispatchEvent(new StorageEvent('storage', { key: savedKey }));
+    assert.equal(requests, 1);
+    localStorage.removeItem(savedKey);
+    dom.window.dispatchEvent(new StorageEvent('storage', { key: savedKey }));
+    await waitFor(() => !document.querySelector('#reload-loadout').disabled, 'first game data request finishes');
+    assert.ok(workspace.hidden, 'a loadout removed during loading must not reappear');
+    assert.match(document.querySelector('#loadout-status').textContent, /尚未取得/);
     localStorage.setItem(savedKey, active);
     document.querySelector('#reload-loadout').click();
     await waitFor(() => !workspace.hidden, 'load the saved active equipment');
+    assert.equal(scoringModules().length, 1);
     localStorage.setItem(savedKey, JSON.stringify({ ...sample, transcendenceSkillDamageSharePct: 96.01 }));
     document.querySelector('#reload-loadout').click();
     assert.match(document.querySelector('#loadout-status').textContent, /強烈 3\.99%／超越 96\.01%/);
     localStorage.setItem(savedKey, active);
     document.querySelector('#reload-loadout').click();
     const current = () => document.querySelector('.score-verdict strong').textContent;
+    const originalVerdict = document.querySelector('.score-verdict');
+    document.querySelector('[data-mode="weapon"]').click();
+    assert.equal(document.querySelector('.score-verdict'), originalVerdict, 'reselecting the active tab keeps the simulation intact');
+    const firstOption = document.querySelector('[data-choice] option');
+    document.querySelector('#reload-loadout').click();
+    assert.equal(document.querySelector('.score-verdict'), originalVerdict, 'unchanged reload keeps the rating');
+    assert.equal(document.querySelector('[data-choice] option'), firstOption);
     assert.match(document.querySelector('#score-output').textContent, /變換分數/);
     assert.ok(document.querySelector('.score-grade').textContent.trim());
     assert.match(document.querySelector('#score-bounds').textContent, /最低收益參考（四條）/);
@@ -296,38 +335,55 @@ test('production transformation score follows the active loadout and keeps simul
     assert.match(document.querySelector('#loadout-status').textContent, /不含武器變換攻擊力等級/);
     assert.equal(document.querySelector('a[href="../"]:not(.site-tabs a)'), null);
     const choices = [...document.querySelector('[data-choice]').options].slice(1);
+    const cards = [...document.querySelectorAll('#roll-comparisons details.roll-card')];
+    const { rules } = gameData.transformations;
+    assert.equal(cards.length, rules.length);
+    assert.ok(cards.every(card => !card.open && !card.querySelector('table')));
+    cards[0].open = true;
+    cards[0].dispatchEvent(new Event('toggle'));
+    assert.equal(document.querySelectorAll('#roll-comparisons table').length, 1);
+    const toggleAll = document.querySelector('#roll-toggle');
+    toggleAll.click();
     const tables = [...document.querySelectorAll('#roll-comparisons table')];
-    assert.equal(tables.length, 14);
-    assert.deepEqual(tables.map(table => table.caption.textContent), gameData.transformations.rules.map(rule => rule.label));
-    for (const table of tables) {
+    assert.equal(tables.length, rules.length);
+    assert.deepEqual(tables.map(table => table.caption.textContent), rules.map(rule => rule.label));
+    for (const [index, table] of tables.entries()) {
+      const rule = rules[index];
       const card = table.closest('details.roll-card');
-      assert.equal(card.open, false);
+      assert.equal(card.dataset.rollChoice, rule.choice);
+      assert.equal(card.open, true);
       const best = Math.max(...Array.from(table.tBodies[0].rows, row => Number.parseFloat(row.cells[1].textContent)));
       assert.equal(card.querySelector('summary strong').textContent, best.toFixed(2) + '%');
       assert.equal(table.querySelectorAll('th[scope="col"]').length, 2);
-      assert.equal(table.tBodies[0].rows.length, 8);
-      for (const row of table.tBodies[0].rows) assert.match(row.cells[1].textContent, /^-?\d+\.\d{2}%$/);
+      const rows = table.tBodies[0].rows;
+      assert.equal(rows.length, 1 + Math.round((rule.maxRoll - rule.minRoll) / rule.step));
+      const digits = String(rule.step).split('.')[1]?.length ?? 0;
+      for (const [i, row] of [...rows].entries()) {
+        assert.equal(row.cells[0].textContent, (rule.maxRoll - i * rule.step).toFixed(digits) + (rule.valueMultiplier === 1 ? '' : '%'));
+        assert.match(row.cells[1].textContent, /^-?\d+\.\d{2}%$/);
+      }
     }
-    assert.equal(tables[5].tBodies[0].rows[0].cells[0].textContent, '13');
-    assert.equal(tables[13].tBodies[0].rows[0].cells[0].textContent, '8.0%');
+    toggleAll.click();
+    assert.ok(cards.every(card => !card.open && !card.querySelector('table')));
     assert.equal(choices.find(option => option.value === '技能傷害%').text, '所有技能傷害');
     const initial = current();
     const preview = document.querySelector('#score-preview');
     assert.equal(preview.querySelector('strong').textContent, initial);
-    tables[0].closest('details').open = true;
+    cards[0].open = true;
+    cards[0].dispatchEvent(new Event('toggle'));
+    assert.equal(cards[0].querySelector('table').outerHTML, tables[0].outerHTML);
     const filter = document.querySelector('#roll-filter');
     const boxes = [...filter.querySelectorAll('input')];
-    assert.equal(boxes.length, 14);
+    assert.equal(boxes.length, rules.length);
     assert.ok(boxes.every(box => box.checked));
     boxes.slice(0, -1).forEach(box => { box.checked = false; });
     boxes[0].dispatchEvent(new Event('change', { bubbles: true }));
-    assert.match(document.querySelector('#roll-filter-status').textContent, /1／14/);
-    assert.deepEqual([...document.querySelectorAll('#roll-comparisons .roll-card:not([hidden]) table')], [tables.at(-1)]);
-    const toggleAll = document.querySelector('#roll-toggle');
-    const cards = tables.map(table => table.closest('details'));
+    assert.equal(document.querySelector('#roll-filter-status').textContent, `已選 1／${rules.length}`);
+    assert.equal(document.querySelectorAll('#roll-comparisons table').length, 0);
     toggleAll.click();
     assert.equal(toggleAll.textContent, '全部收合');
     assert.deepEqual(cards.filter(card => card.open), [cards[0], cards.at(-1)]);
+    assert.deepEqual([...document.querySelectorAll('#roll-comparisons table')].map(table => table.outerHTML), [tables.at(-1).outerHTML]);
     toggleAll.click();
     assert.deepEqual(cards.filter(card => card.open), [cards[0]]);
     boxes.at(-1).checked = false;
@@ -337,18 +393,32 @@ test('production transformation score follows the active loadout and keeps simul
     assert.equal(localStorage.getItem(savedKey), active);
     boxes.forEach(box => { box.checked = true; });
     boxes[0].dispatchEvent(new Event('change', { bubbles: true }));
-    assert.equal(document.querySelectorAll('#roll-comparisons .roll-card:not([hidden])').length, 14);
+    assert.equal(document.querySelectorAll('#roll-comparisons .roll-card:not([hidden])').length, rules.length);
+    assert.equal(cards[0].querySelector('table').outerHTML, tables[0].outerHTML);
     toggleAll.click();
     assert.ok(cards.every(card => card.open));
+    const disclosure = document.querySelector('#roll-disclosure');
+    disclosure.open = false;
+    disclosure.dispatchEvent(new Event('toggle'));
+    assert.ok(cards.every(card => card.open && !card.querySelector('table')));
+    disclosure.open = true;
+    disclosure.dispatchEvent(new Event('toggle'));
+    assert.deepEqual(cards.map(card => card.querySelector('table').outerHTML), tables.map(table => table.outerHTML));
     toggleAll.click();
     assert.ok(cards.every(card => !card.open));
     cards[0].open = true;
-    const disclosure = document.querySelector('#roll-disclosure');
     disclosure.open = false;
     for (let i = 0; i < 4; i++) {
       const choice = document.querySelector(`[data-choice="${i}"]`);
+      const untouched = document.querySelector(`[data-roll="${(i + 1) % 4}"] option`);
       choice.value = '無關傷害';
       choice.dispatchEvent(new Event('change', { bubbles: true }));
+      assert.ok(untouched.isConnected, 'other tier options remain mounted');
+      const selected = [...document.querySelectorAll('[data-choice]')].map(input => input.value);
+      for (const [index, control] of [...document.querySelectorAll('[data-choice]')].entries()) {
+        const available = rules.filter(rule => rule.choice === selected[index] || !selected.includes(rule.choice));
+        assert.deepEqual([...control.options].map(option => option.value), ['', ...available.map(rule => rule.choice), '無關傷害']);
+      }
       assert.ok(document.querySelector(`[data-roll="${i}"]`).disabled);
       assert.equal(document.querySelector(`[data-roll="${i}"]`).options.length, 1);
     }
@@ -365,6 +435,8 @@ test('production transformation score follows the active loadout and keeps simul
     assert.equal([...document.querySelector('[data-choice="1"]').options].find(option => option.value === '技能傷害%'), undefined);
     document.querySelector('[data-roll="0"]').value = '13';
     document.querySelector('[data-roll="0"]').dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal(document.querySelector('[data-roll="0"]').value, '13');
+    assert.equal(document.querySelector('[data-roll="0"] option[value=""]'), null);
     const duplicate = document.querySelector('[data-choice="1"]');
     duplicate.add(new dom.window.Option('所有技能傷害', '技能傷害%')); duplicate.value = '技能傷害%'; duplicate.dispatchEvent(new Event('change', { bubbles: true }));
     assert.equal(duplicate.value, '');
@@ -373,12 +445,26 @@ test('production transformation score follows the active loadout and keeps simul
     assert.equal(disclosure.open, false);
     assert.equal(preview.hidden, false);
     assert.equal(document.querySelector('details.roll-card').open, true);
+    assert.equal(document.querySelectorAll('#roll-comparisons table').length, 0);
+    disclosure.open = true;
+    disclosure.dispatchEvent(new Event('toggle'));
+    assert.equal(document.querySelector('details.roll-card table').outerHTML, tables[0].outerHTML);
     assert.equal(current(), initial);
     assert.equal(localStorage.getItem(savedKey), active);
     const roll = document.querySelector('[data-roll="0"]');
+    const verdict = document.querySelector('.score-verdict');
+    const otherOptions = [...document.querySelector('[data-choice="1"]').options];
     roll.value = '8';
     roll.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.ok(otherOptions.length && otherOptions.every(option => option.isConnected));
     assert.notEqual(current(), initial);
+    assert.equal(document.querySelector('.score-verdict'), verdict);
+    assert.equal(preview.querySelector('strong').textContent, current());
+    const observer = new dom.window.MutationObserver(() => {});
+    observer.observe(document.querySelector('#score-output'), { childList: true, subtree: true, characterData: true });
+    roll.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal(observer.takeRecords().length, 0, '相同檔位的重複事件不刷新評分');
+    observer.disconnect();
     assert.equal(localStorage.getItem(savedKey), active);
     const changed = { ...sample, Job: 'KE', values: { ...sample.values, 'Weapon.ENHC': 'Lv.13' } };
     localStorage.setItem(savedKey, JSON.stringify(changed));
@@ -386,27 +472,59 @@ test('production transformation score follows the active loadout and keeps simul
     assert.match(document.querySelector('#loadout-status').textContent, /KE.*\+13.*不含武器變換攻擊力等級/);
     assert.notEqual(current(), initial);
     assert.equal(document.querySelector('[data-roll="0"]').value, '13');
-    const highest = index => document.querySelectorAll('#roll-comparisons table')[index].tBodies[0].rows[0].cells[1].textContent;
+    const highest = statKey => {
+      const index = rules.findIndex(rule => rule.statKey === statKey && !rule.scaleByEnhancement);
+      assert.notEqual(index, -1, statKey);
+      const card = document.querySelectorAll('#roll-comparisons .roll-card')[index];
+      card.open = true;
+      card.dispatchEvent(new Event('toggle'));
+      return card.querySelector('table').tBodies[0].rows[0].cells[1].textContent;
+    };
     changed.transcendenceSkillDamageSharePct = 0;
     changed.values['Stage.BossDEF'] = 0;
     localStorage.setItem(savedKey, JSON.stringify(changed));
     document.querySelector('#reload-loadout').click();
-    assert.equal(highest(11), '0.00%');
-    assert.equal(highest(13), '0.00%');
-    assert.ok(parseFloat(highest(10)) > 0);
+    assert.equal(highest('transcendenceSkillDamagePct'), '0.00%');
+    assert.equal(highest('defenseIgnorePct'), '0.00%');
+    assert.ok(parseFloat(highest('strongSkillDamagePct')) > 0);
+    const defenseCard = cards[rules.findIndex(rule => rule.statKey === 'defenseIgnorePct' && !rule.scaleByEnhancement)];
+    const heading = defenseCard.querySelector('summary');
+    const firstGain = defenseCard.querySelector('tbody tr td:last-child');
+    heading.focus();
     changed.transcendenceSkillDamageSharePct = 100;
     changed.values['Stage.BossDEF'] = 80;
     localStorage.setItem(savedKey, JSON.stringify(changed));
     dom.window.dispatchEvent(new StorageEvent('storage', { key: savedKey }));
-    assert.equal(highest(10), '0.00%');
-    assert.ok(parseFloat(highest(11)) > 0);
-    assert.ok(parseFloat(highest(13)) > 0);
+    assert.equal(document.activeElement, heading);
+    assert.ok(firstGain.isConnected);
+    assert.ok(parseFloat(firstGain.textContent) > 0);
+    assert.equal(heading.querySelector('strong').textContent, firstGain.textContent);
+    assert.equal(highest('strongSkillDamagePct'), '0.00%');
+    assert.ok(parseFloat(highest('transcendenceSkillDamagePct')) > 0);
+    assert.ok(parseFloat(highest('defenseIgnorePct')) > 0);
+    const equipmentRate = () => document.querySelector('.defense-summary-values strong').textContent;
+    const savedEquipmentRate = equipmentRate();
+    assert.notEqual(savedEquipmentRate, '—');
+    localStorage.setItem(savedKey, '{');
+    dom.window.dispatchEvent(new StorageEvent('storage', { key: savedKey }));
+    document.querySelector('[data-mode="armor"]').click();
+    assert.ok(workspace.hidden);
+    assert.match(document.querySelector('#loadout-status').textContent, /無法解析/);
+    assert.equal(equipmentRate(), '—');
+    document.querySelector('[data-mode="weapon"]').click();
+    localStorage.setItem(savedKey, JSON.stringify(changed));
+    dom.window.dispatchEvent(new StorageEvent('storage', { key: savedKey }));
+    assert.ok(!workspace.hidden);
+    assert.equal(equipmentRate(), savedEquipmentRate);
     localStorage.removeItem(savedKey);
     dom.window.dispatchEvent(new StorageEvent('storage', { key: savedKey }));
     assert.ok(workspace.hidden);
+    assert.equal(equipmentRate(), '—');
+    assert.equal(document.querySelectorAll('#roll-comparisons table').length, 0);
     assert.match(document.querySelector('#loadout-status').textContent, /尚未取得/);
     assert.equal(document.querySelector('#loadout-status a').getAttribute('href'), '../');
     assert.equal(localStorage.getItem('dab-baseline-v1'), active);
+    assert.equal(requests, 1, 'all subsequent loadout changes reuse the loaded data');
   } finally { dom.window.close(); }
 });
 
@@ -417,7 +535,7 @@ test('four source and production pages retain unique metadata and current footer
   const newest = JSDOM.fragment(await readFile(join(root, 'index.html'), 'utf8')).querySelector('.site-release-list > li');
   const version = newest.querySelector('strong').textContent;
   const date = newest.querySelector('time').dateTime;
-  assert.match(version, /^v\d+\.\d{2}\.\d{2}$/);
+  assert.match(version, /^v\d+\.\d{2}\.\d{2,3}$/);
   assert.match(date, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(new Date(date).toISOString().slice(0, 10), date);
   assert.equal(newest.querySelector('time').textContent, date);
@@ -486,6 +604,12 @@ test('release history preserves published entries and prepends new versions with
     try {
       const list = dom.window.document.querySelector('ol.site-release-list');
       assert.ok(list);
+      if (path === 'site-dist/index.html') {
+        for (const item of [list, ...list.children]) {
+          assert.ok(![...item.childNodes].some(node => node.nodeType === 3 && /^[\t\n\r ]+$/.test(node.data)),
+            '建置後的更新清單不保留項目間的排版空白節點');
+        }
+      }
       const allEntries = [...list.children].map(li => [
         li.querySelector('strong').textContent, li.querySelector('time').dateTime, li.querySelector('p').textContent,
       ]);

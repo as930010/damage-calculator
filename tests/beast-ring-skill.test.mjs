@@ -12,7 +12,7 @@ import { exportWorkingLoadout, parseLoadoutJson, serializeLoadout } from '../dis
 import { projectDamage } from '../dist/frontend/projection.js';
 import { normalizeOptionalEffectValues, parseState } from '../dist/frontend/state.js';
 import { gameData, sample } from './loadout-evaluation-harness.mjs';
-import { uiPage } from './ui-update-harness.mjs';
+import { openStatCards, uiPage } from './ui-update-harness.mjs';
 
 const armor = beastArmorSkillFields;
 const [first, second] = beastRingSkills;
@@ -186,6 +186,7 @@ test('both ring editors preserve section order, history and saved rolls independ
       ['固定效果', '精靈石', '迷鏡變換', ...skills]);
     assert.equal(document.querySelector('#inspector .beast-mirror-grid').closest('details').dataset.disclosureKey, 'inspector:' + id + ':迷鏡效果');
   }
+  openStatCards(page);
   assert.match(document.querySelector('#results').textContent, /聖獸迷鏡變換/);
   const firstButton = document.querySelector('[data-beast-slot-id="ring-one"]');
   const completion = firstButton.dataset.configuration;

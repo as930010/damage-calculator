@@ -3,186 +3,27 @@
   "catalogs": [
     {
       "id": "option-catalog-f86b43489660",
-      "options": [
-        {
-          "value": "攻擊力+40"
-        },
-        {
-          "value": "攻擊力+80"
-        },
-        {
-          "value": "攻擊力+120"
-        },
-        {
-          "value": "攻擊力+160"
-        },
-        {
-          "value": "攻擊力+200"
-        },
-        {
-          "value": "雙攻+0.6%"
-        },
-        {
-          "value": "雙攻+1.2%"
-        },
-        {
-          "value": "雙攻+1.8%"
-        },
-        {
-          "value": "雙攻+2.4%"
-        },
-        {
-          "value": "雙攻+3%"
-        },
-        {
-          "value": "Boss傷害+1%"
-        },
-        {
-          "value": "Boss傷害+2%"
-        },
-        {
-          "value": "Boss傷害+3%"
-        },
-        {
-          "value": "Boss傷害+4%"
-        },
-        {
-          "value": "Boss傷害+5%"
-        },
-        {
-          "value": "無關傷害"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-88ecb3d3a560",
-      "options": [
-        {
-          "value": "雙攻%"
-        },
-        {
-          "value": "兩極化%"
-        },
-        {
-          "value": "致命傷害%"
-        },
-        {
-          "value": "Boss傷害%"
-        },
-        {
-          "value": "超越技傷%"
-        },
-        {
-          "value": "所有技能傷害%"
-        },
-        {
-          "value": "無視防禦%"
-        },
-        {
-          "value": "致命一擊%"
-        },
-        {
-          "value": "極大化%"
-        },
-        {
-          "value": "無關傷害"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-7d1f8d30c649",
-      "options": [
-        {
-          "value": "雙攻%"
-        },
-        {
-          "value": "兩極化%"
-        },
-        {
-          "value": "致命傷害%"
-        },
-        {
-          "value": "所有技能傷害%"
-        },
-        {
-          "value": "無視防禦%"
-        },
-        {
-          "value": "其他"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-21e473c1c44f",
-      "options": [
-        {
-          "value": "致命一擊"
-        },
-        {
-          "value": "極大化"
-        },
-        {
-          "value": "其他"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-6fa7e8aa123a",
-      "options": [
-        {
-          "value": "雙攻% × 強化"
-        },
-        {
-          "value": "攻擊力等級 × 強化"
-        },
-        {
-          "value": "技能傷害% × 強化"
-        },
-        {
-          "value": "致命傷害% × 強化"
-        },
-        {
-          "value": "雙攻%"
-        },
-        {
-          "value": "致命傷害%"
-        },
-        {
-          "value": "Boss傷害%"
-        },
-        {
-          "value": "兩極化%"
-        },
-        {
-          "value": "超越技傷%"
-        },
-        {
-          "value": "技能傷害%"
-        },
-        {
-          "value": "流血%"
-        },
-        {
-          "value": "攻擊力等級"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-5ed6c4802af7",
-      "options": [
-        {
-          "value": "米色"
-        },
-        {
-          "value": "紫色"
-        },
-        {
-          "value": "綠色"
-        },
-        {
-          "value": "藍色"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-eb9040276ce5",
@@ -221,23 +62,7 @@
     },
     {
       "id": "option-catalog-a71dcb0f0e70",
-      "options": [
-        {
-          "value": "攻擊力+1%"
-        },
-        {
-          "value": "所有技能傷害+1%"
-        },
-        {
-          "value": "致命一擊+3%"
-        },
-        {
-          "value": "極大化+3%"
-        },
-        {
-          "value": "無關傷害"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-1bf0bfe45d3e",
@@ -325,45 +150,15 @@
     },
     {
       "id": "option-catalog-1ffd50e6c0ac",
-      "options": [
-        {
-          "value": "超越技傷%"
-        },
-        {
-          "value": "Boss傷害%"
-        },
-        {
-          "value": "無關傷害"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-d3b938610e58",
-      "options": [
-        {
-          "value": "超越技傷%"
-        },
-        {
-          "value": "其他"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-f7853015a33f",
-      "options": [
-        {
-          "value": "攻擊力+5.5%"
-        },
-        {
-          "value": "攻擊力+6%"
-        },
-        {
-          "value": "攻擊力等級+7"
-        },
-        {
-          "value": "攻擊力等級+8"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-8c8ef2e12ca3",
@@ -384,29 +179,7 @@
     },
     {
       "id": "option-catalog-a7da0a6a7424",
-      "options": [
-        {
-          "value": "流血%"
-        },
-        {
-          "value": "兩極化%"
-        },
-        {
-          "value": "強者%"
-        },
-        {
-          "value": "排熱%"
-        },
-        {
-          "value": "雙攻%"
-        },
-        {
-          "value": "超越技傷%"
-        },
-        {
-          "value": "Boss傷害%"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-c4c9d626d9e6",
@@ -433,355 +206,35 @@
     },
     {
       "id": "option-catalog-ff7fcde60871",
-      "options": [
-        {
-          "value": "無視防禦%"
-        },
-        {
-          "value": "所有技能傷害%"
-        },
-        {
-          "value": "Boss傷害%"
-        },
-        {
-          "value": "致命傷害%"
-        },
-        {
-          "value": "雙攻%"
-        },
-        {
-          "value": "兩極化%"
-        },
-        {
-          "value": "適應力%"
-        },
-        {
-          "value": "100%血殺%"
-        },
-        {
-          "value": "流血%"
-        },
-        {
-          "value": "致命一擊%"
-        },
-        {
-          "value": "極大化%"
-        },
-        {
-          "value": "無關傷害"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-64b257d9bcf4",
-      "options": [
-        {
-          "value": "致命一擊+1%"
-        },
-        {
-          "value": "致命一擊+1.5%"
-        },
-        {
-          "value": "致命一擊+2%"
-        },
-        {
-          "value": "極大化+1%"
-        },
-        {
-          "value": "極大化+1.5%"
-        },
-        {
-          "value": "極大化+2%"
-        },
-        {
-          "value": "所有技能傷害+0.5%"
-        },
-        {
-          "value": "無關傷害"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-91e87fc4ab46",
-      "options": [
-        {
-          "value": "所有技能傷害+0.6%"
-        },
-        {
-          "value": "所有技能傷害+1.2%"
-        },
-        {
-          "value": "所有技能傷害+1.8%"
-        },
-        {
-          "value": "所有技能傷害+2.4%"
-        },
-        {
-          "value": "所有技能傷害+3%"
-        },
-        {
-          "value": "所有技能傷害+0.6%"
-        },
-        {
-          "value": "致命傷害+1.2%"
-        },
-        {
-          "value": "致命傷害+1.8%"
-        },
-        {
-          "value": "致命傷害+2.4%"
-        },
-        {
-          "value": "致命傷害+3%"
-        },
-        {
-          "value": "強者+0.6%"
-        },
-        {
-          "value": "強者+1.2%"
-        },
-        {
-          "value": "強者+1.8%"
-        },
-        {
-          "value": "強者+2.4%"
-        },
-        {
-          "value": "強者+3%"
-        },
-        {
-          "value": "排熱+0.6%"
-        },
-        {
-          "value": "排熱+1.2%"
-        },
-        {
-          "value": "排熱+1.8%"
-        },
-        {
-          "value": "排熱+2.4%"
-        },
-        {
-          "value": "排熱+3%"
-        },
-        {
-          "value": "無關傷害"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-e68237ce7fa2",
-      "options": [
-        {
-          "value": "致命傷害+1%"
-        },
-        {
-          "value": "致命傷害+2%"
-        },
-        {
-          "value": "致命傷害+3%"
-        },
-        {
-          "value": "致命傷害+4%"
-        },
-        {
-          "value": "致命傷害+5%"
-        },
-        {
-          "value": "適應力+1%"
-        },
-        {
-          "value": "適應力+2%"
-        },
-        {
-          "value": "適應力+3%"
-        },
-        {
-          "value": "Boss傷害+1%"
-        },
-        {
-          "value": "Boss傷害+2%"
-        },
-        {
-          "value": "Boss傷害+3%"
-        },
-        {
-          "value": "Boss傷害+4%"
-        },
-        {
-          "value": "Boss傷害+5%"
-        },
-        {
-          "value": "Boss傷害+6%"
-        },
-        {
-          "value": "Boss傷害+7%"
-        },
-        {
-          "value": "Boss傷害+8%"
-        },
-        {
-          "value": "Boss傷害+9%"
-        },
-        {
-          "value": "Boss傷害+10%"
-        },
-        {
-          "value": "Boss傷害+11%"
-        },
-        {
-          "value": "Boss傷害+12%"
-        },
-        {
-          "value": "Boss傷害+13%"
-        },
-        {
-          "value": "Boss傷害+14%"
-        },
-        {
-          "value": "Boss傷害+15%"
-        },
-        {
-          "value": "攻擊力+200"
-        },
-        {
-          "value": "攻擊力+300"
-        },
-        {
-          "value": "攻擊力+400"
-        },
-        {
-          "value": "攻擊力+500"
-        },
-        {
-          "value": "攻擊力+600"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-491562dd1e9d",
-      "options": [
-        {
-          "value": "致命一擊+2%"
-        },
-        {
-          "value": "極大化+2%"
-        },
-        {
-          "value": "無關傷害"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-76b3d1d0fc12",
-      "options": [
-        {
-          "value": 0
-        },
-        {
-          "value": 1
-        },
-        {
-          "value": 2
-        },
-        {
-          "value": 3
-        },
-        {
-          "value": 4
-        },
-        {
-          "value": 5
-        },
-        {
-          "value": 6
-        },
-        {
-          "value": 7
-        },
-        {
-          "value": 8
-        },
-        {
-          "value": 9
-        },
-        {
-          "value": 10
-        },
-        {
-          "value": 11
-        },
-        {
-          "value": 12
-        },
-        {
-          "value": 13
-        },
-        {
-          "value": 14
-        },
-        {
-          "value": 15
-        },
-        {
-          "value": 16
-        },
-        {
-          "value": 17
-        },
-        {
-          "value": 18
-        },
-        {
-          "value": 19
-        },
-        {
-          "value": 20
-        },
-        {
-          "value": 21
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-1a18d703db93",
-      "options": [
-        {
-          "value": "流血%"
-        },
-        {
-          "value": "Boss傷害%"
-        },
-        {
-          "value": "重置機率%"
-        },
-        {
-          "value": "無關傷害"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-23122e89a169",
-      "options": [
-        {
-          "value": "+5"
-        },
-        {
-          "value": "+6"
-        },
-        {
-          "value": "+7"
-        },
-        {
-          "value": "+8"
-        },
-        {
-          "value": "+9"
-        },
-        {
-          "value": "+10"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-bb28ed8d39bf",
@@ -820,60 +273,15 @@
     },
     {
       "id": "option-catalog-aecebaae726a",
-      "options": [
-        {
-          "value": "燦爛"
-        },
-        {
-          "value": "深淵"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-a292118b7fc4",
-      "options": [
-        {
-          "value": "攻擊力等級+3.25"
-        },
-        {
-          "value": "攻擊力等級+2.75"
-        },
-        {
-          "value": "攻擊力等級+2.25"
-        },
-        {
-          "value": "致命一擊+6.5%"
-        },
-        {
-          "value": "致命一擊+5.5%"
-        },
-        {
-          "value": "致命一擊+4.5%"
-        },
-        {
-          "value": "極大化+6.5%"
-        },
-        {
-          "value": "極大化+5.5%"
-        },
-        {
-          "value": "極大化+4.5%"
-        },
-        {
-          "value": "無關傷害"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-801126ce1802",
-      "options": [
-        {
-          "value": "Boss傷害%"
-        },
-        {
-          "value": "無關傷害"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-9240a234397a",
@@ -900,254 +308,20 @@
     },
     {
       "id": "option-catalog-be2a52193a9b",
-      "options": [
-        {
-          "value": "KE"
-        },
-        {
-          "value": "RM"
-        },
-        {
-          "value": "IM"
-        },
-        {
-          "value": "GE"
-        },
-        {
-          "value": "AS"
-        },
-        {
-          "value": "OZ"
-        },
-        {
-          "value": "MM"
-        },
-        {
-          "value": "LA"
-        },
-        {
-          "value": "AN"
-        },
-        {
-          "value": "DaB"
-        },
-        {
-          "value": "TW"
-        },
-        {
-          "value": "PR"
-        },
-        {
-          "value": "FB"
-        },
-        {
-          "value": "RH"
-        },
-        {
-          "value": "NI"
-        },
-        {
-          "value": "RE"
-        },
-        {
-          "value": "CU"
-        },
-        {
-          "value": "CE"
-        },
-        {
-          "value": "CS"
-        },
-        {
-          "value": "CA"
-        },
-        {
-          "value": "CC"
-        },
-        {
-          "value": "FP"
-        },
-        {
-          "value": "CeT"
-        },
-        {
-          "value": "DiA"
-        },
-        {
-          "value": "VI"
-        },
-        {
-          "value": "BR"
-        },
-        {
-          "value": "SH"
-        },
-        {
-          "value": "SU"
-        },
-        {
-          "value": "ES"
-        },
-        {
-          "value": "FL"
-        },
-        {
-          "value": "BQ"
-        },
-        {
-          "value": "AD"
-        },
-        {
-          "value": "DB"
-        },
-        {
-          "value": "DN"
-        },
-        {
-          "value": "MP"
-        },
-        {
-          "value": "OM"
-        },
-        {
-          "value": "CT"
-        },
-        {
-          "value": "IN"
-        },
-        {
-          "value": "DA"
-        },
-        {
-          "value": "DE"
-        },
-        {
-          "value": "TB"
-        },
-        {
-          "value": "BMa"
-        },
-        {
-          "value": "MN"
-        },
-        {
-          "value": "PO"
-        },
-        {
-          "value": "RI"
-        },
-        {
-          "value": "BL"
-        },
-        {
-          "value": "HE"
-        },
-        {
-          "value": "BI"
-        },
-        {
-          "value": "EW"
-        },
-        {
-          "value": "RS"
-        },
-        {
-          "value": "NL"
-        },
-        {
-          "value": "TP"
-        },
-        {
-          "value": "LI"
-        },
-        {
-          "value": "CEL"
-        },
-        {
-          "value": "NP"
-        },
-        {
-          "value": "MO"
-        },
-        {
-          "value": "GB"
-        },
-        {
-          "value": "AV"
-        },
-        {
-          "value": "AC"
-        },
-        {
-          "value": "MI"
-        }
-      ]
+      "note": "賦靈錄職業清單在建置時自動產生。新增職業只需編輯 data/classes.json。",
+      "options": []
     },
     {
       "id": "option-catalog-0f9c5b87ae49",
-      "options": [
-        {
-          "value": "火焰"
-        },
-        {
-          "value": "流水"
-        },
-        {
-          "value": "草木"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-bc1e5293ab87",
-      "options": [
-        {
-          "value": "紅"
-        },
-        {
-          "value": "藍"
-        },
-        {
-          "value": "綠"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-409337b9f603",
-      "options": [
-        {
-          "value": "致命一擊+1%"
-        },
-        {
-          "value": "致命一擊+2%"
-        },
-        {
-          "value": "致命一擊+3%"
-        },
-        {
-          "value": "致命一擊+4%"
-        },
-        {
-          "value": "致命一擊+5%"
-        },
-        {
-          "value": "極大化+1%"
-        },
-        {
-          "value": "極大化+2%"
-        },
-        {
-          "value": "極大化+3%"
-        },
-        {
-          "value": "極大化+4%"
-        },
-        {
-          "value": "極大化+5%"
-        },
-        {
-          "value": "無關傷害"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-51dd8e26eb4d",
@@ -1174,107 +348,19 @@
     },
     {
       "id": "option-catalog-d864c66e78f5",
-      "options": [
-        {
-          "value": "Lv.8"
-        },
-        {
-          "value": "Lv.9"
-        },
-        {
-          "value": "Lv.10"
-        },
-        {
-          "value": "Lv.11"
-        },
-        {
-          "value": "Lv.12"
-        },
-        {
-          "value": "Lv.13"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-6bb70c5676bf",
-      "options": [
-        {
-          "value": "Lv.0"
-        },
-        {
-          "value": "Lv.1"
-        },
-        {
-          "value": "Lv.2"
-        },
-        {
-          "value": "Lv.3"
-        },
-        {
-          "value": "Lv.4"
-        },
-        {
-          "value": "Lv.5"
-        },
-        {
-          "value": "Lv.6"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-f6f2627f2c0f",
-      "options": [
-        {
-          "value": "強者%"
-        },
-        {
-          "value": "排熱%"
-        },
-        {
-          "value": "兩極化%"
-        },
-        {
-          "value": "Boss傷害%"
-        },
-        {
-          "value": "無關傷害"
-        }
-      ]
+      "options": []
     },
     {
       "id": "option-catalog-2f1611a1937d",
-      "options": [
-        {
-          "value": "攻擊力等級+4"
-        },
-        {
-          "value": "攻擊力等級+3.5"
-        },
-        {
-          "value": "攻擊力等級+3"
-        },
-        {
-          "value": "致命一擊+8%"
-        },
-        {
-          "value": "致命一擊+7%"
-        },
-        {
-          "value": "致命一擊+6%"
-        },
-        {
-          "value": "極大化+8%"
-        },
-        {
-          "value": "極大化+7%"
-        },
-        {
-          "value": "極大化+6%"
-        },
-        {
-          "value": "無關傷害"
-        }
-      ]
+      "options": []
     }
   ],
   "inputs": [

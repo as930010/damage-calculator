@@ -79,6 +79,19 @@ test('one-sided lowerwear caps affect signed changes and the inverse solver thro
   assert.equal(equivalent.status, 'ok', 'the uncapped side can still gain when the raw average exceeds the cap');
   assert.ok(equivalent.delta > 0 && equivalent.delta < 2);
 
+  // One side reaches 60 halfway through the first search interval. The slope
+  // changes there, so a single interpolation would overstate the required bonus.
+  const crossing = { ...input, sources: { ...input.sources,
+    lowerwearA: [{ sourceId: 'a', stats: { ...aStats, polarizationPct: 9.5 } }],
+  } };
+  const crossed = calculateLoadout(crossing);
+  const trial = createAttributeEquivalenceCalculator(crossing, crossed, attributes);
+  const target = trial.damageWith('polarizationPct', .75);
+  const bossDelta = (target / trial.baseDamage - 1) * (100 + crossed.attributes.stats.bossDamagePct.finalTotal);
+  const row = trial.compare('bossDamagePct', bossDelta).rows.find(item => item.key === 'polarizationPct');
+  assert.equal(row.status, 'ok');
+  assert.ok(Math.abs(row.delta - .75) < 1e-8);
+
   const strongerInput = { ...input, sources: { ...input.sources, lowerwearA: [
     ...input.sources.lowerwearA, { sourceId: 'stronger', stats: { strongerPct: 20 } },
   ] } };
@@ -120,6 +133,35 @@ test('inverse values match a selected benefit; capped and inactive sources repor
   assert.equal(capped.compare('bossDamagePct', 10).rows.find(row => row.key === 'polarizationPct').status, 'unreachable');
 });
 
+test('無視防禦等效值會在合法範圍內求解，即使初始步長過大或終點分母為零', async () => {
+  const runtime = await createRuntime();
+  const { evaluateLoadout } = await runtime.load('frontend/projection.ts');
+  const { calculateLoadout } = await runtime.load('calculation/loadout-engine.ts');
+  const { comparableAttributes, createAttributeEquivalenceCalculator } = await runtime.load('calculation/attribute-equivalence.ts');
+  const attributes = comparableAttributes(gameData.attributes.attributes);
+  const { comparisonInput } = evaluateLoadout(gameData, sample, false, true);
+  for (const enemyDefensePct of [83.91, 100]) {
+    const input = { ...comparisonInput, enemyDefensePct, externalDefenseBreakRate: .38, defenseIgnoreAdditive: .02,
+      lowerwearBonusSources: undefined,
+      characterBaseStats: { ...comparisonInput.characterBaseStats, bossDamagePct: 0, defenseIgnorePct: 0 },
+      sources: { shared: [{ sourceId: 'common', stats: { bossDamagePct: 100, defenseIgnorePct: 7.7,
+        physicalAttack: 500, magicalAttack: 500, adaptabilityPct: 60, superAdaptabilityPct: 5 } }],
+        lowerwearA: [], lowerwearB: [], lowerwearAlternativeEnabled: false } };
+    const result = calculateLoadout(input);
+    const calculator = createAttributeEquivalenceCalculator(input, result, attributes);
+    const ignore = delta => calculator.compare('bossDamagePct', delta).rows.find(row => row.key === 'defenseIgnorePct');
+    const row = ignore(100);
+    assert.equal(row.status, 'ok');
+    assert.ok(row.delta > 0 && row.delta < 90.3);
+    const actual = calculateLoadout({ ...input, sources: { ...input.sources,
+      shared: [...input.sources.shared, { sourceId: 'trial', stats: { defenseIgnorePct: row.delta } }] } });
+    assert.ok(Math.abs(actual.finalDamage.finalDamage / calculator.baseDamage - 1.5) < 1e-8);
+    assert.equal(calculator.damageWith('defenseIgnorePct', 90.31), null);
+    if (enemyDefensePct === 100) assert.equal(calculator.damageWith('defenseIgnorePct', 90.3), null);
+    else assert.equal(ignore(1000).status, 'unreachable');
+  }
+});
+
 test('table switches the last edited source, treats blank as zero, and follows loadout changes without saving drafts', async () => {
   const page = await uiPage();
   try {
@@ -136,11 +178,12 @@ test('table switches the last edited source, treats blank as zero, and follows l
       assert.equal(summary.children.length, 0, 'the native disclosure marker and title stay unobstructed');
     }
     assert.ok(document.querySelector('.results-panel > .panel-note #comparison-label'));
-    assert.equal(panel.querySelector('tr[data-equivalence-key="critRatePct"]'), null);
-    assert.equal(panel.querySelector('tr[data-equivalence-key="extremizationPct"]'), null);
+    assert.equal(panel.querySelector('input'), null, 'collapsed calculator defers its controls');
     const saved = JSON.stringify(page.readState());
     panel.open = true;
     panel.dispatchEvent(new Event('toggle'));
+    assert.equal(panel.querySelector('tr[data-equivalence-key="critRatePct"]'), null);
+    assert.equal(panel.querySelector('tr[data-equivalence-key="extremizationPct"]'), null);
     const input = key => panel.querySelector(`tr[data-equivalence-key="${key}"] input`);
     const gain = key => panel.querySelector(`tr[data-equivalence-key="${key}"] td:last-child`).textContent;
     assert.ok([...panel.querySelectorAll('tr[data-equivalence-key] input')].every(input => input.value === '' && input.placeholder === '0'));
@@ -177,7 +220,7 @@ test('table switches the last edited source, treats blank as zero, and follows l
   } finally { page.close(); }
 });
 
-test('combined signed changes use one complete engine evaluation, caps and merged defense ignore without mutating the input', async () => {
+test('combined signed changes match the complete engine in one damage pass, preserving caps, defense and the original loadout', async () => {
   const runtime = await createRuntime();
   const { evaluateLoadout } = await runtime.load('frontend/projection.ts');
   const { calculateLoadout } = await runtime.load('calculation/loadout-engine.ts');
@@ -185,7 +228,7 @@ test('combined signed changes use one complete engine evaluation, caps and merge
   const evaluation = evaluateLoadout(gameData, structuredClone(sample), false, true);
   const input = evaluation.comparisonInput, baseline = evaluation.damage.result;
   const saved = JSON.stringify({ input, baseline });
-  const deltas = { doubleAttackPct: 10, bleedDamagePct: -20, transcendenceSkillDamagePct: 7,
+  const deltas = { doubleAttackPct: 10, skillTypeAttackPct: -1.125, bleedDamagePct: -20, transcendenceSkillDamagePct: 7,
     bossDamagePct: 10, critDamagePct: -5, superAdaptabilityPct: 2.5, defenseIgnorePct: 1.25,
     multiplicativeDamagePct: 2, multiplicativeCritDamagePct: -1, adaptabilityPct: 100, polarizationPct: 100 };
   const expected = calculateLoadout({ ...input, sources: { ...input.sources, shared: [
@@ -198,7 +241,10 @@ test('combined signed changes use one complete engine evaluation, caps and merge
   assert.equal(expected.attributes.stats.defenseIgnorePct.totalBeforeCap, baseline.attributes.stats.defenseIgnorePct.totalBeforeCap + 1.25);
   assert.equal(expected.attributes.stats.adaptabilityPct.finalTotal, 60);
   assert.equal(expected.attributes.stats.polarizationPct.finalTotal, 60);
-  assert.equal(runtime.counts.calculateLoadout, 1); assert.equal(runtime.counts.aggregateCharacterAttributes, 1);
+  assert.equal(runtime.counts.calculateFinalDamage, 1);
+  assert.equal(runtime.counts.calculateLoadout ?? 0, 0);
+  assert.equal(runtime.counts.aggregateCharacterAttributes ?? 0, 0);
+  assert.equal(runtime.counts.calculateLoadoutCombatRates ?? 0, 0);
   assert.equal(JSON.stringify({ input, baseline }), saved);
   const both = calculateCombinedAttributeChange(input, baseline, { bossDamagePct: 10, bleedDamagePct: 10 });
   const separateGains = calculateCombinedAttributeChange(input, baseline, { bossDamagePct: 10 }).gainPct
@@ -213,6 +259,7 @@ test('combined signed changes use one complete engine evaluation, caps and merge
   for (const invalid of [NaN, Infinity, -Infinity, 1_000_001])
     assert.equal(calculateCombinedAttributeChange(input, baseline, { bossDamagePct: invalid }), null);
   assert.equal(calculateCombinedAttributeChange(input, baseline, { nonexistentStat: 1 }), null);
+  assert.equal(runtime.counts.calculateFinalDamage ?? 0, 0);
 });
 
 test('combined changes preserve class effects, lowerwear bonus averaging and Boss HP conditions', async () => {
@@ -223,7 +270,13 @@ test('combined changes preserve class effects, lowerwear bonus averaging and Bos
   const evaluation = evaluateLoadout(gameData, { ...structuredClone(sample), Job: 'FP' }, false, true);
   const deltas = { strongerPct: -2, heatPct: 5, multiplicativeDamagePct: 1.5, multiplicativeCritDamagePct: -0.5, defenseIgnorePct: -2 };
   for (const condition of [undefined, 'above', 'below']) {
-    const input = { ...evaluation.comparisonInput, bossHealthCondition: condition,
+    const original = evaluation.comparisonInput;
+    const input = { ...original, bossHealthCondition: condition,
+      sources: { ...original.sources, lowerwearA: [...original.sources.lowerwearA, {
+        sourceId: 'test:lowerwear-a', stats: { strongerPct: 1.11, multiplicativeDamagePct: 2.3 },
+      }], lowerwearB: [...original.sources.lowerwearB, {
+        sourceId: 'test:lowerwear-b', stats: { heatPct: 1.7, multiplicativeCritDamagePct: 3.7 },
+      }] },
       lowerwearBonusSources: {
         lowerwearA: [{ sourceId: 'test:medal-a', stats: { multiplicativeDamagePct: 1, multiplicativeCritDamagePct: 0.5 } }],
         lowerwearB: [{ sourceId: 'test:medal-b', stats: { multiplicativeDamagePct: 1.5, multiplicativeCritDamagePct: 1 } }],
@@ -231,8 +284,11 @@ test('combined changes preserve class effects, lowerwear bonus averaging and Bos
     const baseline = calculateLoadout(input);
     const expected = calculateLoadout({ ...input, sources: { ...input.sources,
       shared: [...input.sources.shared, { sourceId: 'test:combined', stats: deltas }] } });
+    runtime.resetCounts();
     assert.equal(calculateCombinedAttributeChange(input, baseline, deltas).simulatedDamage, expected.finalDamage.finalDamage);
     assert.equal(expected.lowerwearConfigurations.length, 2);
+    assert.equal(runtime.counts.calculateFinalDamage, 2);
+    assert.equal(runtime.counts.calculateLoadout ?? 0, 0);
   }
   const singularInput = { ...evaluation.comparisonInput, enemyDefensePct: 100 };
   const singularBaseline = calculateLoadout(singularInput);
@@ -245,6 +301,7 @@ test('combined UI preserves independent drafts, accepts signed decimals and foll
   try {
     const { document, Event } = page.dom.window;
     const panel = document.querySelector('.attribute-equivalence-panel');
+    panel.open = true; panel.dispatchEvent(new Event('toggle'));
     const original = document.querySelector('#attribute-equivalence-single');
     const combined = document.querySelector('#attribute-equivalence-combined');
     const mode = text => [...panel.querySelectorAll('.attribute-equivalence-modes button')].find(button => button.textContent === text);
@@ -252,8 +309,8 @@ test('combined UI preserves independent drafts, accepts signed decimals and foll
     const result = key => combined.querySelector(`[data-combined-result="${key}"]`).textContent;
     const set = (key, value) => { input(key).value = value; input(key).dispatchEvent(new Event('input', { bubbles: true })); };
     assert.equal(original.hidden, false); assert.equal(combined.hidden, true);
+    assert.equal(combined.querySelector('input'), null, 'unused combined inputs are not mounted');
     assert.equal(mode('等效換算/單項增幅').getAttribute('aria-pressed'), 'true');
-    panel.open = true; panel.dispatchEvent(new Event('toggle'));
     const singleInput = original.querySelector('tr[data-equivalence-key="bossDamagePct"] input');
     singleInput.value = '10'; singleInput.dispatchEvent(new Event('input', { bubbles: true }));
     const saved = page.readState(), baselineJson = page.dom.window.localStorage.getItem('dab-baseline-v1');
@@ -269,9 +326,10 @@ test('combined UI preserves independent drafts, accepts signed decimals and foll
     set('bleedDamagePct', '-20.12345'); assert.equal(input('bleedDamagePct').value, '-20.123');
     set('doubleAttackPct', '10'); set('superAdaptabilityPct', '2.5');
     page.runtime.resetCounts(); set('bossDamagePct', '10');
-    assert.equal(page.runtime.counts.calculateLoadout, 1);
+    assert.equal(page.runtime.counts.calculateFinalDamage, 1);
+    assert.equal(page.runtime.counts.calculateLoadout ?? 0, 0);
     assert.equal(page.runtime.counts.evaluateLoadout ?? 0, 0);
-    assert.equal(page.runtime.counts.aggregateCharacterAttributes, 1);
+    assert.equal(page.runtime.counts.aggregateCharacterAttributes ?? 0, 0);
     assert.deepEqual(page.readState(), saved); assert.equal(document.querySelector('#undo').disabled, true);
     assert.equal(page.dom.window.localStorage.getItem('dab-baseline-v1'), baselineJson);
     assert.equal(document.querySelector('#damage-result').innerHTML, damageHtml);
@@ -300,6 +358,45 @@ test('combined UI preserves independent drafts, accepts signed decimals and foll
   } finally { page.close(); }
 });
 
+test('closing comparisons releases both forms and reopening restores drafts against the current loadout', async () => {
+  const page = await uiPage();
+  try {
+    const { document, Event } = page.dom.window;
+    const panel = document.querySelector('.attribute-equivalence-panel');
+    const summary = panel.querySelector('summary');
+    const toggle = open => { panel.open = open; panel.dispatchEvent(new Event('toggle')); };
+    const set = (selector, value) => {
+      const input = panel.querySelector(selector);
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const single = 'tr[data-equivalence-key="bleedDamagePct"] input';
+    const combined = 'input[data-combined-key="bossDamagePct"]';
+    const base = () => panel.querySelector('[data-combined-result="base"]').textContent;
+    toggle(true);
+    set(single, '11.25');
+    panel.querySelector('.attribute-equivalence-modes button:last-child').click();
+    set(combined, '-2.5');
+    const prior = base();
+    toggle(false);
+    assert.deepEqual([...panel.children], [summary]);
+    await enter(page, 'Boss防禦', '50');
+    assert.equal(panel.querySelector('input'), null);
+    toggle(true);
+    assert.equal(panel.querySelector(single), null);
+    assert.equal(panel.querySelector(combined).value, '-2.5');
+    assert.notEqual(base(), prior);
+    panel.querySelector('.attribute-equivalence-modes button').click();
+    assert.equal(panel.querySelector(single).value, '11.25');
+    assert.ok(panel.querySelector(single).closest('tr').classList.contains('attribute-equivalence-active'));
+    toggle(false);
+    toggle(true);
+    assert.equal(panel.querySelector(single).value, '11.25');
+    panel.querySelector('.attribute-equivalence-modes button:last-child').click();
+    assert.equal(panel.querySelector(combined).value, '-2.5');
+  } finally { page.close(); }
+});
+
 test('comparison inputs block letters, symbols, invalid pastes and IME commits while retaining combined negative drafts', async () => {
   const page = await uiPage();
   try {
@@ -307,11 +404,10 @@ test('comparison inputs block letters, symbols, invalid pastes and IME commits w
     const panel = document.querySelector('.attribute-equivalence-panel');
     panel.open = true; panel.dispatchEvent(new Event('toggle'));
     const saved = JSON.stringify(page.readState());
-    const single = document.querySelector('tr[data-equivalence-key="bossDamagePct"] input');
-    const combined = document.querySelector('input[data-combined-key="bossDamagePct"]');
     const set = (input, value) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
-    for (const input of [single, combined]) {
-      if (input === combined) [...panel.querySelectorAll('.attribute-equivalence-modes button')].find(button => button.textContent === '綜合計算').click();
+    for (const [selector, signed] of [['tr[data-equivalence-key="bossDamagePct"] input', false], ['input[data-combined-key="bossDamagePct"]', true]]) {
+      if (signed) panel.querySelector('button[aria-controls="attribute-equivalence-combined"]').click();
+      const input = panel.querySelector(selector);
       input.dispatchEvent(new Event('focus')); set(input, '12.3'); input.setSelectionRange(4, 4);
       for (const character of ['e', 'E', 'a', '中', '+', '-', '%', ' ', '.']) {
         const keyboard = new KeyboardEvent('keydown', { key: character, cancelable: true });
@@ -334,8 +430,9 @@ test('comparison inputs block letters, symbols, invalid pastes and IME commits w
       set(input, ''); assert.equal(input.value, '');
       set(input, '.'); assert.equal(input.value, '.');
       set(input, '.5'); assert.equal(input.value, '.5');
-      set(input, '-2.5'); assert.equal(input.value, input === combined ? '-2.5' : '.5');
+      set(input, '-2.5'); assert.equal(input.value, signed ? '-2.5' : '.5');
     }
+    const combined = panel.querySelector('input[data-combined-key="bossDamagePct"]');
     for (const draft of ['-', '-.', '-0.', '-2.5']) { set(combined, draft); assert.equal(combined.value, draft); }
     assert.deepEqual(page.readState(), JSON.parse(saved));
     assert.doesNotMatch(document.querySelector('#attribute-equivalence-combined').textContent, /NaN|Infinity/);

@@ -8,7 +8,9 @@ import { createIceSearchDomains as itemDomains, iceSelectedSeries, iceSeriesOrde
 import { generateIceSearchStructures, isThreeSetIceCandidate, searchIce } from '../../../dist/features/ice-optimizer/frontend/search.js';
 import { resolveRightIceSetEffects } from '../../../dist/calculation/equipment-effects.js';
 import { projectDamage } from '../../../dist/frontend/projection.js';
+import { attributeDifferences } from '../../../dist/features/ice-optimizer/frontend/attribute-differences.js';
 import { rightIceCooldown } from '../../../dist/frontend/right-ice-cooldown.js';
+import { createCatalogIndexScope } from '../../../dist/frontend/catalog-index.js';
 import { cooldownUpperBound, minimumCooldown } from '../../../dist/features/ice-optimizer/frontend/search-policy.js';
 import { describeIceSearchStatus } from '../../../dist/features/ice-optimizer/frontend/search.js';
 
@@ -26,6 +28,26 @@ function createIceSearchDomains(game, values, constraints) {
   }));
 }
 const defaultSeries = iceSeriesOrder(data).filter(id => id !== knightId);
+
+test('同一份資料切換目錄版本後，右冰冷卻與固定裝備候選同步更新', () => {
+  const game = structuredClone(data), scope = createCatalogIndexScope();
+  const catalog = game.catalogs['equipment/right-ice.json'].items;
+  const i = catalog.findIndex(item => item.active && item.cooldownReductionPct > 0);
+  const original = catalog[i];
+  const field = right.find(entry => entry.slotId === original.slotId).selectionField;
+  const values = { [field]: original.id };
+  const domain = () => itemDomains(game, values, { requiredItemIds: values }).find(row => row.field === field);
+  scope.get(game, 1);
+  assert.equal(rightIceCooldown(game, values), original.cooldownReductionPct);
+  assert.deepEqual(domain().itemIds, [original.id]);
+  catalog[i] = { ...original, cooldownReductionPct: original.cooldownReductionPct + 1 };
+  scope.get(game, 2);
+  assert.equal(rightIceCooldown(game, values), catalog[i].cooldownReductionPct);
+  catalog[i] = { ...original, active: false };
+  scope.get(game, 3);
+  assert.equal(rightIceCooldown(game, values), 0);
+  assert.throws(domain, /指定裝備不屬於/);
+});
 
 test('冷卻需求以資料上界驗證，舊條件等同零限制', () => {
   assert.equal(cooldownUpperBound(data), 25);
@@ -77,7 +99,7 @@ test('枚舉固定十件的支援與手臂，核對 A/C 搜尋、進度、負增
     oracle.push({ values, damage, cooldown });
   }
   oracle.sort((a, b) => b.damage - a.damage);
-  const state = { ...sample, values: oracle[0].values };
+  const state = Object.freeze({ ...sample, values: Object.freeze({ ...oracle[0].values }) });
   assert.equal(oracle[0].cooldown, 10);
   assert.ok(oracle.find(entry => entry.cooldown === 20).damage < oracle[0].damage);
 
@@ -109,6 +131,15 @@ test('枚舉固定十件的支援與手臂，核對 A/C 搜尋、進度、負增
     const progress = messages.filter(event => event.type === 'progress').map(event => event.progress);
     if (!meets) assert.equal(progress[0].bestDamage, null);
     assert.equal(progress.at(-1).bestDamage, expected[0].damage);
+    const before = projectDamage(data, state);
+    for (const group of result.results) for (const item of group.alternatives) {
+      const values = { ...state.values, ...item.choices };
+      data.rightIceSets.selectionFields.forEach((field, index) => { values[field] = item.seriesIds[index] ?? ''; });
+      const after = projectDamage(data, { ...state, values });
+      assert.equal(item.attributeChanges, item.isBaseline ? undefined : attributeDifferences(data, state.Job, before, after).join('、'));
+    }
+    assert.ok(progress.every(update => (update.results ?? []).every(group =>
+      group.alternatives.every(item => item.attributeChanges === undefined))));
     const signature = item => [item.damage, item.choices['Right.Ice.Arm'], item.choices['Right.Ice.Support']];
     for (const groups of [result.results, result.hybrid.a.results, result.hybrid.c.results]) {
       assert.deepEqual(groups.map(group => group.damage), [...new Set(expected.map(entry => entry.damage))]);
@@ -188,12 +219,34 @@ test('冰武與其餘十一部位共同計數，二件與三件以上套效遵�
   }
 });
 
-test('正式搜尋拒絕不存在於關卡選項的數值', async () => {
-  const values = { ...sample.values, ...equipped, 'Stage.Adapt': 96 };
-  await assert.rejects(searchIce(data, { ...sample, values }, () => {}), /Stage.Adapt/);
-  values['Stage.Adapt'] = 95;
-  values['Stage.BossDEF'] = 72;
-  await assert.rejects(searchIce(data, { ...sample, values }, () => {}), /Stage.BossDEF/);
+test('適應力與扣致命限關卡選項，Boss 防禦拒絕超界、超過兩位小數和無效值', async () => {
+  const search = patch => searchIce(data, { ...sample, values: { ...sample.values, ...equipped, ...patch } }, () => {});
+  await assert.rejects(search({ 'Stage.Adapt': 96 }), /Stage.Adapt/);
+  await assert.rejects(search({ 'Stage.CritRatePenalty': 1.23 }), /Stage.CritRatePenalty/);
+  for (const value of [-1, 100.01, 83.951, '96.020', '', ' ', '5e1', null, undefined, NaN, [72]]) {
+    await assert.rejects(search({ 'Stage.BossDEF': value }), /Stage.BossDEF/);
+  }
+});
+
+test('搜尋基準和候選保留首頁自訂 Boss 防禦及邊界值', async () => {
+  const seed = generateIceSearchStructures(data, choices, { allowedSeries: defaultSeries }).seeds[0];
+  const constraints = { fixedFields: right.slice(1).map(entry => entry.selectionField) };
+  const sets = Object.fromEntries(data.rightIceSets.selectionFields.map((field, i) => [field, seed.seriesIds[i]]));
+  const damages = new Set();
+  for (const defense of [0, '.5', 72, '83.94', 83.95, '96.01', '96.02', '100.00']) {
+    const values = { ...sample.values, ...seed.choices, ...sets, 'Stage.BossDEF': defense };
+    const state = { ...sample, values };
+    const expected = projectDamage(data, state).result.finalDamage.finalDamage;
+    const result = await searchIce(data, state, () => {}, constraints);
+    assert.equal(result.baseline.damage, expected);
+    const best = result.results[0];
+    const candidate = { ...values, ...best.choices };
+    data.rightIceSets.selectionFields.forEach((field, i) => { candidate[field] = best.seriesIds[i] ?? ''; });
+    assert.equal(best.damage, projectDamage(data, { ...sample, values: candidate }).result.finalDamage.finalDamage);
+    assert.equal(values['Stage.BossDEF'], defense);
+    damages.add(expected);
+  }
+  assert.equal(damages.size, 8);
 });
 
 test('固定與指定衝突、錯誤 ID 或錯誤部位會明確回報約束無可行解', () => {

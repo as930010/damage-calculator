@@ -4,6 +4,7 @@ import test from 'node:test';
 import { resolveEquipmentItemContribution } from '../dist/calculation/equipment-catalog.js';
 import { readState } from '../dist/frontend/state.js';
 import { resolveLoadoutSources } from '../dist/frontend/projection.js';
+import { applyWeaponMagicStonePreset } from '../dist/frontend/loadout-normalization.js';
 import { sourceLabel } from '../dist/frontend/source-labels.js';
 import { resolveAccessoryEffectOptions, resolveColorSetEffects, resolveRaidSetEffects, resolveResonanceEffects, resolveSpiritRecordEffects } from '../dist/calculation/equipment-effects.js';
 import { rightIceCooldown } from '../dist/frontend/right-ice-cooldown.js';
@@ -39,6 +40,39 @@ test('裝備含冰裝及魔法石保留永久身分，解析每個現行部位�
         assert.deepEqual(actual.stats, item.targetApplications?.[application]?.stats ?? item.stats ?? {}, path + ' ' + item.id);
       }
     }
+  }
+});
+
+test('武器魔力石按每色的預設逐格計算，保留手動選取與空格', () => {
+  const { settingKey, options, colorGroups } = json('data/weapon-grade-options.json');
+  const sources = state => resolveLoadoutSources(live, state).sources.shared
+    .filter(s => s.sourceId.startsWith('weapon-magic-stone:'));
+  for (const grade of options) {
+    assert.equal(Object.hasOwn(grade, 'stats'), false);
+    const state = readState('KE');
+    state.values[settingKey] = grade.id;
+    const expected = colorGroups.flatMap(group => {
+      const option = group.options.find(entry => entry.id === group.presetByGrade[grade.id]);
+      assert.ok(option, grade.name + ' ' + group.name);
+      return group.settingKeys.map((_, i) => ({sourceId: 'weapon-magic-stone:' + group.id + ':' + (i + 1), stats: option.stats}));
+    });
+    assert.equal(expected.length, 27);
+    assert.deepEqual(sources(state), expected);
+    applyWeaponMagicStonePreset(live, state, grade.id);
+    assert.deepEqual(sources(state), expected);
+    const group = colorGroups.find(g => g.options.length > 1);
+    const other = group.options.find(entry => entry.id !== group.presetByGrade[grade.id]);
+    const [first, second] = group.settingKeys;
+    state.values[first] = other.id;
+    state.values[second] = '';
+    applyWeaponMagicStonePreset(live, state, grade.id);
+    const custom = structuredClone(expected).filter(s => s.sourceId !== 'weapon-magic-stone:' + group.id + ':2');
+    custom.find(s => s.sourceId === 'weapon-magic-stone:' + group.id + ':1').stats = other.stats;
+    assert.deepEqual(sources(state), custom);
+    state.values[second] = 'unknown-id';
+    assert.throws(() => sources(state), /unknown-id/);
+    applyWeaponMagicStonePreset(live, state, grade.id, true);
+    assert.deepEqual(sources(state), expected);
   }
 });
 
@@ -178,8 +212,8 @@ test('每個職業的 Buff、挑戰模式覆寫及原版／轉換技能均使用
       for (const key of ['normal', 'converted']) assert.deepEqual(parsed[key], variants[key].effects, id + '.' + key);
     }
     for (const mode of ['single', 'challenge']) {
-      const profile = catalog.classEffects.find(p => p.classId === role.classId && p.mode === mode);
-      assert.deepEqual(profile.effects, (mode === 'challenge' ? role.challengeEffects : null) ?? role.effects);
+      const classEffects = catalog.classProfiles.find(p => p.record.id === role.classId)[mode];
+      assert.deepEqual(classEffects, (mode === 'challenge' ? role.challengeEffects : null) ?? role.effects);
       if (!catalog.classes.find(c => c.id === role.classId).enabled) continue;
       for (const converted of skills.length ? [false, true] : [false]) {
         const versions = Object.fromEntries(skills.map(skill => [skill.id, converted]));
@@ -187,7 +221,7 @@ test('每個職業的 Buff、挑戰模式覆寫及原版／轉換技能均使用
         assert.equal(members[0]?.classId, role.classId, role.code);
         const result = calculateTeam({ mode, members, options: [], damageBase: catalog.damageBase, defense: catalog.parameters });
         assert.ok(Number.isFinite(result.totalDamageMultiplier), role.code + ' ' + mode);
-        const expected = [profile.effects, ...skills.map(skill => converted ? skill.converted : skill.normal)]
+        const expected = [classEffects, ...skills.map(skill => converted ? skill.converted : skill.normal)]
           .reduce((product, effects) => product * (1 + (effects.debuff ?? 0)), 1);
         assert.ok(Math.abs(result.debuffMultiplier - expected) < 1e-10, role.code + ' ' + mode);
       }

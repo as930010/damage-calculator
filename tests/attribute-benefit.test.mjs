@@ -106,7 +106,11 @@ test('individual trials match full loadouts across shares, defense, combat rates
     const result = calculateLoadout(input);
     const current = result.finalDamage.finalDamage;
     for (const mode of ['current', 'added']) {
-      const rows = rank(input, mode, 1.125);
+      runtime.resetCounts();
+      const rows = rankAttributeBenefits(attributes, input, result, mode, 1.125);
+      assert.equal(runtime.counts.calculateLoadout ?? 0, 0);
+      assert.equal(runtime.counts.prepareLoadoutAttributes ?? 0, 0);
+      assert.equal(runtime.counts.calculateLoadoutCombatRates, 1);
       for (const { key, gainPct } of rows) {
         if (mode === 'current' && key.startsWith('multiplicative')) continue;
         const stat = result.attributes.stats[key];

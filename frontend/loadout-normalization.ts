@@ -1,16 +1,15 @@
 import type { GameData } from './data.ts';
 import type { LoadoutState } from './state.ts';
+import { catalogIdentity } from './catalog-identity.ts';
 
 export function clearInvalidAccessoryAppraisals(data: GameData, target: LoadoutState): string[] {
   const clearedFields: string[] = [];
+  const { itemForField } = catalogIdentity(data);
   for (const group of data.accessoryEffects.groups) {
-    const mapping = data.mapping.selections.find(entry => entry.selectionField === group.selectionField);
     const itemId = String(target.values[group.selectionField] ?? '');
-    const item = mapping && itemId
-      ? data.catalogs[mapping.catalogFile].items.find(entry => entry.slotId === group.slotId && entry.id === itemId)
-      : undefined;
+    const item = itemId ? itemForField(group.selectionField, itemId) : undefined;
     const options = itemId ? group.optionsByEquipmentId?.[itemId] ?? group.options : group.options;
-    const effectCount = item?.appraisal?.canAppraise && Number.isInteger(item.appraisal.effectCount)
+    const effectCount = item?.slotId === group.slotId && item.appraisal?.canAppraise && Number.isInteger(item.appraisal.effectCount)
       && item.appraisal.effectCount! > 0 && item.appraisal.effectCount! <= group.inputFields.length
       ? item.appraisal.effectCount!
       : 0;
@@ -57,9 +56,9 @@ export function clearDuplicateNephronTransformationChoices(data: GameData, targe
 }
 
 export function applyWeaponMagicStonePreset(data: GameData, target: LoadoutState, grade: string, overwrite = false): void {
-  const weaponMagicStoneFields = data.weaponGrades.colorGroups.flatMap(group => group.settingKeys);
   if (!grade) return;
-  if (!overwrite && weaponMagicStoneFields.some(fieldId => target.values[fieldId] !== undefined)) return;
+  if (!overwrite && data.weaponGrades.colorGroups.some(group =>
+    group.settingKeys.some(fieldId => target.values[fieldId] !== undefined))) return;
   for (const colorGroup of data.weaponGrades.colorGroups) {
     const optionId = colorGroup.presetByGrade[grade];
     const option = colorGroup.options.find(entry => entry.id === optionId);

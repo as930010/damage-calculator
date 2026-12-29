@@ -2,7 +2,6 @@ import { calculateDamageBuff } from './damage-buff.ts';
 import { applySupportMagazines, bindSupportMagazineSources } from './support-magazines.ts';
 import {
   cappedMultiplicativeBonus,
-  collectValues,
   combineDefenseBreak,
   combineShield,
   multiplyBonuses,
@@ -18,6 +17,7 @@ import type {
   EffectBreakdown,
   EffectValues,
   SelectedOption,
+  SupportMagazineDetail,
   TeamCalculationInput,
   TeamCalculationResult,
 } from "./types.ts";
@@ -46,55 +46,70 @@ function mergeArenaOptionsBySource(options: SelectedOption[]): SelectedOption[] 
   return [...bySource.values()];
 }
 
-function makeBreakdown(
-  members: EffectValues[],
-  options: EffectValues[],
-  result: TeamCalculationResult,
-): EffectBreakdown[] {
-  const entries: Array<[keyof EffectValues, EffectBreakdown["aggregation"], number | string]> = [
-    ["buff", "multiply", result.buffMultiplier],
-    ["debuff", "multiply", result.debuffMultiplier],
-    ["defenseBreak", "remaining-product", result.defenseBreak],
-    ["shield", "remaining-product", result.shield],
-    ["attackReduction", "multiply", result.attackReduction],
-    ["cooldownAcceleration", "multiply", result.cooldownAcceleration],
-    ["cooldownReductionSeconds", "sum", result.cooldownReductionSeconds],
-    ["resistanceReduction", "sum", result.resistanceReduction],
-    ["mpRecoveryPerSecond", "multiply", result.mpRecoveryPerSecond],
-    ["actionSpeedMultiplicative", "capped-multiply", result.actionSpeedMultiplicative],
-    ["actionSpeedDiminishing", "multiply", result.actionSpeedDiminishing],
-    ["roarBlock", "rank", result.roarBlock],
-    ["debuffCleanse", "rank", result.debuffCleanse],
-    ["superArmor", "rank", result.superArmor],
+type TeamSources = Pick<TeamCalculationInput, 'members' | 'options' | 'uniqueClassCodes'>;
+
+export function sharedArenaSources(input: Pick<ChallengeCalculationInput, 'firstTeam' | 'secondTeam' | 'uniqueClassCodes' | 'sharedOptions'>) {
+  return {
+    members: [
+      ...bindSupportMagazineSources(input.firstTeam.members, input.firstTeam.options ?? [], input.uniqueClassCodes ?? []),
+      ...bindSupportMagazineSources(input.secondTeam.members, input.secondTeam.options ?? [], input.uniqueClassCodes ?? []),
+    ],
+    options: mergeArenaOptionsBySource([
+      ...(input.firstTeam.options ?? []),
+      ...(input.secondTeam.options ?? []),
+      ...(input.sharedOptions ?? []),
+    ].filter(option => !option.supportMagazine)),
+  };
+}
+
+// Keep source order, exclusions and defense identical for the simulator and imported snapshots.
+function prepareTeam({ members, options = [], uniqueClassCodes = [] }: TeamSources) {
+  const { activeMembers, ignoredClassIds } = applyUniquenessScope(members, uniqueClassCodes);
+  const magazineDetails: SupportMagazineDetail[] = [];
+  const sources = activeMembers.map(member => {
+    const { effects, details } = applySupportMagazines(member, options, uniqueClassCodes);
+    if (!details.length) return member;
+    magazineDetails.push(...details);
+    return { ...member, effects };
+  });
+  const activeOptions = options.filter(option => !option.supportMagazine);
+  const effects = [...sources, ...activeOptions].map(source => source.effects);
+  const values = (key: keyof EffectValues) => effects.map(effect => effect[key] ?? 0);
+  const breaks = values('defenseBreak');
+  const ignores = values('defenseIgnoreAdditive');
+  return {
+    sources, activeOptions, ignoredClassIds, magazineDetails, values, breaks, ignores,
+    defenseBreak: combineDefenseBreak(breaks),
+    defenseIgnoreAdditive: sumEffects(ignores),
+  };
+}
+
+function contributions({ sources, activeOptions }: ReturnType<typeof prepareTeam>) {
+  return [
+    ...sources.flatMap(member => defenseContributions("class:" + member.classId, member.classCode, "class", member.effects)),
+    ...activeOptions.flatMap(option => defenseContributions("loadout:" + option.id, option.id, "loadout", option.effects)),
   ];
+}
 
-  if (result.defenseIgnoreAdditive) entries.push(["defenseIgnoreAdditive", "sum", result.defenseIgnoreAdditive]);
-  const magicAttackReductions = collectValues(members, options, "magicalAttackReduction");
-  if (magicAttackReductions.some(Boolean)) entries.push(["magicalAttackReduction", "multiply", multiplyBonuses(magicAttackReductions) - 1]);
-
-  return entries.map(([key, aggregation, value]) => ({
-    key: key as EffectBreakdown["key"],
-    values: collectValues(members, options, key),
-    aggregation,
-    result: value as number | TeamCalculationResult["roarBlock"],
-  }));
+export function calculateTeamDefense(input: TeamSources) {
+  const team = prepareTeam(input);
+  return {
+    defenseBreak: team.defenseBreak,
+    defenseIgnoreAdditive: team.defenseIgnoreAdditive || undefined,
+    defenseContributions: contributions(team),
+  };
 }
 
 export function calculateTeam(input: TeamCalculationInput): TeamCalculationResult {
-  const uniqueness = applyUniquenessScope(input.members, input.uniqueClassCodes);
-  const augmented = uniqueness.activeMembers.map(member => applySupportMagazines(member, input.options ?? [], input.uniqueClassCodes ?? []));
-  const members = augmented.map(member => member.effects);
-  const magazineDetails = augmented.flatMap(member => member.details);
-  const activeOptions = (input.options ?? []).filter(option => !option.supportMagazine);
-  const options = activeOptions.map(option => option.effects);
-  const values = (key: keyof EffectValues) => collectValues(members, options, key);
-
-  const attackFactor = multiplyBonuses(values("buff"));
-  const damageBuff = calculateDamageBuff(input, uniqueness.activeMembers.map((member, index) => ({ ...member, effects: members[index] })), activeOptions, attackFactor);
+  const team = prepareTeam(input);
+  const { values, defenseBreak, defenseIgnoreAdditive, magazineDetails } = team;
+  const buffs = values("buff");
+  const attackFactor = multiplyBonuses(buffs);
+  const damageBuff = calculateDamageBuff(input, team.sources, team.activeOptions, attackFactor);
   const buffMultiplier = attackFactor * multiplyBonuses(values("legacyCompositeBuff"))
     * (damageBuff ? damageBuff.critFactor * damageBuff.bossFactor : 1);
-  const debuffMultiplier = multiplyBonuses(values("debuff"));
-  const defenseBreak = combineDefenseBreak(values("defenseBreak"));
+  const debuffs = values("debuff");
+  const debuffMultiplier = multiplyBonuses(debuffs);
   const defenseDamageMultiplier = calculateDefenseDamageMultiplier(
     input.mode,
     defenseBreak,
@@ -102,18 +117,25 @@ export function calculateTeam(input: TeamCalculationInput): TeamCalculationResul
     input.defense.challengeBreakCoefficient,
   );
   const defenseBreakDamageIncrease = defenseDamageMultiplier - 1;
-  const actionSpeedMultiplicative = cappedMultiplicativeBonus(
-    values("actionSpeedMultiplicative"),
-    input.actionSpeedCap ?? 0.4,
-  );
-
+  const breakdown: EffectBreakdown[] = [
+    { key: "buff", values: buffs, aggregation: "multiply", result: buffMultiplier },
+    { key: "debuff", values: debuffs, aggregation: "multiply", result: debuffMultiplier },
+    { key: "defenseBreak", values: team.breaks, aggregation: "remaining-product", result: defenseBreak },
+  ];
+  // Record exactly the values used for the total, in display order.
+  function aggregate<T extends EffectBreakdown['result']>(
+    key: EffectBreakdown['key'], aggregation: EffectBreakdown['aggregation'], combine: (parts: number[]) => T,
+  ) {
+    const parts = values(key);
+    const result = combine(parts);
+    breakdown.push({ key, values: parts, aggregation, result });
+    return result;
+  }
+  const increase = (parts: number[]) => multiplyBonuses(parts) - 1;
   const result: TeamCalculationResult = {
     ...(damageBuff ? { damageBuff } : {}),
     mode: input.mode,
-    ...(input.includeDefenseContributions ? { defenseContributions: [
-      ...uniqueness.activeMembers.flatMap((member, index) => defenseContributions("class:" + member.classId, member.classCode, "class", members[index])),
-      ...activeOptions.flatMap(option => defenseContributions("loadout:" + option.id, option.id, "loadout", option.effects)),
-    ] } : {}),
+    ...(input.includeDefenseContributions ? { defenseContributions: contributions(team) } : {}),
     buffMultiplier,
     debuffMultiplier,
     buffIncrease: buffMultiplier - 1,
@@ -122,31 +144,40 @@ export function calculateTeam(input: TeamCalculationInput): TeamCalculationResul
     defenseBreakDamageIncrease,
     defenseDamageMultiplier,
     totalDamageMultiplier: buffMultiplier * debuffMultiplier * defenseDamageMultiplier,
-    ...(sumEffects(values("defenseIgnoreAdditive")) === 0 ? {} : { defenseIgnoreAdditive: sumEffects(values("defenseIgnoreAdditive")) }),
-    shield: combineShield(values("shield")),
-    attackReduction: multiplyBonuses(values("attackReduction")) - 1,
-    cooldownAcceleration: multiplyBonuses(values("cooldownAcceleration")) - 1,
-    cooldownReductionSeconds: sumEffects(values("cooldownReductionSeconds")),
-    resistanceReduction: sumEffects(values("resistanceReduction")),
-    mpRecoveryPerSecond: multiplyBonuses(values("mpRecoveryPerSecond")) - 1,
-    actionSpeedMultiplicative,
-    actionSpeedDiminishing: multiplyBonuses(values("actionSpeedDiminishing")) - 1,
-    roarBlock: rankSupport(values("roarBlock")),
-    debuffCleanse: rankSupport(values("debuffCleanse")),
-    superArmor: rankSupport(values("superArmor")),
-    breakdown: [],
-    ignoredClassIds: uniqueness.ignoredClassIds,
+    ...(defenseIgnoreAdditive === 0 ? {} : { defenseIgnoreAdditive }),
+    shield: aggregate("shield", "remaining-product", combineShield),
+    attackReduction: aggregate("attackReduction", "multiply", increase),
+    cooldownAcceleration: aggregate("cooldownAcceleration", "multiply", increase),
+    cooldownReductionSeconds: aggregate("cooldownReductionSeconds", "sum", sumEffects),
+    resistanceReduction: aggregate("resistanceReduction", "sum", sumEffects),
+    mpRecoveryPerSecond: aggregate("mpRecoveryPerSecond", "multiply", increase),
+    actionSpeedMultiplicative: aggregate("actionSpeedMultiplicative", "capped-multiply",
+      parts => cappedMultiplicativeBonus(parts, input.actionSpeedCap ?? 0.4)),
+    actionSpeedDiminishing: aggregate("actionSpeedDiminishing", "multiply", increase),
+    roarBlock: aggregate("roarBlock", "rank", rankSupport),
+    debuffCleanse: aggregate("debuffCleanse", "rank", rankSupport),
+    superArmor: aggregate("superArmor", "rank", rankSupport),
+    breakdown,
+    ignoredClassIds: team.ignoredClassIds,
     ...(magazineDetails.length ? { supportMagazineDetails: magazineDetails } : {}),
   };
-  result.breakdown = makeBreakdown(members, options, result);
+  if (defenseIgnoreAdditive) breakdown.push({
+    key: "defenseIgnoreAdditive", values: team.ignores, aggregation: "sum", result: defenseIgnoreAdditive,
+  });
+  const magic = values("magicalAttackReduction");
+  if (magic.some(Boolean)) breakdown.push({
+    key: "magicalAttackReduction", values: magic, aggregation: "multiply", result: increase(magic),
+  });
   return result;
 }
 
 /** Produces both per-route results and a fresh 8-person same-arena result. */
+export type RouteCalculator = (team: TeamCalculationInput, route: 'first' | 'second') => TeamCalculationResult;
+
 export function calculateChallenge(
   input: ChallengeCalculationInput,
+  calculateRoute: RouteCalculator = calculateTeam,
 ): ChallengeCalculationResult {
-  const sharedOptions = input.sharedOptions ?? [];
   const sharedSettings = { defense: input.defense, uniqueClassCodes: input.uniqueClassCodes,
     actionSpeedCap: input.actionSpeedCap, includeDefenseContributions: input.includeDefenseContributions,
     damageBase: input.damageBase };
@@ -162,21 +193,13 @@ export function calculateChallenge(
   };
   const sharedArena: TeamCalculationInput = {
     mode: "challenge",
-    members: [
-      ...bindSupportMagazineSources(input.firstTeam.members, input.firstTeam.options ?? [], input.uniqueClassCodes ?? []),
-      ...bindSupportMagazineSources(input.secondTeam.members, input.secondTeam.options ?? [], input.uniqueClassCodes ?? []),
-    ],
-    options: mergeArenaOptionsBySource([
-      ...(input.firstTeam.options ?? []),
-      ...(input.secondTeam.options ?? []),
-      ...sharedOptions,
-    ].filter(option => !option.supportMagazine)),
+    ...sharedArenaSources(input),
     ...sharedSettings,
   };
 
   return {
-    firstTeam: calculateTeam(team1),
-    secondTeam: calculateTeam(team2),
+    firstTeam: calculateRoute(team1, 'first'),
+    secondTeam: calculateRoute(team2, 'second'),
     sharedArena: calculateTeam(sharedArena),
   };
 }

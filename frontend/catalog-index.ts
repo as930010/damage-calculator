@@ -40,19 +40,16 @@ function firstBy<T>(items: readonly T[], key: (item: T) => string) {
 export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol('catalog-data')) {
   const classById = firstBy(data.classes.classes, entry => entry.id);
   const activeClasses = Object.freeze(data.classes.classes.filter(entry => entry.active));
-  const activeIds = new Set(activeClasses.map(entry => entry.id));
-  const resolveActiveClassCode = createClassCodeResolver(activeClasses.map(entry => entry.id));
+  const activeCodes = activeClasses.map(entry => entry.id);
+  const activeIds = new Set(activeCodes);
+  const resolveActiveClassCode = createClassCodeResolver(activeCodes);
   const spiritClassCodes = Object.freeze(data.spiritRecord.classSelectors.classes.map(entry => entry.classCode));
-  const resolveSpiritClassCode = createClassCodeResolver(spiritClassCodes);
+  const resolveSpiritClassCode = activeCodes.length === spiritClassCodes.length
+    && activeCodes.every((code, i) => code === spiritClassCodes[i])
+    ? resolveActiveClassCode : createClassCodeResolver(spiritClassCodes);
   const validationCatalog = createValidationCatalogIndex(data.simulatorInputs.inputs, data.simulatorInputs.catalogs);
   const innerwearById = firstBy(data.innerwear.slots, entry => entry.id);
   const gloveCircuit = data.circuits.inputs.find(entry => entry.slot === 'gloves');
-  const rightIceEffectById = firstBy(data.rightIceSets.effects, entry => entry.id);
-  const mappings = new Map<string, SimulatorEquipmentSelectionMapping>();
-  for (const mapping of data.mapping.selections) mappings.set(mapping.selectionField, mapping);
-  for (const mapping of data.mapping.magicStoneSelections.inputGroups) mappings.set(mapping.selectionField, {
-    ...mapping, catalogFile: data.mapping.magicStoneSelections.catalogFile, slotId: data.mapping.magicStoneSelections.slotId,
-  });
 
   resetCatalogIdentity(data);
   const identity = catalogIdentity(data);
@@ -119,41 +116,14 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
   register(['MasterBeast.Necklace.CustomAttribute'], memoizeChoices(() => [...attributes.necklace]));
   register(['MasterBeast.Ring1.CustomAttribute', 'MasterBeast.Ring2.CustomAttribute'], memoizeChoices(() => [...attributes.ring]));
   const mirror = memoizeChoices(() => [...attributes.mirror]);
-  const validationChoices = new Map<string, () => Choices>();
-  for (const catalog of data.simulatorInputs.catalogs) if (!validationChoices.has(catalog.id)) {
-    validationChoices.set(catalog.id, memoizeChoices(() => catalog.options.map(entry => entry.value)));
-  }
+  const validationChoices = new Map<string, Choices>();
 
-  const catalogItems = new Map<string, readonly EquipmentCatalogItem[]>();
-  function activeCatalogItems(file: string) {
-    if (!Object.hasOwn(data.catalogs, file)) return emptyItems;
-    let items = catalogItems.get(file);
-    if (!items) { items = Object.freeze(data.catalogs[file]?.items.filter(item => item.active) ?? []); catalogItems.set(file, items); }
-    return items;
-  }
   const codes = new Map<string, number>();
   const codeForItem = (id: string) => { let code = codes.get(id); if (code === undefined) { code = equipmentTransferCode(id); codes.set(id, code); } return code; };
-  const groups = new Map<string, { items: readonly EquipmentCatalogItem[];
-    byId?: ReadonlyMap<string, EquipmentCatalogItem | null>;
-    byCode?: ReadonlyMap<number, readonly EquipmentCatalogItem[]> }>();
-  function equipmentGroup(mapping: SimulatorEquipmentSelectionMapping) {
-    const key = JSON.stringify([mapping.catalogFile, mapping.slotId, mapping.application]);
-    let group = groups.get(key);
-    if (!group) {
-      const items = Object.freeze(activeCatalogItems(mapping.catalogFile).filter(item => item.slotId === mapping.slotId && (!item.targetApplications || mapping.application && item.targetApplications[mapping.application])));
-      group = { items }; groups.set(key, group);
-    }
-    return group;
-  }
+  const equipmentItems = (mapping: SimulatorEquipmentSelectionMapping) => identity.equipment(mapping)?.items ?? emptyItems;
   function equipmentById(mapping: SimulatorEquipmentSelectionMapping, id: unknown) {
     if (typeof id !== 'string') return null;
-    const group = equipmentGroup(mapping);
-    if (!group.byId) {
-      const byId = new Map<string, EquipmentCatalogItem | null>();
-      for (const item of group.items) byId.set(item.id, byId.has(item.id) ? null : item);
-      group.byId = byId;
-    }
-    return group.byId.get(id) ?? null;
+    return identity.equipment(mapping)?.entries.get(id)?.item ?? null;
   }
   function matchEquipment(mapping: SimulatorEquipmentSelectionMapping, name: string) {
     let id;
@@ -161,20 +131,20 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
     const item = equipmentById(mapping, id);
     return item ? [item] : emptyItems;
   }
+  const transferCodes = new Map<readonly EquipmentCatalogItem[], Map<number, EquipmentCatalogItem | null>>();
   function resolveEquipmentCode(mapping: SimulatorEquipmentSelectionMapping, code: unknown) {
     if (typeof code !== 'number' || !Number.isInteger(code) || code < 0 || code > 0xffffffff) return null;
-    const group = equipmentGroup(mapping);
-    if (!group.byCode) {
-      const byCode = new Map<number, EquipmentCatalogItem[]>();
-      for (const item of group.items) {
-        const itemCode = codeForItem(item.id), matches = byCode.get(itemCode) ?? [];
-        matches.push(item); byCode.set(itemCode, matches);
+    const items = equipmentItems(mapping);
+    let byCode = transferCodes.get(items);
+    if (!byCode) {
+      byCode = new Map();
+      for (const item of items) {
+        const itemCode = codeForItem(item.id);
+        byCode.set(itemCode, byCode.has(itemCode) ? null : item);
       }
-      for (const matches of byCode.values()) Object.freeze(matches);
-      group.byCode = byCode;
+      transferCodes.set(items, byCode);
     }
-    const matches = group.byCode.get(code);
-    return matches?.length === 1 ? matches[0] : null;
+    return byCode.get(code) ?? null;
   }
   const idChoices = new Map<ReadonlyMap<string, unknown>, () => Choices>();
   function resolveFieldChoices(fieldId: string, values: Values): Choices | null {
@@ -192,7 +162,13 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
     if (custom) return custom(values);
     if (/^MasterBeast\..+\.Mirror\.\d+\.Attribute$/.test(fieldId)) return mirror();
     const catalog = validationCatalog(fieldId);
-    return catalog ? validationChoices.get(catalog.id)!() : null;
+    if (!catalog) return null;
+    let choices = validationChoices.get(catalog.id);
+    if (!choices) {
+      choices = Object.freeze(catalog.options.map(entry => entry.value));
+      validationChoices.set(catalog.id, choices);
+    }
+    return choices;
   }
   return Object.freeze({
     circuitAttributes: new Map(data.circuits.inputs.map(input => [input.attributeField, new Set(input.attributeOptions)])),
@@ -202,9 +178,7 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
     data, revision, activeClasses, spiritClassCodes, resolveActiveClassCode, resolveSpiritClassCode,
     classById: (id: string) => classById.get(id), isActiveClass: (id: string) => activeIds.has(id),
     innerwearById: (id: string) => innerwearById.get(id), gloveCircuit, validationCatalog,
-    rightIceEffectById: (id: string) => rightIceEffectById.get(id),
-    equipmentMappings: mappings as ReadonlyMap<string, SimulatorEquipmentSelectionMapping>, activeCatalogItems,
-    equipmentItems: (mapping: SimulatorEquipmentSelectionMapping) => equipmentGroup(mapping).items,
+    hasIdChoices: identity.fields.has, equipmentMappings: identity.mappings, equipmentItems,
     equipmentCode: codeForItem,
     equipmentById, matchEquipment, resolveEquipmentCode,
     resolveFieldChoices,

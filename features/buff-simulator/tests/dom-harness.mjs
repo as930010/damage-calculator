@@ -30,14 +30,15 @@ export async function boot({ saved = null, savedDisclosures = null, storageThrow
   const failures = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', error => failures.push(error.message));
-  const dom = new JSDOM('<!doctype html><main id="app"></main>', {
+  const html = production ? await readFile(new URL('index.html', root), 'utf8') : '<!doctype html><main id="app"></main>';
+  const dom = new JSDOM(html, {
     url: 'https://test.example/buff-simulator/',
     virtualConsole,
   });
   const { window } = dom;
   const calls = Object.fromEntries(['calculateTeam', 'calculateChallenge', 'updateResults',
     'updateSkillReference', 'saveCurrentInputs', 'shell', 'storage', 'resultWrites', 'skillWrites',
-    'memberScans'].map(name => [name, 0]));
+    'memberScans', 'resultPatches', 'skillPatches', 'resolveSavedMembers', 'resolveSavedOptions'].map(name => [name, 0]));
   const teamResults = [];
   const requests = [];
   const tick = () => new Promise(resolve => window.setTimeout(resolve, 0));
@@ -46,6 +47,11 @@ export async function boot({ saved = null, savedDisclosures = null, storageThrow
     typeof savedDisclosures === 'string' ? savedDisclosures : JSON.stringify(savedDisclosures));
   Object.defineProperty(window, 'localStorage', { value: {
     getItem: key => savedValues.get(key) ?? null,
+    removeItem(key) {
+      calls.storage++;
+      if (storageThrows) throw new Error('Storage unavailable');
+      savedValues.delete(key);
+    },
     setItem(key, value) {
       calls.storage++;
       if (storageThrows) throw new Error('Storage unavailable');
@@ -93,13 +99,19 @@ export async function boot({ saved = null, savedDisclosures = null, storageThrow
     if (!compiled && !production) source = stripTypeScriptTypes(source);
     if (!production && /\/frontend\/main\.(js|ts)$/.test(url.pathname)) {
       for (const name of ['updateResults', 'updateSkillReference', 'saveCurrentInputs', 'shell']) source = countFunction(source, name);
+      // Record each complete set of results delivered to the UI, including
+      // a reused route. Engine invocations are counted independently below.
+      source = source.replace(/(function displayResults\([^)]*\)\s*\{)/, `$1
+        if (cards.length) globalThis.__calls.resultPatches++;
+        globalThis.__teamResults.push(...JSON.parse(JSON.stringify(teams)));`);
       source = source.replace('start().catch(', 'globalThis.__startup = start().catch(');
       source += '\nexport const __pendingSkills = () => skillReferenceRequest;';
     }
     if (!production && /\/calculation\/engine\.(js|ts)$/.test(url.pathname)) {
       for (const name of ['calculateTeam', 'calculateChallenge']) source = countFunction(source, name);
-      assert.equal(source.match(/return result;/g)?.length, 1);
-      source = source.replace('return result;', 'globalThis.__teamResults.push(JSON.parse(JSON.stringify(result))); return result;');
+    }
+    if (!production && /\/frontend\/saved-state\.(js|ts)$/.test(url.pathname)) {
+      for (const name of ['resolveSavedMembers', 'resolveSavedOptions']) source = countFunction(source, name);
     }
     const module = new SourceTextModule(source, { context, identifier: url.href });
     modules.set(url.href, module);
@@ -118,13 +130,19 @@ export async function boot({ saved = null, savedDisclosures = null, storageThrow
   // jsdom queues the same initial details toggle events that browsers can queue.
   await tick();
   const app = window.document.querySelector('#app');
+  // Count actual in-place changes separately from replacing the whole list.
+  const skillChanges = new window.MutationObserver(() => {});
+  skillChanges.observe(app.querySelector('[data-skill-results]'), { childList: true, subtree: true });
   return {
     window, app, calls, teamResults, requests,
     query: selector => { const node = app.querySelector(selector); assert.ok(node, selector); return node; },
     reset() { for (const key of Object.keys(calls)) calls[key] = 0; teamResults.length = 0; },
     event(node, type = 'input', options = {}) {
       const EventType = type.startsWith('composition') ? window.CompositionEvent : type === 'input' ? window.InputEvent : window.Event;
+      skillChanges.takeRecords();
+      const writes = calls.skillWrites;
       node.dispatchEvent(new EventType(type, { bubbles: true, ...options }));
+      if (skillChanges.takeRecords().length && writes === calls.skillWrites) calls.skillPatches++;
     },
     clickMode(value) { app.querySelector(`[data-mode="${value}"]`).click(); },
     setSkillsOpen(value) {
@@ -141,7 +159,7 @@ export async function boot({ saved = null, savedDisclosures = null, storageThrow
     async openSkills() { this.setSkillsOpen(true); await this.settleSkills(); },
     saved: () => savedValues.has(storageKey) ? JSON.parse(savedValues.get(storageKey)) : null,
     savedDisclosures: () => savedValues.has(disclosureStorageKey) ? JSON.parse(savedValues.get(disclosureStorageKey)) : null,
-    close() { dom.window.close(); assert.deepEqual(failures, [], 'no event handler may throw'); },
+    close() { skillChanges.disconnect(); dom.window.close(); assert.deepEqual(failures, [], 'no event handler may throw'); },
   };
 }
 

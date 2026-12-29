@@ -46,6 +46,22 @@ test('first visit migrates existing Boss defenses only once across profiles, dra
  new ProfileDraft(()=>storage);
  before.forEach((raw,key)=>assert.equal(map.get(key),raw));
 });
+test('a concurrent change during snapshot validation cannot become the new write baseline',()=>{
+ const {map,draft}=fixture();
+ const newer=JSON.stringify({...original,Job:'FB'});
+ const candidate={...other,get values(){
+  // Simulate the other tab writing between the start of save and the journal.
+  map.set('dab-loadout-v1',newer);
+  return other.values;
+ }};
+ const before=new Map(map);
+ assert.equal(draft.loadoutRaw,before.get('dab-loadout-v1'));
+ assert.equal(draft.baselineRaw,before.get('dab-baseline-v1'));
+ assert.equal(draft.write(candidate,null,'B'),false);
+ assert.match(draft.error,/其他分頁/);
+ assert.deepEqual(map,before.set('dab-loadout-v1',newer));
+ assert.equal(draft.conflicted,true);
+});
 test('draft association survives reopening without loading saved profile over unsaved edits',()=>{
  const {storage,map,draft}=fixture();assert.equal(draft.write(other,null,'A'),true);
  const again=new ProfileDraft(()=>storage);assert.equal(again.profileId,'A');assert.equal(JSON.parse(map.get('dab-loadout-v1')).Job,'KE');assert.equal(map.has('dab-baseline-v1'),false);assert.equal(map.has(draftJournalKey),false);
@@ -791,6 +807,23 @@ test('management targets a saved profile without switching and refreshes chips a
     await click(p,'profile-save');
     assert.equal(chips(p).length,2);
     assert.equal(activeChip(p).dataset.profileId,stableId);
+  } finally { p.close(); }
+});
+
+test('draft edits and undo update the badge without rewriting saved profile buttons', async () => {
+  const p = await pageFor();
+  try {
+    const mutations = [];
+    const observer = new p.dom.window.MutationObserver(records => mutations.push(...records));
+    const buttons = p.doc.querySelectorAll('[data-profile-id], [data-manage-id]');
+    for (const button of buttons) observer.observe(button, {attributes:true});
+    await enter(p,'Boss防禦','50');
+    assert.match(p.doc.querySelector('#profile-current').textContent,/未儲存/);
+    await click(p,'undo');
+    assert.match(p.doc.querySelector('#profile-current').textContent,/已儲存/);
+    observer.disconnect();
+    assert.equal(mutations.length,0);
+    assert.equal(activeChip(p),buttons[0]);
   } finally { p.close(); }
 });
 

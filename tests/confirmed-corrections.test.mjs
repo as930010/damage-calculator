@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { resolveInnerwearSources } from '../dist/calculation/innerwear.js';
 import { resolveWeaponTransformationsFromFields } from '../dist/calculation/weapon-transformations.js';
 import { aggregateCharacterAttributes, aggregatePreliminaryAttackLevel, prepareCharacterAttributeInput } from '../dist/calculation/attribute-aggregation.js';
+import { prepareLoadoutAttributes } from '../dist/calculation/loadout-engine.js';
 import { capOverflowPercentage } from '../dist/frontend/cap-warnings.js';
 
 const json = async path => referenceDocument(path, JSON.parse(await readFile(new URL(`../data/${path}`, import.meta.url), 'utf8')));
@@ -133,8 +134,45 @@ test('武器基礎攻擊預備計算沿用完整彙總的攻擊力等級與下�
       lowerwearB: [{ sourceId: 'b', stats: { attackLevel: 4 } }],
       lowerwearAlternativeEnabled,
     });
-    assert.equal(aggregatePreliminaryAttackLevel(prepared.attributeInput),
-      aggregateCharacterAttributes(prepared.attributeInput).stats.attackLevel.finalTotal);
+    const level = aggregateCharacterAttributes(prepared.attributeInput).stats.attackLevel;
+    assert.deepEqual(level.sharedSources, [{ sourceId: 'base', valuePct: 12 }, { sourceId: 'gear', valuePct: 8 }]);
+    assert.equal(level.finalTotal, lowerwearAlternativeEnabled ? 27 : 30);
+    assert.equal(aggregatePreliminaryAttackLevel(prepared.attributeInput), level.finalTotal);
+    // Even the preliminary pass validates unrelated stats and disabled clothing.
+    for (const calculate of [aggregatePreliminaryAttackLevel, aggregateCharacterAttributes]) {
+      assert.throws(() => calculate({ ...prepared.attributeInput,
+        lowerwearB: [{ sourceId: 'invalid', stats: { physicalAttack: NaN } }] }), /lowerwearB.invalid.physicalAttack must be a finite number/);
+      assert.throws(() => calculate({ ...prepared.attributeInput,
+        sharedSources: [{ sourceId: 'invalid', stats: { unknown: 1 } }] }), /unknown stat unknown/);
+    }
+  }
+});
+
+test('武器加入後，物魔攻、來源順序及各下衣上限與完整彙總一致', () => {
+  for (const lowerwearAlternativeEnabled of [false, true]) {
+    const input = {
+      classId: 'DaB', attackParameters: attack, weaponEnhancementLevel: 12,
+      attributeRules: [
+        { key: 'attackLevel', aggregation: 'sum' },
+        { key: 'physicalAttack', aggregation: 'sum', cap: { value: 40000, scope: 'characterTotal' } },
+        { key: 'magicalAttack', aggregation: 'sum' },
+      ],
+      characterBaseStats: { physicalAttack: 500, magicalAttack: 700 },
+      sources: {
+        shared: [{ sourceId: 'gear', stats: { attackLevel: 10, heatPct: 3, magicalAttack: 100 } }],
+        lowerwearA: [{ sourceId: 'a', stats: { physicalAttack: 40000, attackLevel: 4 } }],
+        lowerwearB: [{ sourceId: 'b', stats: { physicalAttack: 10, magicalAttack: 25 } }],
+        lowerwearAlternativeEnabled,
+      },
+    };
+    const { attributes, prepared } = prepareLoadoutAttributes(input);
+    assert.deepEqual(attributes, aggregateCharacterAttributes(prepared.attributeInput));
+    for (const key of ['physicalAttack', 'magicalAttack']) {
+      assert.equal(attributes.stats[key].sharedSources.at(-1).sourceId, 'weapon-base-attack');
+    }
+    assert.throws(() => prepareLoadoutAttributes({ ...input, characterBaseStats: {},
+      attributeRules: input.attributeRules.filter(rule => rule.key !== 'physicalAttack'),
+      sources: { ...input.sources, lowerwearA: [], lowerwearB: [] } }), /weapon-base-attack uses unknown stat physicalAttack/);
   }
 });
 

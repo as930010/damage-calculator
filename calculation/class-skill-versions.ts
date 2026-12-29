@@ -12,15 +12,13 @@ export function getClassSkillVersionOptions(classId: string) {
 const convertedCombatEffects: Readonly<Record<string, readonly { attribute: CombatAttribute; effectId: string }[]>> = {
   'FP.FatalShotConverted': [{ attribute: 'critRate', effectId: 'crit-1' }],
 };
-const convertedStatEffects: Readonly<Record<string, StatContribution['stats']>> = {
-  'DN.FieldPowerConverted': { critDamagePct: 11.5 },
-};
 
 export function classSkillVersionSourceLabel(sourceId: string): string | undefined {
   if (sourceId.startsWith(classSkillSourcePrefix)) return classSkillVersionOptions.find(option => option.id === sourceId.slice(classSkillSourcePrefix.length))?.sourceLabel;
 }
 
 export function resolveClassSkillVersionContributions(classId: string,
+  convertedStatEffects: Readonly<Record<string, StatContribution['stats']>>,
   selections?: Readonly<Record<string, boolean>>): StatContribution[] {
   return getClassSkillVersionOptions(classId).flatMap(option => {
     const effect = convertedStatEffects[option.id];

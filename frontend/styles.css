@@ -116,7 +116,7 @@ footer{position:relative; isolation:isolate; overflow:hidden; display:flex; flex
 @media(max-width:560px) {
   .weapon-magic-stone-grid,.weapon-magic-stone-slots{grid-template-columns:1fr} .weapon-magic-stone-colors{padding-inline:12px}
 }
-.picker-clear{top:0; bottom:0; margin-block:auto; display:grid; place-items:center; transform:none}
+.picker-clear{top:0; bottom:0; margin-block:auto; display:flex; align-items:center; justify-content:center; transform:none}
 
 .beast-label{left:var(--slot-accessory-center-x); color:#c095ee} .gear-beast-slots{position:absolute; inset:0; z-index:4; display:block; padding:0; pointer-events:none; --group-color:#c095ee} .gear-beast-slots .beast-accessory-slot{pointer-events:auto} .gear-beast-slots .beast-accessory-slot-headwear{left:var(--slot-accessory-center-x); top:35%} .gear-beast-slots .beast-accessory-slot-armor{left:var(--slot-accessory-center-x); top:46%} .gear-beast-slots .beast-accessory-slot-necklace{left:var(--slot-accessory-center-x); top:57%} .gear-beast-slots .beast-accessory-slot-ring-one{left:calc(var(--slot-ring-one-x) - 1px); top:68%} .gear-beast-slots .beast-accessory-slot-ring-two{left:var(--slot-ring-two-x); top:68%} .inner-label{left:calc(18% - 1px)} .beast-label{left:var(--slot-accessory-center-x)}
 /* UX polish preview: strengthen hierarchy and make dense controls easier to scan. */

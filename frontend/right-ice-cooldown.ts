@@ -11,41 +11,27 @@ export type CooldownSource = { sourceId: string; valuePct: number } & (
   | { effect: RightIceSetEffect; field?: never }
 );
 
-function buildIndex(data: GameData) {
-  const identity = catalogIdentity(data);
-  const fields = data.mapping.selections.filter(entry => entry.catalogFile === 'equipment/right-ice.json')
-    .map(({ selectionField }) => ({ field: selectionField, items: identity.fields.get(selectionField)! }));
-  const effects = new Map(data.rightIceSets.effects.map(effect => [effect.id, effect]));
-  return { fields, effects };
-}
-
-const indexes = new WeakMap<GameData, ReturnType<typeof buildIndex>>();
-export function cooldownIndex(data: GameData) {
-  let index = indexes.get(data);
-  if (!index) {
-    index = buildIndex(data);
-    indexes.set(data, index);
-  }
-  return index;
-}
+/** The search can supply effects already resolved for these exact item IDs. */
+type SetSelection = readonly string[] | { resolved: ReturnType<typeof resolveRightIceSetEffects> };
 
 /** Nominal percentage points only. Collect source rows only for the expanded UI. */
 export function rightIceCooldown(data: GameData, values: Readonly<Record<string, string | number>>,
-  selected: readonly string[] = data.rightIceSets.selectionFields.map(field => String(values[field] ?? '')),
+  selected: SetSelection = data.rightIceSets.selectionFields.map(field => String(values[field] ?? '')),
   sources?: CooldownSource[]): number {
-  const { fields, effects } = cooldownIndex(data);
+  const { fields, effects } = catalogIdentity(data).rightIce();
   let total = 0;
-  const equipped = [];
+  const equipped: (string | undefined)[] | undefined = 'resolved' in selected ? undefined : [];
   for (const { field, items } of fields) {
     const item = items.get(String(values[field] ?? ''))?.item;
     if (!item) continue;
-    equipped.push(item.seriesId);
+    equipped?.push(item.seriesId);
     if (item.cooldownReductionPct) {
       total += item.cooldownReductionPct;
       sources?.push({ sourceId: item.id, field, valuePct: item.cooldownReductionPct });
     }
   }
-  for (const { sourceId } of resolveRightIceSetEffects(data.rightIceSets, equipped, selected)) {
+  const active = 'resolved' in selected ? selected.resolved : resolveRightIceSetEffects(data.rightIceSets, equipped!, selected);
+  for (const { sourceId } of active) {
     const effect = effects.get(sourceId)!;
     if (effect.cooldownReductionPct) {
       total += effect.cooldownReductionPct;

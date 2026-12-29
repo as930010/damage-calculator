@@ -40,7 +40,7 @@ export function historicalEvaluationData() {
 }
 
 /** Real source modules, with counters inserted only in the test's VM copies. */
-export async function createRuntime({ dom, data = gameData, sourceReader, transformSource, globals: extraGlobals, instrument = true } = {}) {
+export async function createRuntime({ dom, data = gameData, sourceReader, transformSource, globals: extraGlobals, instrument = true, matchMedia } = {}) {
   const counts = {};
   const globals = { console, structuredClone, URL, URLSearchParams, Intl, Error, RangeError, TypeError,
     TextEncoder, TextDecoder, btoa, atob,
@@ -58,7 +58,7 @@ export async function createRuntime({ dom, data = gameData, sourceReader, transf
       if (!String(url).includes('/data/game-data.json')) throw new Error(`Unexpected request: ${url}`);
       return { ok: true, json: async () => structuredClone(data) };
     };
-    dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+    dom.window.matchMedia = matchMedia ?? (() => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   }
   Object.assign(globals, extraGlobals);
   const context = createContext(globals);
@@ -103,6 +103,7 @@ export async function createRuntime({ dom, data = gameData, sourceReader, transf
     if (transformSource) source = transformSource(file, source);
     if (instrument) {
       const names = file === 'calculation/attribute-aggregation.ts' ? ['aggregateCharacterAttributes', 'prepareCharacterAttributeInput']
+        : file === 'calculation/final-damage.ts' ? ['calculateFinalDamage']
         : file === 'frontend/projection.ts' ? ['projectAttributes', 'resolveLoadoutSources', 'projectDamage', 'projectCombatRates', 'evaluateLoadout']
         : file === 'calculation/loadout-engine.ts' ? ['calculateLoadout', 'calculateLoadoutCombatRates', 'prepareLoadoutAttributes', 'evaluatePreparedLoadout']
         : file === 'frontend/main.ts' ? ['renderResults']
@@ -144,6 +145,7 @@ export async function createPage(state, baseline, options = {}) {
   if (baseline) dom.window.localStorage.setItem('dab-baseline-v1', JSON.stringify(baseline));
   for (const [key, value] of Object.entries(options.storage ?? {})) dom.window.localStorage.setItem(key, value);
   const runtime = await createRuntime({ dom, ...options });
+  options.beforeStart?.(dom.window);
   await runtime.start();
   if (!options.expectStartupError && dom.window.document.querySelector('.error-card')) throw new Error(dom.window.document.querySelector('.error-card').textContent);
   return { dom, runtime, close: () => dom.window.close() };
@@ -169,6 +171,16 @@ export function normalize(value) {
 }
 
 export function resultHtml(document) {
+  // Include the complete comparison in the same historical digest.
+  const inspection = document.querySelector('.calculation-inspection-panel');
+  inspection.open = true;
+  inspection.dispatchEvent(new document.defaultView.Event('toggle'));
+  // Compare every source row against the published markup, including initially closed cards.
+  for (const card of document.querySelectorAll('#results details.stat:not([open])')) {
+    card.open = true;
+    card.dispatchEvent(new document.defaultView.Event('toggle'));
+    card.open = false;
+  }
   // Disclosure storage keys do not change the rendered result or comparison content.
   return Object.fromEntries(['results', 'damage-result', 'calculation-details', 'calculation-comparison',
     'equipment-damage-summary', 'comparison-label'].map(id => {

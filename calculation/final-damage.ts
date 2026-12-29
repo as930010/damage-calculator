@@ -3,8 +3,8 @@ import { snapToBoundary } from './precision.ts';
 import type { FinalDamageInput, FinalDamageResult } from "./types.ts";
 
 function requireFiniteInputs(input: FinalDamageInput): void {
-  for (const [key, value] of Object.entries(input)) {
-    if (!Number.isFinite(value)) {
+  for (const key of Object.keys(input) as (keyof FinalDamageInput)[]) {
+    if (!Number.isFinite(input[key])) {
       throw new TypeError(`Final damage input ${key} must be a finite number.`);
     }
   }

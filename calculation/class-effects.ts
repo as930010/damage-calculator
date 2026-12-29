@@ -17,78 +17,79 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseEffectList(value: unknown, context: string): PercentEffect[] {
+function parseEffectList(value: unknown, context: string, methods: Record<CalculationMethod, string>): PercentEffect[] {
   if (!Array.isArray(value)) {
-    throw new TypeError(`${context} must be an array.`);
+    throw new TypeError(`${context} 請用 [ ] 列出效果，沒有加成時填 []。`);
   }
 
   const seenIds = new Set<string>();
   return value.map((entry, index) => {
-    const itemContext = `${context}[${index}]`;
+    const itemContext = `${context} 第 ${index + 1} 筆`;
     if (!isRecord(entry)) {
-      throw new TypeError(`${itemContext} must be an object.`);
+      throw new TypeError(`${itemContext} 請用 { } 填寫 id、method 和 valuePct。`);
     }
 
     const { id, method, valuePct } = entry;
     if (typeof id !== "string" || id.trim() === "") {
-      throw new TypeError(`${itemContext}.id must be a non-empty string.`);
+      throw new TypeError(`${itemContext} 的效果代碼 id 不可留空。`);
     }
     if (seenIds.has(id)) {
-      throw new TypeError(`${itemContext}.id duplicates ${id} in the same list.`);
+      throw new TypeError(`${itemContext} 的效果代碼 id「${id}」與前面的效果重複。請核對新增項目的代碼。`);
     }
     seenIds.add(id);
 
     if (typeof method !== "string" || !METHODS.has(method as CalculationMethod)) {
-      throw new TypeError(`${itemContext}.method is not a supported calculation method.`);
+      const choices = [...METHODS].map(key => `${key}（${methods[key]}）`).join('、');
+      throw new TypeError(`${itemContext} 的計算方式 method 請選填其中一種：${choices}。`);
     }
     if (typeof valuePct !== "number" || !Number.isFinite(valuePct)) {
-      throw new TypeError(`${itemContext}.valuePct must be a finite number.`);
+      throw new TypeError(`${itemContext} 的加成 valuePct 請填數字。例如 15% 填 15，不加引號或百分號。`);
     }
 
     return { id, method: method as CalculationMethod, valuePct };
   });
 }
 
-function parseProfile(value: unknown, context: string): ClassCombatEffectProfile {
+function parseProfile(value: unknown, context: string, methods: Record<CalculationMethod, string>): ClassCombatEffectProfile {
   if (!isRecord(value)) {
-    throw new TypeError(`${context} must be an object.`);
+    throw new TypeError(`${context} 請用 { } 填寫職業資料。`);
   }
 
   return {
-    critRate: parseEffectList(value.critRate, `${context}.critRate`),
-    extremization: parseEffectList(value.extremization, `${context}.extremization`),
+    critRate: parseEffectList(value.critRate, `${context} 致命一擊 critRate`, methods),
+    extremization: parseEffectList(value.extremization, `${context} 極大化 extremization`, methods),
   };
 }
 
 /** Parse and validate the static class effect JSON before calculation begins. */
 export function parseClassCombatEffects(value: unknown): ClassCombatEffectsDocument {
   if (!isRecord(value)) {
-    throw new TypeError("Class combat effects document must be an object.");
+    throw new TypeError("職業資料請用 { } 包住。");
   }
   if (value.schemaVersion !== 2) {
-    throw new TypeError("Unsupported class combat effects schemaVersion.");
+    throw new TypeError("職業資料版本 schemaVersion 應為 2。");
   }
   if (!isRecord(value.methods)) {
-    throw new TypeError("Class combat effects methods must be an object.");
+    throw new TypeError("請用 { } 填寫計算方式 methods。");
   }
   const methods = {} as Record<CalculationMethod, string>;
   for (const method of METHODS) {
     const label = value.methods[method];
     if (typeof label !== "string" || label.trim() === "") {
-      throw new TypeError(`methods.${method} must be a non-empty display label.`);
+      throw new TypeError(`計算方式 methods.${method} 的顯示名稱不可留空。`);
     }
     methods[method] = label;
   }
   if (!isRecord(value.classes)) {
-    throw new TypeError("Class combat effects classes must be an object.");
+    throw new TypeError("找不到有效的職業清單 classes。");
   }
 
   const classes: Record<string, ClassCombatEffectProfile> = {};
   for (const [classId, profile] of Object.entries(value.classes)) {
     if (classId.trim() === "") {
-      throw new TypeError("Class ID must be a non-empty string.");
+      throw new TypeError("職業代碼不可留空。");
     }
-    classes[classId] = parseProfile(profile, `classes.${classId}`);
+    classes[classId] = parseProfile(profile, `職業「${classId}」`, methods);
   }
 
   let classCodeAliases: Record<string, string> | undefined;

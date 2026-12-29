@@ -19,6 +19,26 @@ export function revealDraftExport(window) {
   return button;
 }
 
+export function openInspectorSection(document, label) {
+  const panel = [...document.querySelectorAll('#inspector details')].find(node => node.querySelector('summary').textContent === label);
+  assert.ok(panel, label);
+  panel.open = true;
+  panel.dispatchEvent(new document.defaultView.Event('toggle'));
+  return panel;
+}
+
+// Open the same disclosures a user inspects before asserting their source rows.
+export function openStatCards(page, ...keys) {
+  const { document, Event } = page.dom.window;
+  const cards = keys.length
+    ? keys.map(key => document.querySelector(`#results details[data-disclosure-key="${key}"]`))
+    : document.querySelectorAll('#results details.stat');
+  for (const card of cards) {
+    card.open = true;
+    card.dispatchEvent(new Event('toggle'));
+  }
+}
+
 export const stageFields = [
   ['Stage.Adapt', '關卡適應力'], ['Stage.CritRatePenalty', '關卡扣致命'], ['Stage.BossDEF', 'Boss防禦'],
 ];

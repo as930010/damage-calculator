@@ -1,5 +1,6 @@
 import { createAttributeTrial, isEquivalenceKey, MAX_DELTA_PCT, type EquivalenceKey } from './attribute-equivalence.ts';
-import { calculateLoadout, type LoadoutCalculationInput, type LoadoutCalculationResult } from './loadout-engine.ts';
+import { sharedTrialTotal } from './attribute-aggregation.ts';
+import { calculateLoadoutCombatRates, type LoadoutCalculationInput, type LoadoutCalculationResult } from './loadout-engine.ts';
 import { relativeGain } from './precision.ts';
 
 export type BenefitMode = 'current' | 'added';
@@ -14,6 +15,17 @@ export function benefitAttributes(metadata: readonly Attribute[]): BenefitAttrib
       ? [{ key, name }] : []);
 }
 
+function trialRates(input: LoadoutCalculationInput, result: LoadoutCalculationResult, mode: BenefitMode, points: number) {
+  function rawTotal(key: 'critRatePct' | 'extremizationPct') {
+    const detail = result.attributes.stats[key];
+    const valuePct = mode === 'added' ? points : -Math.min(points, Math.max(0, detail.finalTotal));
+    return sharedTrialTotal(detail, input.sources.lowerwearAlternativeEnabled !== false, valuePct);
+  }
+  return calculateLoadoutCombatRates({
+    ...input, baseCritRatePct: rawTotal('critRatePct'), baseExtremizationPct: rawTotal('extremizationPct'),
+  });
+}
+
 export function rankAttributeBenefits(attributes: readonly BenefitAttribute[], input: LoadoutCalculationInput | undefined,
   result: LoadoutCalculationResult | undefined, mode: BenefitMode, points: number) {
   const current = result?.finalDamage.finalDamage;
@@ -22,15 +34,16 @@ export function rankAttributeBenefits(attributes: readonly BenefitAttribute[], i
     return attributes.map(({ key }) => ({ key, gainPct: null }));
   }
   const calculator = createAttributeTrial(input, result);
+  let rates: ReturnType<typeof trialRates> | undefined;
   const gain = (key: BenefitKey) => {
     try {
       let trial: number | null;
       if (key === 'critRatePct' || key === 'extremizationPct') {
-        // Rates must pass through diminishing returns, class effects and stage penalties.
-        const raw = result.attributes.stats[key].finalTotal;
-        const delta = mode === 'added' ? points : -Math.min(points, Math.max(0, raw));
-        const shared = [...input.sources.shared, { sourceId: 'attribute-benefit:trial', stats: { [key]: delta } }];
-        trial = calculateLoadout({ ...input, sources: { ...input.sources, shared } }).finalDamage.finalDamage;
+        // The rate engine resolves both independently. Change just one in each damage trial.
+        rates ??= trialRates(input, result, mode, points);
+        trial = key === 'critRatePct'
+          ? calculator.damageAtRate('critRate', rates.critRate.finalRate)
+          : calculator.damageAtRate('extremizationRate', rates.extremization.finalRate);
       } else {
         trial = mode === 'added' ? calculator.damageWith(key, points) : calculator.damageWithout(key, points);
       }

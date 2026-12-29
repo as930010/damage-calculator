@@ -209,27 +209,29 @@ function readFieldPayload(raw: unknown, current: LoadoutState, data: TransferDat
   const mappings = index.equipmentMappings;
   const rawValues = candidate.values;
   if (!isRecord(rawValues)) throw new TypeError('配裝檔的欄位資料格式無效。');
+  // Warnings describe the original rolls, even when the choice itself is invalid.
   const rawTransformValues: Record<string, unknown> = {};
-  for (const [code, value] of Object.entries(rawValues)) {
-    const field = fieldIdForCode(code);
-    if (field) rawTransformValues[field] = value;
+  for (const slot of index.transformationDocument.slots) {
+    for (const field of [slot.choiceField, slot.valueField]) {
+      const code = codeForFieldId(field);
+      if (code !== undefined && Object.hasOwn(rawValues, code)) rawTransformValues[field] = rawValues[code];
+    }
   }
   const transformationCleanup = normalizeTransformationValues(index.transformationDocument, rawTransformValues, index.transformationRules);
-  const optionValuesById: Record<string, string | number> = {};
-  for (const [code, value] of Object.entries(rawValues)) {
+  // Decode once. Dependent choices need the complete set of parents, regardless of file order.
+  const codes = Object.keys(rawValues);
+  const optionValues: Record<string, string | number> = {};
+  for (const code of codes) {
     const fieldId = fieldIdForCode(code);
-    if (fieldId && isValidPrimitive(value)) {
-      const importedValue = isMasterBeastMirrorValue(fieldId) && typeof value === 'number'
-        ? canonicalizeNumber(value)
-        : value;
-      const candidateValue: Record<string, string | number> = { [fieldId]: importedValue };
-      if (isResonanceInputField(fieldId)) {
-        const points = parseResonancePoints(fieldId, candidateValue[fieldId]);
-        if (points !== null) optionValuesById[fieldId] = points;
-      } else if (!mappings.has(fieldId)) {
-        try { optionValuesById[fieldId] = currentIds ? importedValue : legacyCatalogId(fieldId, importedValue); }
-        catch { /* Report this field in the validation pass below. */ }
-      }
+    const value = rawValues[code];
+    if (!fieldId || mappings.has(fieldId) || !isValidPrimitive(value)) continue;
+    if (isResonanceInputField(fieldId)) {
+      const points = parseResonancePoints(fieldId, value);
+      if (points !== null) optionValues[fieldId] = points;
+    } else {
+      const imported = typeof value === 'number' && isMasterBeastMirrorValue(fieldId) ? canonicalizeNumber(value) : value;
+      try { optionValues[fieldId] = currentIds ? imported : legacyCatalogId(fieldId, imported); }
+      catch { /* Report missing values in file order below. */ }
     }
   }
   // Resolve parent selections before validating dependent tuning and appraisal fields.
@@ -239,39 +241,26 @@ function readFieldPayload(raw: unknown, current: LoadoutState, data: TransferDat
     const selection = rawValues[String(codeForFieldId(fieldId)!)];
     if (selection === undefined || selection === null || selection === '') continue;
     const item = currentIds ? index.equipmentById(mapping, selection) : index.resolveEquipmentCode(mapping, selection);
-    if (item) equipmentValues[fieldId] = item.id;
+    if (item) {
+      equipmentValues[fieldId] = item.id;
+      optionValues[fieldId] = item.id;
+    }
     else invalidEquipment.push(fieldId);
   }
-  const optionValues = { ...optionValuesById, ...equipmentValues };
-  if (isRecord(rawValues)) {
-    for (const [code, value] of Object.entries(rawValues)) {
-      const fieldId = fieldIdForCode(code);
-      if (!fieldId || !isValidPrimitive(value)) {
-        clearedFields.push(fieldId ?? code);
-        continue;
-      }
-      const importedValue = isMasterBeastMirrorValue(fieldId) && typeof value === 'number'
-        ? canonicalizeNumber(value)
-        : value;
-      if (mappings.has(fieldId)) continue;
-      if (typeof importedValue === 'string' && importedValue.trim() === '') continue;
-      const candidateValue: Record<string, string | number> = { [fieldId]: importedValue };
-      let normalizedValue;
-      try { normalizedValue = currentIds ? candidateValue[fieldId] : legacyCatalogId(fieldId, candidateValue[fieldId]); }
-      catch { clearedFields.push(fieldId); continue; }
-      if (isResonanceInputField(fieldId)) {
-        const points = parseResonancePoints(fieldId, normalizedValue);
-        if (points === null) clearedFields.push(fieldId);
-        else values[fieldId] = points;
-        continue;
-      }
-      const choices = index.resolveFieldChoices(fieldId, optionValues);
-      if (choices) {
-        if (normalizedValue === 0 && isUnrelatedEffectValue(fieldId, optionValues, index)
-          || matchesFieldChoice(fieldId, normalizedValue, choices, index)) values[fieldId] = normalizedValue;
-        else clearedFields.push(fieldId);
-      } else values[fieldId] = normalizedValue;
+  for (const code of codes) {
+    const fieldId = fieldIdForCode(code);
+    const rawValue = rawValues[code];
+    if (!fieldId || !isValidPrimitive(rawValue)) {
+      clearedFields.push(fieldId ?? code);
+      continue;
     }
+    if (mappings.has(fieldId) || typeof rawValue === 'string' && !rawValue.trim()) continue;
+    const value = optionValues[fieldId];
+    if (value === undefined) { clearedFields.push(fieldId); continue; }
+    const choices = isResonanceInputField(fieldId) ? null : index.resolveFieldChoices(fieldId, optionValues);
+    if (!choices || (value === 0 && isUnrelatedEffectValue(fieldId, optionValues, index))
+      || matchesFieldChoice(fieldId, value, choices, index)) values[fieldId] = value;
+    else clearedFields.push(fieldId);
   }
 
   // Older compact exports use numeric codes 1, 2, and 3. Accept the explicit semantic

@@ -1,4 +1,4 @@
-import { cooldownIndex } from '../../../frontend/right-ice-cooldown.ts';
+import { catalogIdentity } from '../../../frontend/catalog-identity.ts';
 import { iceSlots } from './series-order.ts';
 import type { GameData } from '../../../frontend/data.ts';
 
@@ -17,7 +17,7 @@ export const cooldownStep = 5;
 export const cooldownUnavailable = '目前搜尋條件下無法達到指定冷卻減少。';
 
 export function cooldownUpperBound(data: GameData) {
-  const { fields, effects } = cooldownIndex(data);
+  const { fields, effects } = catalogIdentity(data).rightIce();
   const items = fields.reduce((sum, { items }) =>
     sum + Math.max(0, ...Array.from(items.values(), entry => entry.item?.cooldownReductionPct ?? 0)), 0);
   const bySeries = new Map<string, number>();
@@ -73,9 +73,8 @@ export interface IceSearchDomain {
 
 export function createIceSeriesDomains(data: GameData, currentChoices: Readonly<Record<string, string>>,
   constraints: IceSearchConstraints = {}): IceSearchDomain[] {
-  const selections = data.mapping.selections.filter(entry => entry.catalogFile === 'equipment/right-ice.json');
-  if (!selections.length) throw new RangeError('冰裝資料缺少右冰選擇欄位。');
-  const fields = new Set(selections.map(entry => entry.selectionField));
+  const { slots, keys } = iceSlots(data);
+  if (!slots.size) throw new RangeError('冰裝資料缺少右冰選擇欄位。');
   const fixed = new Set(constraints.fixedFields ?? []);
   const required = constraints.requiredItemIds ?? {};
   if (new Set([...fixed, ...Object.keys(required)]).size > 11) throw new RangeError('最多固定 11 個右冰部位。');
@@ -83,33 +82,28 @@ export function createIceSeriesDomains(data: GameData, currentChoices: Readonly<
   const range = iceSelectedSeries(data, constraints);
   const rangeNames = range ? new Set(range) : null;
   for (const field of [...fixed, ...Object.keys(required)]) {
-    if (!fields.has(field)) throw new RangeError(`搜尋約束無可行解：未知的右冰部位 ${field}。`);
+    if (!slots.has(field)) throw new RangeError(`搜尋約束無可行解：未知的右冰部位 ${field}。`);
   }
-  return selections.map(selection => {
-    const catalog = data.catalogs[selection.catalogFile];
-    if (!catalog) throw new RangeError('找不到冰裝候選資料：' + selection.catalogFile);
-    const items = catalog.items.filter(item => item.active && item.slotId === selection.slotId);
-    const current = String(currentChoices[selection.selectionField] ?? '');
-    const keyFor = (item: typeof items[number]) => item.seriesId ?? item.id;
-    const requiredId = required[selection.selectionField];
+  return Array.from(slots, ([field, items]) => {
+    const current = String(currentChoices[field] ?? '');
+    const requiredId = required[field];
     if (requiredId !== undefined) {
-      const item = items.find(item => item.id === requiredId);
-      if (!item) throw new RangeError(`搜尋約束無可行解：指定裝備不屬於 ${selection.selectionField} 的有效候選。`);
-      if (fixed.has(selection.selectionField) && keyFor(item) !== current) {
-        throw new RangeError(`搜尋約束無可行解：${selection.selectionField} 的固定裝備與指定裝備衝突。`);
+      const key = keys.get(requiredId);
+      if (!key || items.get(key) !== requiredId) throw new RangeError(`搜尋約束無可行解：指定裝備不屬於 ${field} 的有效候選。`);
+      if (fixed.has(field) && key !== current) {
+        throw new RangeError(`搜尋約束無可行解：${field} 的固定裝備與指定裝備衝突。`);
       }
-      return { field: selection.selectionField, names: [keyFor(item)] };
+      return { field, names: [key] };
     }
-    if (fixed.has(selection.selectionField)) {
-      if (!items.some(item => keyFor(item) === current)) {
-        throw new RangeError(`搜尋約束無可行解：${selection.selectionField} 的目前裝備無法固定。`);
+    if (fixed.has(field)) {
+      if (!items.has(current)) {
+        throw new RangeError(`搜尋約束無可行解：${field} 的目前裝備無法固定。`);
       }
-      return { field: selection.selectionField, names: [current] };
+      return { field, names: [current] };
     }
-    const names = [...new Set(items.filter(item => requiredSets.has(keyFor(item))
-      || (!rangeNames || rangeNames.has(keyFor(item)))).map(keyFor))];
-    if (!names.length) throw new RangeError(`搜尋約束無可行解：${selection.selectionField} 沒有可用裝備。`);
-    return { field: selection.selectionField, names };
+    const names = [...items.keys()].filter(key => !rangeNames || rangeNames.has(key) || requiredSets.has(key));
+    if (!names.length) throw new RangeError(`搜尋約束無可行解：${field} 沒有可用裝備。`);
+    return { field, names };
   }).sort((a, b) => a.names.length - b.names.length || a.field.localeCompare(b.field, 'en'));
 }
 

@@ -4,7 +4,7 @@ import { createCatalogIndex } from './catalog-index.ts';
 import { invalidLoadoutFields } from './loadout-transfer.ts';
 import type { GameData } from './data.ts';
 import { parseState } from './state.ts';
-import { projectAttributes, projectDamage } from './projection.ts';
+import { equipmentDefenseRates, evaluateLoadout, projectDamage } from './projection.ts';
 
 let cached: { url: string; request: Promise<GameData> } | undefined;
 function loadBeneficiaryData(dataUrl: string) {
@@ -25,16 +25,10 @@ export async function readBeneficiaryDefense(dataUrl: string, raw: string | null
   const state = parseState(raw);
   if (!state) throw new Error('首頁配裝格式無效');
   const data = await loadBeneficiaryData(dataUrl);
-  let rates: number[];
-  try {
-    const result = projectDamage(data, state).result;
-    rates = result.lowerwearConfigurations?.map(c => (c.result.attributes.stats.defenseIgnorePct?.finalTotal ?? 0) / 100)
-      ?? [(result.attributes.stats.defenseIgnorePct?.finalTotal ?? 0) / 100];
-  } catch {
-    // Partial loadouts can still provide valid equipment attributes without a final damage result.
-    rates = [(projectAttributes(data, state).stats.defenseIgnorePct?.finalTotal ?? 0) / 100];
-  }
-  return { rates, source: 'loadout' };
+  const evaluation = evaluateLoadout(data, state, false);
+  if (!evaluation.attributes) throw evaluation.attributeError;
+  const rates = equipmentDefenseRates(evaluation);
+  return { rates: rates.length ? rates : [0], source: 'loadout' };
 }
 
 /** Read the working draft with the same rules and effective totals as the calculator. */

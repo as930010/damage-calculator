@@ -1,9 +1,10 @@
 import type { CatalogIndex } from './catalog-index.ts';
 import type { PickerOption } from './picker.ts';
-import { getEquipmentOptionName } from '../calculation/equipment-catalog.ts';
+import type { SimulatorEquipmentSelectionMapping } from '../calculation/equipment-catalog.ts';
+import { catalogLabel } from './catalog-identity.ts';
 
 /** Reuse the page's existing index; keep candidate identities within this data scope. */
-export function createPickerChoices(catalogIndex: CatalogIndex, magicStoneCatalogFile: string, summary: (stats: Readonly<Record<string, number>>) => string) {
+export function createPickerChoices(catalogIndex: CatalogIndex, summary: (stats: Readonly<Record<string, number>>) => string) {
   const pickerOptionsByNames = new WeakMap<readonly string[], readonly PickerOption[]>();
   const options = (names: readonly string[]): readonly PickerOption[] => {
     let choices = pickerOptionsByNames.get(names);
@@ -11,28 +12,30 @@ export function createPickerChoices(catalogIndex: CatalogIndex, magicStoneCatalo
     return choices;
   };
   const validationPickerChoices = new Map<string, readonly PickerOption[]>();
-  const stonePickerChoices = new Map<'armor' | 'weapon', readonly PickerOption[]>();
-  const magicStoneChoices = (application: 'armor' | 'weapon'): readonly PickerOption[] => {
-    let choices = stonePickerChoices.get(application);
+  const stonePickerChoices = new Map<ReturnType<CatalogIndex['equipmentItems']>, readonly PickerOption[]>();
+  const magicStoneChoices = (mapping: SimulatorEquipmentSelectionMapping): readonly PickerOption[] => {
+    const items = catalogIndex.equipmentItems(mapping);
+    let choices = stonePickerChoices.get(items);
     if (!choices) {
-      choices = Object.freeze(catalogIndex.activeCatalogItems(magicStoneCatalogFile)
-        .filter(item => !item.targetApplications || item.targetApplications[application]).map(item => {
-        const name = getEquipmentOptionName(item, application);
-        return Object.freeze({ value: item.id, label: name, detail: summary(item.targetApplications?.[application]?.stats ?? item.stats ?? {}) });
+      choices = Object.freeze(items.map(item => {
+        const label = catalogLabel(catalogIndex.data, mapping.selectionField, item.id);
+        const stats = mapping.application && item.targetApplications?.[mapping.application]?.stats;
+        return Object.freeze({ value: item.id, label, detail: summary(stats ?? item.stats ?? {}) });
       }));
-      stonePickerChoices.set(application, choices);
+      stonePickerChoices.set(items, choices);
     }
     return choices;
   };
   const validationChoices = (fieldId: string, percentLabel = false): readonly PickerOption[] => {
     const catalog = catalogIndex.validationCatalog(fieldId);
     if (!catalog) return [];
-    const key = JSON.stringify([catalog.id, percentLabel]);
+    const key = JSON.stringify([catalog.options.length ? catalog.id : fieldId, percentLabel]);
     let choices = validationPickerChoices.get(key);
     if (!choices) {
-      choices = Object.freeze(catalog.options.map(option => {
-        const value = String(option.value);
-        return Object.freeze({ value, label: percentLabel && typeof option.value === 'number' ? value + '%' : value });
+      const values = catalogIndex.resolveFieldChoices(fieldId, {}) ?? [];
+      choices = Object.freeze(values.map(option => {
+        const value = String(option);
+        return Object.freeze({ value, label: percentLabel && typeof option === 'number' ? value + '%' : value });
       }));
       validationPickerChoices.set(key, choices);
     }

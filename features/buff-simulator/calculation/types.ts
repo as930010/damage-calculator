@@ -35,11 +35,10 @@ export interface ClassRecord {
   uniquenessGroup?: string;
 }
 
-export interface ClassModeProfile {
-  classId: string;
-  code: string;
-  mode: TeamMode;
-  effects: EffectValues;
+export interface TeamClassProfile {
+  record: ClassRecord;
+  single: EffectValues;
+  challenge: EffectValues;
 }
 
 export interface EffectTypeDefinition {

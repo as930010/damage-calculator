@@ -4,10 +4,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { legacyCatalogId, upgradeCatalogState } from '../dist/frontend/legacy-catalog.js';
 
-import { publishedData as gameData, publishedPage as uiPage, stateA, stateB, stageFields, enter, assertStageSync, measureDom, workloadActions } from './ui-update-harness.mjs';
+import { openStatCards, publishedData as gameData, publishedPage as uiPage, stateA, stateB, stageFields, enter, assertStageSync, measureDom, workloadActions } from './ui-update-harness.mjs';
 import { createRuntime } from './loadout-evaluation-harness.mjs';
 import { JSDOM } from 'jsdom';
 import publishedPassives from './fixtures/class-damage-passives-v6.03.09.json' with { type: 'json' };
+
+function openEditor(page, selector = '#global-source-settings') {
+  const panel = page.dom.window.document.querySelector(selector);
+  panel.open = true;
+  panel.dispatchEvent(new page.dom.window.Event('toggle'));
+  return panel;
+}
 
 
 test('Battle defense editor has its own disclosure key and does not change loadout/history', async () => {
@@ -221,12 +228,20 @@ test('capped cards identify which pants exceed the cap and keep the effective av
     };
     assert.equal(card().querySelector('summary strong').textContent, '59.6%');
     assert.equal(card().querySelector('.cap-overflow').textContent, '下衣超出上限 4.2%');
+    assert.equal(card().querySelector('.stat-details').childElementCount, 0);
+    openStatCards(page, 'stat:polarizationPct');
     const breakdown = card().querySelector('.stat-cap-breakdown');
     assert.match(breakdown.textContent, /下衣64\.2% → 60%（超出4\.2%）/);
     assert.match(breakdown.textContent, /強／排褲59\.2% → 59\.2%/);
     assert.match(breakdown.textContent, /有效平均 59\.6%/);
     assert.match(card().textContent, /與基準配置相同/);
+    const summary = card().querySelector('summary');
+    const untouched = document.querySelector('[data-disclosure-key="stat:cooldownReductionPct"] summary strong');
+    summary.focus();
     toggle('alternate', false);
+    assert.equal(card().querySelector('summary'), summary);
+    assert.equal(document.activeElement, summary);
+    assert.ok(untouched.isConnected);
     assert.equal(card().querySelector('.stat-cap-breakdown'), null);
     assert.match(card().querySelector('summary').textContent, /60%超出上限 4\.2%/);
     toggle('boss-health-enabled', true);
@@ -239,6 +254,11 @@ test('capped cards identify which pants exceed the cap and keep the effective av
     toggle('alternate', true);
     assert.equal(card().querySelector('summary strong').textContent, '59.6%');
     assert.equal(document.getElementById('boss-health-lowerwear').value, 'lowerwearB');
+    card().open = false;
+    card().dispatchEvent(new Event('toggle'));
+    assert.equal(card().querySelector('.stat-details').childElementCount, 0);
+    openStatCards(page, 'stat:polarizationPct');
+    assert.equal(card().querySelector('.stat-cap-breakdown').textContent, breakdown.textContent);
   } finally { page.close(); }
 
   const mixed = structuredClone(state);
@@ -248,6 +268,7 @@ test('capped cards identify which pants exceed the cap and keep the effective av
   mixed.values[chip.tuningField] = '+10';
   const underAverage = await uiPage(mixed, state);
   try {
+    openStatCards(underAverage, 'stat:polarizationPct');
     const card = underAverage.dom.window.document.querySelector('[data-disclosure-key="stat:polarizationPct"]');
     assert.equal(card.querySelector('summary strong').textContent, '57.1%');
     assert.equal(card.querySelector('.cap-overflow').textContent, '下衣超出上限 4.2%');
@@ -271,6 +292,7 @@ test('capped cards identify which pants exceed the cap and keep the effective av
     }
     const page = await uiPage(variant, state);
     try {
+      openStatCards(page, 'stat:polarizationPct');
       const card = page.dom.window.document.querySelector('[data-disclosure-key="stat:polarizationPct"]');
       assert.equal(card.querySelector('.cap-overflow')?.textContent ?? null, message);
       assert.equal((card.querySelector('.stat-cap-breakdown').textContent.match(/超出[45]\.2%/g) ?? []).length,
@@ -292,6 +314,7 @@ test('polarization hides floating-point overflow at 60% but shows a real 0.1% ex
       const warning = () => card().querySelector('.cap-overflow')?.textContent ?? null;
       assert.equal(card().querySelector('summary strong').textContent, '60%');
       assert.equal(warning(), excess ? '兩件皆超出上限 0.1%' : null);
+      openStatCards(page, 'stat:polarizationPct');
       const details = card().querySelector('.stat-cap-breakdown').textContent;
       assert.deepEqual(details.match(/超出[\d.]+%/g) ?? [], excess ? ['超出0.1%', '超出0.1%'] : []);
       document.querySelector('#alternate').click();
@@ -472,6 +495,7 @@ test('Boss health controls preserve HP phase, selected pants and damage through 
     change('boss-health-comparison', 'below'); change('boss-health-lowerwear', 'lowerwearB');
     const expected = { enabled: true, comparison: 'below', lowerwear: 'lowerwearB' };
     assert.deepEqual(page.readState().bossHealthCondition, expected);
+    openStatCards(page);
     assert.doesNotMatch(page.dom.window.document.querySelector('#results').textContent, /下衣\+強\/排褲平均/);
     const activeDamage = damage(page);
     await workloadActions.undo(page); assert.equal(control(page, 'boss-health-lowerwear').value, 'lowerwearA');
@@ -687,6 +711,7 @@ test('Grett medal magazine sources and factors update immediately when magazines
     page.dom.window.document.querySelector('input[aria-label="彈匣種類"]').closest('.picker').querySelector('.picker-clear').click();
   };
   try {
+    openStatCards(page, 'multiplicative-effect', 'stat:critDamagePct');
     assert.deepEqual(bonusFactors('超級彈匣'), ['×1.01', '×1.005']);
     assert.deepEqual(bonusFactors('經典／戰鬥彈匣'), ['×1.005', '×1.01']);
     assert.match(page.dom.window.document.querySelector('#calculation-details').textContent, /兩套配置分別套用勳章加成後，最終傷害取平均/);
@@ -808,6 +833,7 @@ test('FP skill checkbox preserves sources, history, baseline, JSON round-trip an
     assert.equal(checkbox(page).checked, true);
     assert.equal(checkbox(page).parentElement.textContent, '致命神槍是否轉換');
     assert.equal(checkbox(page).closest('#class-picker') !== null, true);
+    openStatCards(page, 'combat:critRate');
     assert.match(critCard().textContent, /crit-1/);
     await workloadActions.baseline(page);
     checkbox(page).checked = false;
@@ -828,6 +854,7 @@ test('FP skill checkbox preserves sources, history, baseline, JSON round-trip an
     assert.equal(critCard().innerHTML, disabledHtml);
     reloaded = await uiPage(page.readState());
     assert.equal(checkbox(reloaded).checked, false);
+    openStatCards(reloaded, 'combat:critRate');
     assert.equal(reloaded.dom.window.document.querySelector('.combat-rate-pair details').innerHTML, disabledHtml);
     selectPicker(page, '職業', 'KE'); assert.equal(checkbox(page), null);
     selectPicker(page, '職業', 'FP'); assert.equal(checkbox(page).checked, false);
@@ -962,7 +989,10 @@ for (const operation of ['stage', 'percentage']) test(`${operation} keeps unrela
   try {
     const { document } = page.dom.window;
     const ids = ['slots', 'beast-accessory-fields', 'master-beast-controls', 'inspector', 'global-source-fields', 'weapon-magic-stone-fields'];
+    openEditor(page);
+    openEditor(page, '.weapon-magic-stone-panel');
     const children = ids.map(id => document.getElementById(id).firstElementChild);
+    assert.ok(children.every(Boolean));
     const work = await measureDom(page, () => workloadActions[operation](page));
     ids.forEach((id, i) => assert.equal(document.getElementById(id).firstElementChild, children[i], id));
     for (const name of ['renderSlots', 'renderBeastAccessories', 'renderMasterBeastColorSelector', 'renderInspector', 'renderGlobalInputs', 'createPicker', 'createCatalogIndex'])
@@ -979,6 +1009,7 @@ test('equipment selection updates damage and configured state while retaining sl
     const { document } = page.dom.window;
     const slot = document.querySelector('.gear-slot[data-slot-id="weapon"]');
     const picker = document.querySelector('input[aria-label="武器強化"]');
+    const original = picker.value;
     const damage = document.querySelector('#damage-result').textContent;
     const work = await measureDom(page, () => workloadActions.equipment(page));
     assert.equal(page.readState().values['Weapon.ENHC'], 'Lv.13');
@@ -987,7 +1018,44 @@ test('equipment selection updates damage and configured state while retaining sl
     assert.equal(document.querySelector('input[aria-label="武器強化"]'), picker);
     assert.equal(work.calls.createPicker ?? 0, 0); assert.equal(work.calls.renderRightIceSetSelectors ?? 0, 0);
     assert.equal(work.calls.evaluateLoadout, 1);
+    const edited = document.querySelector('#damage-result').textContent;
+    for (const [action, level, result] of [['undo', original, damage], ['redo', 'Lv.13', edited]]) {
+      const restored = await measureDom(page, () => workloadActions[action](page));
+      assert.equal(restored.calls.createPicker ?? 0, 0);
+      assert.equal(restored.calls.disposePicker ?? 0, 0);
+      assert.equal(restored.calls.evaluateLoadout, 1);
+      assert.ok(picker.isConnected);
+      assert.equal(picker.value, level);
+      assert.ok(slot.title.includes(level));
+      assert.equal(document.querySelector('#damage-result').textContent, result);
+    }
   } finally { page.close(); }
+});
+
+test('裝備局部刷新與重新載入一致，涵蓋共用左冰、雙下衣衝突與套效順序', async t => {
+  const page = await uiPage();
+  t.after(() => page.close());
+  const next = page.readState();
+  delete next.values['Left.Ice.Set'];
+  const [first, second] = gameData.rightIceSets.selectionFields;
+  [next.values[first], next.values[second]] = [next.values[second], next.values[first]];
+  const pants = gameData.chipSlots.slots.find(slot => slot.id === 'lowerwear');
+  const alternate = gameData.chipSlots.slots.find(slot => slot.id === 'lowerwearAlternative');
+  next.values[alternate.attributeField] = next.values[pants.attributeField];
+  const readSlots = p => [...p.dom.window.document.querySelectorAll('#slots .gear-slot')].map(slot => [
+    slot.dataset.slotId, slot.title, slot.dataset.configuration, slot.textContent, [...slot.classList].sort(),
+  ]);
+  const before = readSlots(page);
+  const fresh = await uiPage(next);
+  t.after(() => fresh.close());
+  const expected = readSlots(fresh);
+  assert.notDeepEqual(expected, before);
+  await page.importState(next);
+  assert.deepEqual(readSlots(page), expected);
+  await workloadActions.undo(page);
+  assert.deepEqual(readSlots(page), before);
+  await workloadActions.redo(page);
+  assert.deepEqual(readSlots(page), expected);
 });
 
 test('beast color updates its committed control and results without replacing other pickers', async () => {
@@ -1024,6 +1092,7 @@ test('switching MN to CU refreshes both multiplicative and additive critical dam
   try {
     selectPicker(page, '職業', 'MN');
     const { document } = page.dom.window;
+    openStatCards(page, 'stat:critDamagePct');
     const sources = () => [...document.querySelectorAll('#results .stat-source-row')].map(node => node.textContent);
     const mn = sources();
     assert.ok(mn.some(text => text.includes('MN 爆發模式') && text.includes('×1.1')));
@@ -1042,6 +1111,7 @@ test('調整職業被動後，來源數值會跟著遊戲資料更新', async ()
   data.classDamagePassives.multiplicativeCritDamagePctByClass.CU = [8];
   const page = await uiPage({ ...stateA, Job: 'CU' }, null, { data });
   try {
+    openStatCards(page, 'stat:critDamagePct');
     const card = page.dom.window.document.querySelector('[data-disclosure-key="stat:critDamagePct"]');
     assert.match(card.textContent, /精神集中\+17\.5%/);
     assert.match(card.textContent, /解放意志×1\.08/);
@@ -1069,7 +1139,14 @@ test('努特的庇護 toggles the 1.3333 crit multiplier and stays synchronized 
     const checkbox = () => [...document.querySelectorAll('#global-source-fields label.pet-skill-toggle')]
       .find(label => label.textContent.trim() === '特殊靈藥：努特的庇護')?.querySelector('input');
     const setCheckbox = value => { const input = checkbox(); assert.ok(input); input.checked = value; input.dispatchEvent(new Event('change')); };
-    assert.ok(checkbox());
+    assert.equal(checkbox(), undefined);
+    const panel = openEditor(page);
+    const first = checkbox();
+    assert.ok(first);
+    panel.open = false;
+    panel.dispatchEvent(new Event('toggle'));
+    openEditor(page);
+    assert.equal(checkbox(), first, 'reopening keeps the same control');
     const { projectDamage } = await page.runtime.load('frontend/projection.ts');
     const damage = () => projectDamage(gameData, page.readState()).result;
     const potionEffect = () => damage()?.multiplicativeCritDamage.factors.find(effect => effect.sourceId === 'special-potion:nut-protection');
@@ -1080,6 +1157,7 @@ test('努特的庇護 toggles the 1.3333 crit multiplier and stays synchronized 
     assert.equal(page.readState().nutProtectionPotionEnabled, true);
     assert.equal(potionEffect()?.valuePct, 33.33);
     assert.equal(potionEffect()?.factor, 1.3333);
+    openStatCards(page, 'stat:critDamagePct');
     assert.ok([...document.querySelectorAll('#results .stat-source-row span')].some(node => node.textContent === '努特的庇護'));
     const exported = await page.exportJson();
     assert.equal(exported.nutProtectionPotionEnabled, true);
@@ -1127,6 +1205,7 @@ test('內布隆襲擊戰的3%乘算只在勾選且裝備格雷特的勳章時生
     selectEarring('格雷特的勳章');
     assert.equal(raidEffect()?.valuePct, 3);
     assert.equal(raidEffect()?.factor, 1.03);
+    openStatCards(page, 'multiplicative-effect');
     assert.ok([...document.querySelectorAll('#results .stat-source-row span')].some(node => node.textContent === '內布隆襲擊戰'));
     const exported = await page.exportJson();
     assert.equal(exported.nephronRaidEnabled, true);
@@ -1167,6 +1246,7 @@ test('combat rate cards expand to show individual sources and keep their state a
       assert.equal(card.querySelector('summary strong').textContent, `${rate.finalRate * 100}%`);
       card.querySelector('summary').click();
       assert.equal(card.open, true);
+      await new Promise(resolve => page.dom.window.setTimeout(resolve, 0));
       const detail = card.querySelector('.stat-details').textContent;
       assert.match(detail, /角色屬性來源/);
       assert.match(detail, /角色屬性合計/);
@@ -1187,19 +1267,60 @@ test('combat rate cards expand to show individual sources and keep their state a
   } finally { page.close(); }
 });
 
-test('stage undo/redo keep complex control subtrees and release no unrelated pickers', async () => {
+for (const operation of ['stage', 'percentage', 'class']) test(`${operation} undo/redo keep mounted editors and release no unrelated pickers`, async () => {
   const page = await uiPage();
   try {
     const { document } = page.dom.window;
+    openEditor(page);
+    openEditor(page, '.weapon-magic-stone-panel');
     const roots = ['inspector', 'global-source-fields', 'weapon-magic-stone-fields'].map(id => [id, document.getElementById(id).firstElementChild]);
-    await workloadActions.stage(page);
+    assert.ok(roots.every(([, node]) => node));
+    const summary = () => document.querySelector('#equipment-damage-summary').textContent;
+    const before = summary();
+    await workloadActions[operation](page);
+    const after = summary();
+    assert.notEqual(after, before);
     for (const name of ['undo', 'redo']) {
       const work = await measureDom(page, () => workloadActions[name](page));
+      assert.equal(summary(), name === 'undo' ? before : after);
       roots.forEach(([id, node]) => assert.equal(document.getElementById(id).firstElementChild, node, id));
       assert.equal(work.calls.createPicker ?? 0, 0); assert.equal(work.calls.disposePicker ?? 0, 0);
       assert.equal(work.calls.evaluateLoadout, 1); assert.equal(work.calls.aggregateCharacterAttributes, 1);
     }
   } finally { page.close(); }
+});
+
+test('復原與重做只更新變動的共鳴欄位，輸入錯誤時回到還原的點數', async t => {
+  const page = await uiPage();
+  t.after(() => page.close());
+  const { Event } = page.dom.window;
+  const global = openEditor(page);
+  const stones = openEditor(page, '.weapon-magic-stone-panel');
+  const input = [...global.querySelectorAll('.global-input-group')]
+    .find(group => group.querySelector('h3').textContent === '共鳴輸入').querySelector('input');
+  const initial = input.value;
+  const next = initial === '27' ? '26' : '27';
+  const enter = value => {
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  enter(next);
+  for (const [action, expected] of [['undo', initial], ['redo', next]]) {
+    const work = await measureDom(page, () => workloadActions[action](page));
+    assert.equal(work.calls.createPicker ?? 0, 0);
+    assert.equal(work.calls.disposePicker ?? 0, 0);
+    assert.equal(work.calls.evaluateLoadout, 1);
+    assert.ok(input.isConnected);
+    assert.equal(input.value, expected);
+    assert.notEqual(input.getAttribute('aria-invalid'), 'true');
+    enter('abc');
+    assert.equal(input.value, expected);
+    assert.equal(input.getAttribute('aria-invalid'), 'true');
+  }
+  const controls = [...global.querySelectorAll('input'), ...stones.querySelectorAll('input')];
+  await workloadActions.equipment(page);
+  await workloadActions.undo(page);
+  assert.ok(controls.every(control => control.isConnected));
 });
 
 test('import/undo/redo dispose detached direct-entry controls immediately and retain one catalog index', async () => {
@@ -1329,6 +1450,7 @@ for (const restoration of ['baseline', 'import']) test(`${restoration} restores 
   let reloaded;
   try {
     const { document, Event } = page.dom.window;
+    openEditor(page);
     const controls = target => [...target.dom.window.document.querySelectorAll('#global-source-fields input')]
       .map(input => [input.getAttribute('aria-label'), input.type, input.value, input.checked, input.disabled]);
     const damage = target => target.dom.window.document.querySelector('#damage-result').textContent;
@@ -1373,6 +1495,7 @@ for (const restoration of ['baseline', 'import']) test(`${restoration} restores 
     const exported = await page.exportJson();
     assert.equal(exported.nutProtectionPotionEnabled, false);
     reloaded = await uiPage(page.readState(), original.state);
+    openEditor(reloaded);
     assert.deepEqual(controls(reloaded), original.controls);
     assert.equal(damage(reloaded), original.damage);
   } finally { page.close(); reloaded?.close(); }
@@ -1537,24 +1660,46 @@ test('canvas completion refreshes stone dependencies while retaining buttons, In
 test('old team-data snapshots warn without changing loadout/history; only explicit re-import updates damage',async()=>{
   const buffRoot=new URL('../dist/buff-simulator/data/',import.meta.url),payloads={};
   const names={classes:'classes',classEffects:'class-effects',effectTypes:'effect-types',loadoutOptions:'loadout-options',calculationParameters:'calculation-parameters'};
+  const bundle = 'data/team-data.0123456789abcdef.json';
+  const revision = Object.values(names).map(name => 'data/' + name + '.current.json').join('|');
   for(const[key,name]of Object.entries(names))payloads[key]=referenceBuff(name, JSON.parse(await readFile(new URL(name+'.json',buffRoot),'utf8')));
   const raw=JSON.stringify({version:1,mode:'single',membersByTeam:{single:['VI']},optionsByTeam:{single:{}},bossReductions:{single:.7192}});
   const sourceRuntime=await createRuntime(),{teamRevision}=await sourceRuntime.load('frontend/battle-defense-state.ts');
   const snapshot={mode:'single',target:'single',rate:.354,sources:['職業：VI'],sourceRevision:teamRevision(raw),dataRevision:'old-data',importedAt:'2026-11-07'};
   const environment={schemaVersion:1,mode:'team',manualPercentage:'0',sources:[],teamSnapshot:snapshot};
-  let failed=false;const requests=[];const page=await uiPage(stateA,stateA,{storage:{'damage-calculator.battle-defense.v1':JSON.stringify(environment),'buff-team-simulator.state.v1':raw},globals:{fetch:async url=>{
+  let failed=false, teamModuleLoaded=false, delayedCheck;
+  const requests=[];const page=await uiPage(stateA,stateA,{
+    transformSource(file, source) {
+      if (file === 'frontend/team-defense-reference.ts') teamModuleLoaded = true;
+      return source;
+    },
+    storage:{'damage-calculator.battle-defense.v1':JSON.stringify(environment),'buff-team-simulator.state.v1':raw},globals:{fetch:async url=>{
     const path=new URL(String(url),'https://loadout.test/').pathname;requests.push(path);
     if(path.includes('/data/game-data'))return{ok:true,json:async()=>gameData};
     if(failed)throw new Error('offline');
-    if(path.endsWith('asset-manifest.json'))return{ok:true,json:async()=>({data:Object.fromEntries(Object.values(names).map(name=>['data/'+name+'.json','data/'+name+'.current.json']))})};
-    const name=Object.values(names).find(name=>path.endsWith(name+'.current.json'));if(!name)throw new Error('Unexpected '+path);
-    return{ok:true,json:async()=>payloads[Object.keys(names).find(key=>names[key]===name)]};
+    if (path.endsWith('/team-asset-manifest.json')) {
+      const check = delayedCheck;
+      delayedCheck = undefined;
+      return { ok: true, json: async () => ({ teamRevision: check ? await check : revision, data: { 'data/team-data.json': bundle } }) };
+    }
+    if (path.endsWith(bundle)) return { ok: true, json: async () => payloads };
+    throw new Error('Unexpected '+path);
   }}});
   const wait=async check=>{for(let i=0;i<200;i++){if(check())return;await new Promise(r=>setTimeout(r,5));}assert.fail('snapshot notice/import did not settle');};
   try{const {document,localStorage}=page.dom.window,panel=document.querySelector('#battle-defense-context'),notice=panel.querySelector('.defense-snapshot-status');await wait(()=>notice.textContent.includes('效果資料已有更新'));
     const stored=localStorage.getItem('damage-calculator.battle-defense.v1'),loadout=localStorage.getItem('dab-loadout-v1'),baseline=localStorage.getItem('dab-baseline-v1'),undo=document.querySelector('#undo').disabled,damage=document.querySelector('#damage-result').textContent;
-    assert.equal(JSON.parse(stored).teamSnapshot.rate,.354);assert.ok(requests.filter(p=>p.includes('buff-simulator')).every(p=>p.endsWith('asset-manifest.json')),'freshness check reads no effect payload');
+    assert.equal(JSON.parse(stored).teamSnapshot.rate,.354);
+    assert.deepEqual(requests.filter(p=>p.includes('buff-simulator')), ['/buff-simulator/team-asset-manifest.json'], 'freshness check reads only the small manifest');
+    assert.equal(teamModuleLoaded,false,'checking the snapshot does not load the team engine');
+    let finishOlderCheck;
+    delayedCheck = new Promise(resolve => { finishOlderCheck = resolve; });
+    page.dom.window.dispatchEvent(new page.dom.window.Event('focus'));
+    assert.equal(delayedCheck, undefined);
     panel.open=true;panel.querySelector('[data-defense-import]').click();await wait(()=>panel.querySelector('.defense-import-status:not(.defense-snapshot-status)').textContent.includes('已引用'));
+    assert.equal(teamModuleLoaded,true,'explicit import loads the team engine');
+    finishOlderCheck('earlier-revision');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(notice.textContent, '', 'an earlier version check must not invalidate a fresh import');
     const updated=JSON.parse(localStorage.getItem('damage-calculator.battle-defense.v1'));assert.notEqual(updated.sources.find(source=>source.kind==='team').snapshot.rate,.354);assert.match(updated.sources.find(source=>source.kind==='team').snapshot.dataRevision,/class-effects.current.json/);assert.equal(notice.textContent,'');assert.notEqual(document.querySelector('#damage-result').textContent,damage);
     assert.equal(localStorage.getItem('dab-loadout-v1'),loadout);assert.equal(localStorage.getItem('dab-baseline-v1'),baseline);assert.equal(document.querySelector('#undo').disabled,undo);
     failed=true;page.dom.window.dispatchEvent(new page.dom.window.Event('focus'));await wait(()=>notice.textContent.includes('無法確認'));assert.equal(localStorage.getItem('damage-calculator.battle-defense.v1'),JSON.stringify(updated));
@@ -1596,7 +1741,8 @@ async function referenceTestPage({savedMode='single',single=['LA'],first=['LA'],
   const page=await uiPage(stateA,stateA,{storage:{'damage-calculator.battle-defense.v1':JSON.stringify(env),'buff-team-simulator.state.v1':JSON.stringify(saved)},globals:{fetch:async url=>{
     const path=new URL(String(url),'https://loadout.test/').pathname;
     if(path.includes('/data/game-data'))return{ok:true,json:async()=>gameData};
-    if(path.endsWith('asset-manifest.json'))return{ok:true,json:async()=>({data:Object.fromEntries(Object.values(names).map(name=>['data/'+name+'.json','data/'+name+'.current.json']))})};
+    if (path.endsWith('/team-asset-manifest.json')) return { ok: false, status: 404 };
+    if(path.endsWith('/asset-manifest.json'))return{ok:true,json:async()=>({data:Object.fromEntries(Object.values(names).map(name=>['data/'+name+'.json','data/'+name+'.current.json']))})};
     const name=Object.values(names).find(n=>path.endsWith(n+'.current.json'));if(!name)throw new Error('Unexpected '+path);
     requests.push(name);
     if(fetchGate)await fetchGate(name);
@@ -1736,6 +1882,8 @@ test('Switching reference mode cancels an in-flight import without touching the 
   const page=await referenceTestPage({fetchGate:async name=>{if(name==='class-effects'){requested=true;await gate;}}});
   try{const{document,localStorage,Event}=page.dom.window,panel=document.querySelector('#battle-defense-context'),button=panel.querySelector('[data-defense-import]');
     const before=localStorage.getItem('damage-calculator.battle-defense.v1');button.click();await waitForReference(()=>requested);
+    panel.querySelector('[data-reference-mode][aria-selected="true"]').click();
+    assert.equal(button.disabled,true,'reselecting the active mode must not cancel the pending import');
     panel.querySelector('[data-reference-mode="challenge"]').click();const target=panel.querySelector('.defense-target select');target.value='secondTeam';target.dispatchEvent(new Event('change',{bubbles:true}));release();
     await new Promise(r=>setTimeout(r,30));assert.equal(localStorage.getItem('damage-calculator.battle-defense.v1'),before);assert.equal(button.disabled,false);
     button.click();await waitForReference(()=>!button.disabled&&panel.querySelector('.defense-import-status:not(.defense-snapshot-status)').textContent.includes('已引用'));
@@ -1787,10 +1935,120 @@ test('all equipment slots share selection, progress and disclosure contracts', a
       assert.ok(section.dataset.disclosureKey.startsWith('inspector:'));
     }
   }
+  assert.equal(document.querySelector('#weapon-magic-stone-fields input'), null);
+  openEditor(page, '.weapon-magic-stone-panel');
   for (const id of ['title-input', 'master-beast-controls', 'right-ice-set-selectors', 'weapon-magic-stone-fields']) {
     assert.ok(document.querySelector(`#${id}[data-equipment-fields] input[role="combobox"]`));
   }
   assert.equal(document.querySelector('#battle-settings').closest('[data-equipment-fields]'), null);
+});
+
+test('賦靈錄原地更新可選職業，收合時釋放控制項，復原後按最新配裝展開', async t => {
+  const page = await uiPage();
+  t.after(() => page.close());
+  const { document, Event, KeyboardEvent } = page.dom.window;
+  const picker = await page.runtime.load('frontend/picker.ts');
+  const registered = picker.__pickerRegistrations().length;
+  const panel = openEditor(page);
+  const inputs = () => [...panel.querySelectorAll('.spirit-record-class-field input')];
+  const original = inputs().map(input => input.value);
+  const [first, second] = inputs();
+  const unused = gameData.spiritRecord.classSelectors.classes.find(job => !original.includes(job.classCode)).classCode;
+  const enterCode = input => {
+    input.focus();
+    input.value = unused.toLowerCase();
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  };
+  const change = await measureDom(page, () => enterCode(first));
+  assert.equal(change.calls.createPicker ?? 0, 0);
+  assert.equal(change.calls.evaluateLoadout, 1);
+  assert.equal(document.activeElement, first);
+  assert.equal(first.value, unused);
+  second.focus();
+  const choices = [...second.closest('.picker').querySelectorAll('[role="option"]')].map(row => row.textContent);
+  assert.ok(!choices.includes(unused));
+  assert.ok(choices.includes(original[0]));
+  const duplicate = await measureDom(page, () => enterCode(second));
+  assert.equal(duplicate.calls.evaluateLoadout ?? 0, 0);
+  assert.equal(second.value, original[1]);
+  assert.match(second.closest('.spirit-record-class-field').textContent, /已在其他欄位選擇/);
+  panel.open = false;
+  panel.dispatchEvent(new Event('toggle'));
+  assert.equal(picker.__pickerRegistrations().length, registered);
+  document.getElementById('undo').click();
+  assert.equal(panel.querySelector('input'), null);
+  openEditor(page);
+  assert.deepEqual(inputs().map(input => input.value), original);
+  const [restored, sibling] = inputs();
+  document.getElementById('redo').click();
+  assert.equal(inputs()[0], restored);
+  assert.equal(restored.value, unused);
+  sibling.focus();
+  const available = [...sibling.closest('.picker').querySelectorAll('[role="option"]')].map(row => row.textContent);
+  assert.ok(!available.includes(unused));
+  assert.ok(available.includes(original[0]));
+});
+
+test('weapon stone presets update in place and closed selectors reopen from current history', async t => {
+  const page = await uiPage();
+  t.after(() => page.close());
+  const {document, Event, KeyboardEvent} = page.dom.window;
+  const open = () => openEditor(page, '.weapon-magic-stone-panel');
+  const panel = open();
+  const inputs = () => [...panel.querySelectorAll('[role=combobox]')];
+  const values = () => inputs().map(input => input.value);
+  const original = values();
+  const [grade] = inputs();
+  grade.focus();
+  const index = gameData.weaponGrades.options.findIndex(option => option.name !== grade.value);
+  assert.ok(index >= 0);
+  const press = key => grade.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true}));
+  for (let i = 0; i <= index; i++) press('ArrowDown');
+  press('Enter');
+  const selected = values();
+  assert.equal(selected[0], gameData.weaponGrades.options[index].name);
+  assert.equal(document.activeElement, grade);
+  assert.equal(inputs()[0], grade);
+  const closed = await measureDom(page, () => {
+    panel.open = false;
+    panel.dispatchEvent(new Event('toggle'));
+  });
+  assert.equal(closed.calls.disposePicker, original.length);
+  assert.equal(closed.calls.evaluateLoadout ?? 0, 0);
+  document.getElementById('undo').click();
+  assert.equal(inputs().length, 0);
+  open();
+  assert.deepEqual(values(), original);
+  const reopened = inputs()[0];
+  document.getElementById('redo').click();
+  assert.equal(inputs()[0], reopened);
+  assert.deepEqual(values(), selected);
+});
+
+test('the mobile inspector mounts on selection, releases controls on close and restores them on desktop', async () => {
+  const listeners = new Set();
+  const mobile = { matches: true, addEventListener: (_, fn) => listeners.add(fn), removeEventListener: (_, fn) => listeners.delete(fn) };
+  const page = await uiPage(stateA, stateA, { matchMedia: query => query === '(max-width: 700px)'
+    ? mobile : { matches: false, addEventListener() {}, removeEventListener() {} } });
+  try {
+    const { document } = page.dom.window;
+    const panel = document.querySelector('#inspector');
+    const trigger = document.querySelector('#slots button[aria-pressed="true"]');
+    const before = page.readState();
+    assert.equal(panel.childElementCount, 0);
+    trigger.click();
+    const value = panel.querySelector('.picker input').value;
+    assert.equal(document.activeElement, panel.querySelector('.inspector-close'));
+    panel.querySelector('.inspector-close').click();
+    assert.equal(document.activeElement, trigger);
+    assert.equal(panel.childElementCount, 0);
+    mobile.matches = false;
+    for (const listener of listeners) listener(mobile);
+    assert.equal(panel.querySelector('.picker input').value, value);
+    assert.deepEqual(page.readState(), before);
+    assert.equal(document.querySelectorAll('#undo').length, 1);
+  } finally { page.close(); }
 });
 
 test('keyboard selection returns to the replaced equipment combobox with its list closed', async t => {
@@ -1858,7 +2116,7 @@ test('sticky shortcuts share one summary, one history and the original baseline 
       button.focus();
       button.click();
       assert.equal(document.activeElement, focusAfter);
-      assert.equal(page.runtime.counts.evaluateLoadout, evaluations);
+      assert.equal(page.runtime.counts.evaluateLoadout ?? 0, evaluations);
     };
     check([true, true, true, false]);
     const original = page.readState();
@@ -1867,6 +2125,10 @@ test('sticky shortcuts share one summary, one history and the original baseline 
     const saved = localStorage.getItem('dab-baseline-v1');
     assert.deepEqual(JSON.parse(saved), original);
     const initial = summary.innerHTML;
+    activate(baseline, baseline, 0);
+    assert.equal(localStorage.getItem('dab-baseline-v1'), saved);
+    assert.equal(summary.innerHTML, initial);
+    check([true, true, true, false]);
     await enter(page, 'Boss防禦', '60');
     const changed = summary.innerHTML;
     assert.notEqual(changed, initial);
@@ -1946,6 +2208,7 @@ test('DN shows separate passive and converted critical damage, with baseline and
   try {
     assert.equal(checkbox(page).checked, false);
     assert.equal(checkbox(page).parentElement.textContent, '原野力量是否轉換');
+    openStatCards(page, 'stat:critDamagePct');
     assert.match(critCard().textContent, /DN 全新升級!\+60%/);
     assert.doesNotMatch(critCard().textContent, /\[轉換\]原野力量/);
     const off = damage();

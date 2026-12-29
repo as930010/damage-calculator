@@ -14,11 +14,20 @@ import { snapToBoundary } from '../calculation/precision.ts';
 import { sourceLabel as resolveSourceLabel, renderSourceRows } from './source-labels.ts';
 
 type Evaluation = ReturnType<typeof evaluateLoadout>;
+export interface StatCardContent {
+  summary: string;
+  body: () => string;
+}
 
 /** Scope static metadata to the already loaded game data; read selections per render. */
 export function createResultCardsView(data: GameData, visibleNumberFormatter: Intl.NumberFormat, classById: (id: string) => GameData['classes']['classes'][number] | undefined, calculationIssue: (error: unknown) => string) {
   const innerwearOrder = new Map(data.innerwear.slots.map((slot, index) => [`innerwear:${slot.id}`, index]));
-  return (state: Readonly<LoadoutState>, baseline: Readonly<LoadoutState> | null, currentEvaluation: Evaluation, baselineEvaluation: Evaluation | null): string => {
+  return (state: Readonly<LoadoutState>, baseline: Readonly<LoadoutState> | null, currentEvaluation: Evaluation, baselineEvaluation: Evaluation | null, contents?: Map<string, StatCardContent>): string => {
+    const card = (key: string, summary: string, body: () => string, classes = 'stat') => {
+      // In the interactive view only a change of card structure replaces the list.
+      contents?.set(key, { summary, body });
+      return `<details class="${classes}" data-disclosure-key="${h(key)}"><summary>${contents ? '' : summary}</summary><div class="stat-details">${contents ? '' : body()}</div></details>`;
+    };
     const current = currentEvaluation.attributes!;
     const before = baselineEvaluation?.attributes ?? null;
     const currentDamage = currentEvaluation.damage;
@@ -58,25 +67,31 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
     const summaryIndicators = (warning: string, deltaBadge: string) => warning && deltaBadge
       ? `<span class="stat-summary-indicators">${warning}${deltaBadge}</span>` : warning + deltaBadge;
     const combatRateCard = (label: string, attribute: 'critRate' | 'extremization', statKey: 'critRatePct' | 'extremizationPct') => {
-      if (!currentCombatRates) return `<details class="stat" data-disclosure-key="combat:${attribute}"><summary><span>${h(label)}</span><strong>待補輸入</strong></summary><div class="stat-details"><p class="input-hint">${h(calculationIssue(damageCalculationError))}</p></div></details>`;
+      if (!currentCombatRates) return card(`combat:${attribute}`,
+        `<span>${h(label)}</span><strong>待補輸入</strong>`,
+        () => `<p class="input-hint">${h(calculationIssue(damageCalculationError))}</p>`);
       const rate = currentCombatRates[attribute];
-      const stat = current.stats[statKey];
-      const classDiminishing = getClassEffects(applyClassSkillVersions(data.classCombatEffects, state.Job, state.classSkillVersions), currentCombatRates.classId, attribute)
-        .filter(effect => effect.method === 'diminishing');
-      const classRows = classDiminishing.map(effect =>
-        `<p class="stat-source-row"><span>${h(sourceLabel(effect.sourceId))}（${h(effect.id)}）</span><strong>+${fmt(effect.valuePct)}%</strong></p>`,
-      ).join('');
-      const multiplierRows = rate.multipliers.map(effect =>
-        `<p class="stat-source-row"><span>${h(sourceLabel(effect.sourceId))}</span><strong>+${fmt(effect.valuePct)}%（×${fmt(effect.factor)}）</strong></p>`,
-      ).join('');
-      const nonDiminishingRows = rate.nonDiminishingSources.map(effect =>
-        `<p class="stat-source-row"><span>${h(sourceLabel(effect.sourceId))}</span><strong>+${fmt(effect.valuePct)}%</strong></p>`,
-      ).join('');
-      const baseRows = stat ? `${sourceRows(stat.sharedSources, true)}${sourceRows(stat.lowerwearASources, true)}${isLowerwearAveraging()
-        ? `<p class="stat-detail-heading">強/排褲來源</p>${sourceRows(stat.lowerwearBSources, true)}<p class="stat-average">下衣與強/排褲平均 ${fmt(stat.lowerwearAverage)}%</p>` : ''}` : '';
-      const finalAdjustment = rate.finalAdjustmentPct
-        ? `<p class="stat-source-row"><span>${attribute === 'critRate' ? '關卡扣致命' : '最終調整'}</span><strong>${fmt(rate.finalAdjustmentPct)}%</strong></p>` : '';
-      return `<details class="stat" data-disclosure-key="combat:${attribute}"><summary><span>${h(label)}</span><strong>${fmt(rate.finalRate * 100)}%</strong>${capWarning(rate.valueBeforeUpperCap * 100, 100)}</summary><div class="stat-details"><p class="stat-detail-heading">角色屬性來源</p>${baseRows || '<p class="stat-source-empty">目前沒有額外屬性來源</p>'}<p class="stat-average">角色屬性合計 ${fmt(rate.baseRawStatPct)}%</p>${classRows ? `<p class="stat-detail-heading">遞減來源</p>${classRows}` : ''}<p class="stat-average">遞減前 ${fmt(rate.rawStatPct)}% → 遞減後 ${fmt(rate.tierRate * 100)}%</p>${multiplierRows ? `<p class="stat-detail-heading">乘算來源</p>${multiplierRows}<p class="stat-average">乘算合計 ×${fmt(rate.multiplierProduct)}</p>` : ''}${nonDiminishingRows ? `<p class="stat-detail-heading">非遞減來源</p>${nonDiminishingRows}` : ''}${finalAdjustment}<p class="stat-average">上限前 ${fmt(rate.valueBeforeUpperCap * 100)}% → 實戰 ${fmt(rate.finalRate * 100)}%</p></div></details>`;
+      return card(`combat:${attribute}`,
+        `<span>${h(label)}</span><strong>${fmt(rate.finalRate * 100)}%</strong>${capWarning(rate.valueBeforeUpperCap * 100, 100)}`,
+        () => {
+          const stat = current.stats[statKey];
+          const classDiminishing = getClassEffects(applyClassSkillVersions(data.classCombatEffects, state.Job, state.classSkillVersions), currentCombatRates.classId, attribute)
+            .filter(effect => effect.method === 'diminishing');
+          const classRows = classDiminishing.map(effect =>
+            `<p class="stat-source-row"><span>${h(sourceLabel(effect.sourceId))}（${h(effect.id)}）</span><strong>+${fmt(effect.valuePct)}%</strong></p>`,
+          ).join('');
+          const multiplierRows = rate.multipliers.map(effect =>
+            `<p class="stat-source-row"><span>${h(sourceLabel(effect.sourceId))}</span><strong>+${fmt(effect.valuePct)}%（×${fmt(effect.factor)}）</strong></p>`,
+          ).join('');
+          const nonDiminishingRows = rate.nonDiminishingSources.map(effect =>
+            `<p class="stat-source-row"><span>${h(sourceLabel(effect.sourceId))}</span><strong>+${fmt(effect.valuePct)}%</strong></p>`,
+          ).join('');
+          const baseRows = stat ? `${sourceRows(stat.sharedSources, true)}${sourceRows(stat.lowerwearASources, true)}${isLowerwearAveraging()
+            ? `<p class="stat-detail-heading">強/排褲來源</p>${sourceRows(stat.lowerwearBSources, true)}<p class="stat-average">下衣與強/排褲平均 ${fmt(stat.lowerwearAverage)}%</p>` : ''}` : '';
+          const finalAdjustment = rate.finalAdjustmentPct
+            ? `<p class="stat-source-row"><span>${attribute === 'critRate' ? '關卡扣致命' : '最終調整'}</span><strong>${fmt(rate.finalAdjustmentPct)}%</strong></p>` : '';
+          return `<p class="stat-detail-heading">角色屬性來源</p>${baseRows || '<p class="stat-source-empty">目前沒有額外屬性來源</p>'}<p class="stat-average">角色屬性合計 ${fmt(rate.baseRawStatPct)}%</p>${classRows ? `<p class="stat-detail-heading">遞減來源</p>${classRows}` : ''}<p class="stat-average">遞減前 ${fmt(rate.rawStatPct)}% → 遞減後 ${fmt(rate.tierRate * 100)}%</p>${multiplierRows ? `<p class="stat-detail-heading">乘算來源</p>${multiplierRows}<p class="stat-average">乘算合計 ×${fmt(rate.multiplierProduct)}</p>` : ''}${nonDiminishingRows ? `<p class="stat-detail-heading">非遞減來源</p>${nonDiminishingRows}` : ''}${finalAdjustment}<p class="stat-average">上限前 ${fmt(rate.valueBeforeUpperCap * 100)}% → 實戰 ${fmt(rate.finalRate * 100)}%</p>`;
+        });
     };
     const combatRateCards = `<div class="combat-rate-pair">${combatRateCard('實戰致命一擊機率', 'critRate', 'critRatePct')}${combatRateCard('實戰極大化', 'extremization', 'extremizationPct')}</div>`;
     const conditionalDamageCard = (label: string, valuePct: number, sources: readonly { sourceId: string; valuePct: number }[], previousValuePct: number | undefined) => {
@@ -84,7 +99,10 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
       const deltaText = delta === null ? '' : signedDelta(delta, percentFormat, '%');
       const deltaClass = delta === null || delta === 0 ? '' : delta > 0 ? 'positive' : 'negative';
       const deltaBadge = deltaText ? '<small class="' + deltaClass + '">' + deltaText + '</small>' : '';
-      return '<details class="stat conditional-stat" data-disclosure-key="conditional:' + h(label) + '"><summary><span>' + h(label) + '</span><strong>' + fmt(valuePct) + '%</strong>' + deltaBadge + '</summary><div class="stat-details"><p class="stat-detail-heading">來源</p>' + (sourceRows(sources, true) || '<p class="stat-source-empty">目前沒有此條件的額外來源</p>') + '<p class="stat-average">來源合計 ' + fmt(valuePct) + '%</p></div></details>';
+      return card('conditional:' + label,
+        `<span>${h(label)}</span><strong>${fmt(valuePct)}%</strong>${deltaBadge}`,
+        () => `<p class="stat-detail-heading">來源</p>${sourceRows(sources, true) || '<p class="stat-source-empty">目前沒有此條件的額外來源</p>'}<p class="stat-average">來源合計 ${fmt(valuePct)}%</p>`,
+        'stat conditional-stat');
     };
     const baselineConditionalDamage = baselineDamage?.result.attributes.conditionalDamage;
     const conditionalDamageCards = '<div class="conditional-damage-pair">' + conditionalDamageCard('強者（Boss 體力 > 50%）', current.conditionalDamage.strongerPct, current.conditionalDamage.strongerSources, baselineConditionalDamage?.strongerPct) + conditionalDamageCard('排熱（Boss 體力 ≤ 50%）', current.conditionalDamage.heatPct, current.conditionalDamage.heatSources, baselineConditionalDamage?.heatPct) + '</div>';
@@ -110,9 +128,11 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
     };
     const productAverageLabel = currentDamage?.result.lowerwearConfigurations ? '（兩套配置平均）' : '';
     const multiplicativeEffectCard = currentDamage
-      ? `<details class="stat" data-disclosure-key="multiplicative-effect"><summary><span>乘算效果</span><strong>×${fmt(currentDamage.result.generalMultiplicativeDamage.value)}</strong>${multiplicativeDeltaBadge}</summary><div class="stat-details">${currentDamage.result.generalMultiplicativeDamage.factors.length || currentDamage.result.lowerwearConfigurations
+      ? card('multiplicative-effect',
+        `<span>乘算效果</span><strong>×${fmt(currentDamage.result.generalMultiplicativeDamage.value)}</strong>${multiplicativeDeltaBadge}`,
+        () => `${currentDamage.result.generalMultiplicativeDamage.factors.length || currentDamage.result.lowerwearConfigurations
         ? productSourceRows('generalMultiplicativeDamage')
-        : '<p class="stat-source-empty">目前沒有額外乘算來源</p>'}<p class="stat-average">乘算效果總倍率${productAverageLabel} ×${fmt(currentDamage.result.generalMultiplicativeDamage.value)}</p></div></details>`
+        : '<p class="stat-source-empty">目前沒有額外乘算來源</p>'}<p class="stat-average">乘算效果總倍率${productAverageLabel} ×${fmt(currentDamage.result.generalMultiplicativeDamage.value)}</p>`)
       : `<div class="stat"><p>乘算效果</p><strong>待補輸入</strong><small class="input-hint">${h(calculationIssue(damageCalculationError))}</small></div>`;
     const renderStatCard = ({ key, stat, previousStat }: (typeof visibleStats)[number]) => {
       const meta = data.attributes.attributes.find(entry => entry.key === key);
@@ -124,20 +144,10 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
       const previous = (previousStat?.finalTotal ?? 0) + previousSupplement;
       const delta = before && (!isCritDamage || (currentDamage && baselineDamage)) ? displayTotal - previous : null;
       const deltaText = delta === null ? '' : signedDelta(delta, isPercent ? percentFormat : fmt, isPercent ? '%' : '');
-      const relativeDeltaText = delta === null || previous === 0 ? '' : signedDelta(delta / previous * 100, percentFormat, '%');
-      const comparison = delta === null ? '' : !deltaText ? '<p>與基準配置相同。</p>' : '<p>基準 ' + fmt(previous) + (isPercent ? '%' : '') + ' → 目前 ' + fmt(displayTotal) + (isPercent ? '%' : '') + '；差異 ' + deltaText + (relativeDeltaText ? '；相對變化 ' + relativeDeltaText : '') + '</p>';
       const deltaBadge = deltaText ? '<small class="' + (delta !== null && delta > 0 ? 'positive' : 'negative') + '">' + deltaText + '</small>' : '';
       const shownName = key === 'attackPower' ? '攻擊力' : meta?.name ?? key;
       const capDetails = stat.cap !== undefined && isLowerwearAveraging() ? capLowerwearTotals(stat, stat.cap) : null;
       const unit = isPercent ? '%' : '';
-      const capLine = (label: string, raw: number, effective: number) => {
-        const amount = overflowAmount(raw, effective, unit);
-        const excess = amount ? `（超出${amount}）` : '';
-        return `<p class="stat-source-row"><span>${label}</span><strong>${fmt(raw)}${unit} → ${fmt(effective)}${unit}${excess}</strong></p>`;
-      };
-      const capBreakdown = capDetails
-        ? `<div class="stat-cap-breakdown"><p class="stat-detail-heading">各配置上限結算</p>${capLine('下衣', capDetails.rawA, capDetails.effectiveA)}${capLine('強／排褲', capDetails.rawB, capDetails.effectiveB)}<p class="stat-average">有效平均 ${fmt(stat.finalTotal)}${unit}</p></div>`
-        : '';
       let attributeCapWarning = '';
       if (capDetails) {
         const overflowA = overflowAmount(capDetails.rawA, capDetails.effectiveA, unit);
@@ -151,35 +161,49 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
       } else if (stat.cap !== undefined) {
         attributeCapWarning = capWarning(stat.totalBeforeCap, stat.cap, unit);
       }
-      const lowerwearAverageLabel = bossHealthCondition().enabled
-        ? bossHealthCondition().lowerwear === 'lowerwearB' ? '強/排褲配置' : '下衣配置'
-        : capDetails ? '下衣來源小計平均' : state.lowerwearAlternativeEnabled ? '下衣+強/排褲平均' : '下衣配置';
-      const lowerwearAverage = stat.lowerwearAverage + currentSupplement;
-      const allCommonSources = [...stat.sharedSources, ...stat.lowerwearASources];
-      const firstInnerwearIndex = allCommonSources.findIndex(source => innerwearOrder.has(source.sourceId));
-      const innerwearSources = allCommonSources
-        .filter(source => innerwearOrder.has(source.sourceId))
-        .sort((left, right) => innerwearOrder.get(left.sourceId)! - innerwearOrder.get(right.sourceId)!);
-      const commonSources = allCommonSources.filter(source => !innerwearOrder.has(source.sourceId));
-      if (firstInnerwearIndex >= 0) commonSources.splice(Math.min(firstInnerwearIndex, commonSources.length), 0, ...innerwearSources);
-      else commonSources.push(...innerwearSources);
-      const passiveLabel = state.Job === 'CU' ? '精神集中' : state.Job === 'DN' ? 'DN 全新升級!' : ['DB', 'MP'].includes(state.Job) ? state.Job + ' 解放意志' : (currentClass?.id ?? state.Job) + '自身技能';
-      const passiveSourceRow = isCritDamage && currentDamage && currentDamage.result.classCritDamagePassivePct > 0
-        ? `<p class="stat-source-row"><span>${h(passiveLabel)}</span><strong>+${fmt(currentDamage.result.classCritDamagePassivePct)}%</strong></p>`
-        : '';
-      const sharedDetails = commonSources.length || passiveSourceRow
-        ? `<p class="stat-detail-heading">${capDetails ? '共同與下衣來源' : '共同來源'}</p>${sourceRows(commonSources, isPercent)}${passiveSourceRow}`
-        : '';
-      const critDamageBaseFactor = currentDamage?.result.multiplicativeCritDamage.factors.find(effect => effect.sourceId === 'character-base:crit-damage-product')?.factor ?? 1.5;
-      const critDamageBaselinePct = currentDamage?.result.multiplicativeCritDamage.baselinePct ?? 150;
-      const critDamageDetails = isCritDamage && currentDamage
-        ? `<p class="stat-detail-heading">乘算來源</p><p class="stat-source-row"><span>乘算暴傷增幅${productAverageLabel}（角色基底 ${fmt(critDamageBaseFactor * 100)}% 扣除 ${fmt(critDamageBaselinePct)}% 基準後）</span><strong>+${fmt(currentDamage.result.multiplicativeCritDamage.value * 100)}%</strong></p>${productSourceRows('multiplicativeCritDamage', true)}`
-        : '';
-      const lowerwearBDetails = isLowerwearAveraging() && stat.lowerwearBSources.length ? `<p class="stat-detail-heading">強/排褲來源</p>${sourceRows(stat.lowerwearBSources, isPercent)}` : '';
-      const lowerwearSubtotal = key === 'cooldownResetPct'
-        ? (commonSources.length ? '' : '<p class="stat-source-empty">目前沒有額外屬性來源</p>')
-        : `<p class="stat-average">${lowerwearAverageLabel} ${fmt(lowerwearAverage)}${isPercent ? '%' : ''}</p>`;
-      return `<details class="stat" data-disclosure-key="stat:${h(key)}"><summary><span>${h(shownName)}</span><strong>${fmt(displayTotal)}${isPercent ? '%' : ''}</strong>${summaryIndicators(attributeCapWarning, deltaBadge)}</summary><div class="stat-details">${sharedDetails}${critDamageDetails}${lowerwearBDetails}${lowerwearSubtotal}${capBreakdown}${comparison}</div></details>`;
+      return card(`stat:${key}`,
+        `<span>${h(shownName)}</span><strong>${fmt(displayTotal)}${isPercent ? '%' : ''}</strong>${summaryIndicators(attributeCapWarning, deltaBadge)}`,
+        () => {
+          const relativeDeltaText = delta === null || previous === 0 ? '' : signedDelta(delta / previous * 100, percentFormat, '%');
+          const comparison = delta === null ? '' : !deltaText ? '<p>與基準配置相同。</p>' : '<p>基準 ' + fmt(previous) + (isPercent ? '%' : '') + ' → 目前 ' + fmt(displayTotal) + (isPercent ? '%' : '') + '；差異 ' + deltaText + (relativeDeltaText ? '；相對變化 ' + relativeDeltaText : '') + '</p>';
+          const capLine = (label: string, raw: number, effective: number) => {
+            const amount = overflowAmount(raw, effective, unit);
+            const excess = amount ? `（超出${amount}）` : '';
+            return `<p class="stat-source-row"><span>${label}</span><strong>${fmt(raw)}${unit} → ${fmt(effective)}${unit}${excess}</strong></p>`;
+          };
+          const capBreakdown = capDetails
+            ? `<div class="stat-cap-breakdown"><p class="stat-detail-heading">各配置上限結算</p>${capLine('下衣', capDetails.rawA, capDetails.effectiveA)}${capLine('強／排褲', capDetails.rawB, capDetails.effectiveB)}<p class="stat-average">有效平均 ${fmt(stat.finalTotal)}${unit}</p></div>`
+            : '';
+          const lowerwearAverageLabel = bossHealthCondition().enabled
+            ? bossHealthCondition().lowerwear === 'lowerwearB' ? '強/排褲配置' : '下衣配置'
+            : capDetails ? '下衣來源小計平均' : state.lowerwearAlternativeEnabled ? '下衣+強/排褲平均' : '下衣配置';
+          const lowerwearAverage = stat.lowerwearAverage + currentSupplement;
+          const allCommonSources = [...stat.sharedSources, ...stat.lowerwearASources];
+          const firstInnerwearIndex = allCommonSources.findIndex(source => innerwearOrder.has(source.sourceId));
+          const innerwearSources = allCommonSources
+            .filter(source => innerwearOrder.has(source.sourceId))
+            .sort((left, right) => innerwearOrder.get(left.sourceId)! - innerwearOrder.get(right.sourceId)!);
+          const commonSources = allCommonSources.filter(source => !innerwearOrder.has(source.sourceId));
+          if (firstInnerwearIndex >= 0) commonSources.splice(Math.min(firstInnerwearIndex, commonSources.length), 0, ...innerwearSources);
+          else commonSources.push(...innerwearSources);
+          const passiveLabel = state.Job === 'CU' ? '精神集中' : state.Job === 'DN' ? 'DN 全新升級!' : ['DB', 'MP'].includes(state.Job) ? state.Job + ' 解放意志' : (currentClass?.id ?? state.Job) + '自身技能';
+          const passiveSourceRow = isCritDamage && currentDamage && currentDamage.result.classCritDamagePassivePct > 0
+            ? `<p class="stat-source-row"><span>${h(passiveLabel)}</span><strong>+${fmt(currentDamage.result.classCritDamagePassivePct)}%</strong></p>`
+            : '';
+          const sharedDetails = commonSources.length || passiveSourceRow
+            ? `<p class="stat-detail-heading">${capDetails ? '共同與下衣來源' : '共同來源'}</p>${sourceRows(commonSources, isPercent)}${passiveSourceRow}`
+            : '';
+          const critDamageBaseFactor = currentDamage?.result.multiplicativeCritDamage.factors.find(effect => effect.sourceId === 'character-base:crit-damage-product')?.factor ?? 1.5;
+          const critDamageBaselinePct = currentDamage?.result.multiplicativeCritDamage.baselinePct ?? 150;
+          const critDamageDetails = isCritDamage && currentDamage
+            ? `<p class="stat-detail-heading">乘算來源</p><p class="stat-source-row"><span>乘算暴傷增幅${productAverageLabel}（角色基底 ${fmt(critDamageBaseFactor * 100)}% 扣除 ${fmt(critDamageBaselinePct)}% 基準後）</span><strong>+${fmt(currentDamage.result.multiplicativeCritDamage.value * 100)}%</strong></p>${productSourceRows('multiplicativeCritDamage', true)}`
+            : '';
+          const lowerwearBDetails = isLowerwearAveraging() && stat.lowerwearBSources.length ? `<p class="stat-detail-heading">強/排褲來源</p>${sourceRows(stat.lowerwearBSources, isPercent)}` : '';
+          const lowerwearSubtotal = key === 'cooldownResetPct'
+            ? (commonSources.length ? '' : '<p class="stat-source-empty">目前沒有額外屬性來源</p>')
+            : `<p class="stat-average">${lowerwearAverageLabel} ${fmt(lowerwearAverage)}${isPercent ? '%' : ''}</p>`;
+          return `${sharedDetails}${critDamageDetails}${lowerwearBDetails}${lowerwearSubtotal}${capBreakdown}${comparison}`;
+        });
     };
     const sources: CooldownSource[] = [];
     const supplemental = (evaluation: Evaluation) => evaluation.attributes ? evaluation.cooldownSources ?? [] : [];
@@ -194,23 +218,27 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
     const delta = previous === null ? 0 : reduction - previous;
     const deltaText = signedDelta(delta, percentFormat, '%');
     const badge = deltaText ? `<small class="${delta > 0 ? 'positive' : 'negative'}">${deltaText}</small>` : '';
-    const comparison = previous === null ? '' : deltaText
-      ? `<p>基準 ${fmt(previous)}% → 目前 ${fmt(reduction)}%，差異 ${deltaText}</p>`
-      : '<p>與基準配置相同。</p>';
-    const capBreakdown = overflowAmount(rawReduction, cooldownCap, '%')
-      ? `<p class="stat-average">來源合計 ${fmt(rawReduction)}%，適用上限後為 ${cooldownCap}%</p>` : '';
-    const cooldownRow = (label: string, valuePct: number) =>
-      `<p class="stat-source-row"><span>${h(label)}</span><strong>+${fmt(valuePct)}%</strong></p>`;
-    const rows = sources.map(({ field, sourceId, effect, valuePct }) => {
-      const label = effect
-        ? `${catalogIdentity(data).series.get(effect.seriesId)!.name}（${effect.requiredPieces.count}set）`
-        : `${catalogLabel(data, field, sourceId)}（${data.layout.slots.find(slot => slot.selectionField === field)?.label}）`;
-      return cooldownRow(label, valuePct);
-    }).join('') + supplemental(currentEvaluation).map(({ sourceId, valuePct }) =>
-      cooldownRow(sourceLabel(sourceId), valuePct)).join('');
-    const reductionCard = `<details class="stat" data-disclosure-key="stat:cooldownReductionPct"><summary><span>冷卻減少%</span><strong>${fmt(reduction)}%</strong>${summaryIndicators(capWarning(rawReduction, cooldownCap), badge)}</summary><div class="stat-details">
+    const reductionCard = card('stat:cooldownReductionPct',
+        `<span>冷卻減少%</span><strong>${fmt(reduction)}%</strong>${summaryIndicators(capWarning(rawReduction, cooldownCap), badge)}`,
+        () => {
+          const comparison = previous === null ? '' : deltaText
+            ? `<p>基準 ${fmt(previous)}% → 目前 ${fmt(reduction)}%，差異 ${deltaText}</p>`
+            : '<p>與基準配置相同。</p>';
+          const capBreakdown = overflowAmount(rawReduction, cooldownCap, '%')
+            ? `<p class="stat-average">來源合計 ${fmt(rawReduction)}%，適用上限後為 ${cooldownCap}%</p>` : '';
+          const cooldownRow = (label: string, valuePct: number) =>
+            `<p class="stat-source-row"><span>${h(label)}</span><strong>+${fmt(valuePct)}%</strong></p>`;
+          const rows = sources.map(({ field, sourceId, effect, valuePct }) => {
+            const label = effect
+              ? `${catalogIdentity(data).series.get(effect.seriesId)!.name}（${effect.requiredPieces.count}set）`
+              : `${catalogLabel(data, field, sourceId)}（${data.layout.slots.find(slot => slot.selectionField === field)?.label}）`;
+            return cooldownRow(label, valuePct);
+          }).join('') + supplemental(currentEvaluation).map(({ sourceId, valuePct }) =>
+            cooldownRow(sourceLabel(sourceId), valuePct)).join('');
+          return `
       <p class="input-hint">右冰裝備、生效套效、共鳴、聖獸頭飾及賦靈錄的冷卻減少詞條加總，上限 ${cooldownCap}%，不計入傷害。</p>
-      ${rows || '<p class="stat-source-empty">目前沒有額外屬性來源</p>'}${capBreakdown}${comparison}</div></details>`;
+      ${rows || '<p class="stat-source-empty">目前沒有額外屬性來源</p>'}${capBreakdown}${comparison}`;
+        });
     const cards = new Map(visibleStats.map(entry => [entry.key, renderStatCard(entry)]));
     const ordered = [
       cards.get('attackPower'), cards.get('attackLevel'), cards.get('doubleAttackPct'),

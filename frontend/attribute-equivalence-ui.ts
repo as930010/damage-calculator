@@ -67,14 +67,43 @@ export function bindDecimalInput(input: HTMLInputElement, allowNegative: boolean
   input.addEventListener('input', event => { if (!composing && !(event as InputEvent).isComposing) apply(); });
 }
 
-/** Stable controls preserve focus and the active draft while a loadout is recalculated. */
+type ComparisonDraft = {
+  mode: 'single' | 'combined';
+  activeKey: EquivalenceKey;
+  single: string;
+  combined: Map<EquivalenceKey, string>;
+};
+
+/** Keep controls stable during edits. Only the draft survives closing the panel. */
 export function createAttributeEquivalencePanel(metadata: readonly AttributeMetadata[], onOpen: () => void) {
-  const attributes = comparableAttributes(metadata);
   const root = document.createElement('details');
   root.className = 'attribute-equivalence-panel';
   root.dataset.disclosureKey = 'attribute-equivalence';
   const summary = document.createElement('summary');
   summary.textContent = '傷害屬性等效比較';
+  root.append(summary);
+  let draft: ComparisonDraft | undefined;
+  let controls: ReturnType<typeof mountComparison> | undefined;
+  root.addEventListener('toggle', () => {
+    if (root.open) onOpen();
+    else if (controls) {
+      draft = controls.close();
+      controls = undefined;
+    }
+  });
+  return {
+    root,
+    isOpen: () => root.open,
+    update(input?: LoadoutCalculationInput, result?: LoadoutCalculationResult) {
+      if (!root.open) return;
+      controls ??= mountComparison(root, metadata, draft);
+      controls.update(input, result);
+    },
+  };
+}
+
+function mountComparison(root: HTMLDetailsElement, metadata: readonly AttributeMetadata[], saved?: ComparisonDraft) {
+  const attributes = comparableAttributes(metadata);
   const content = document.createElement('div');
   content.className = 'attribute-equivalence-content';
   content.id = 'attribute-equivalence-single';
@@ -94,17 +123,18 @@ export function createAttributeEquivalencePanel(metadata: readonly AttributeMeta
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
   const rows = new Map<EquivalenceKey, { row: HTMLTableRowElement; input: HTMLInputElement; label: HTMLElement; gain: HTMLTableCellElement }>();
-  let activeKey: EquivalenceKey = attributes.find(entry => entry.key === 'bossDamagePct')?.key ?? attributes[0]?.key ?? 'bossDamagePct';
-  let draft = '';
+  let activeKey: EquivalenceKey = saved?.activeKey ?? attributes.find(entry => entry.key === 'bossDamagePct')?.key ?? attributes[0]?.key ?? 'bossDamagePct';
+  let draft = saved?.single ?? '';
   let calculator: ReturnType<typeof createAttributeEquivalenceCalculator> | null = null;
   let latestInput: LoadoutCalculationInput | undefined;
   let latestResult: LoadoutCalculationResult | undefined;
-  let mode: 'single' | 'combined' = 'single';
+  let mode: ComparisonDraft['mode'] = saved?.mode ?? 'single';
 
   const combinedContent = document.createElement('div');
   combinedContent.className = 'attribute-equivalence-content attribute-combined-content';
   combinedContent.id = 'attribute-equivalence-combined';
-  combinedContent.hidden = true;
+  content.hidden = mode !== 'single';
+  combinedContent.hidden = mode !== 'combined';
   const combinedNote = document.createElement('p');
   combinedNote.textContent = '同時輸入各屬性額外增加或減少的百分點（最多小數後三位），依目前配裝與關卡設定計算綜合收益。空白視為 0，試算不會修改配裝或比較基準。';
   const combinedFields = document.createElement('div');
@@ -148,22 +178,24 @@ export function createAttributeEquivalencePanel(metadata: readonly AttributeMeta
       : !comparison ? '目前增減值無法產生有效的傷害結果，請調整輸入。' : '';
   };
 
-  for (const attribute of attributes) {
+  const addCombinedField = (attribute: typeof attributes[number]) => {
     const label = document.createElement('label'); label.className = 'field';
     label.append(document.createTextNode(attribute.name));
     const input = document.createElement('input');
     input.type = 'text'; input.inputMode = 'decimal'; input.autocomplete = 'off'; input.placeholder = '0';
     input.setAttribute('aria-label', `綜合計算：${attribute.name}增減數值（百分點）`);
     input.dataset.combinedKey = attribute.key;
+    input.value = saved?.combined.get(attribute.key) ?? '';
     bindDecimalInput(input, true, renderCombined);
     input.addEventListener('blur', () => {
       const amount = readSignedDelta(input.value);
       if (amount !== null && input.value !== '') { input.value = shownDelta(amount); renderCombined(); }
     });
     label.append(input); combinedFields.append(label); combinedInputs.set(attribute.key, input);
-  }
+  };
 
   const render = () => {
+    if (!calculator && latestInput && latestResult) calculator = createAttributeEquivalenceCalculator(latestInput, latestResult, attributes);
     const amount = readDelta(draft);
     const comparison = calculator && amount !== null ? calculator.compare(activeKey, amount) : null;
     for (const attribute of attributes) {
@@ -192,7 +224,15 @@ export function createAttributeEquivalencePanel(metadata: readonly AttributeMeta
       : `${attributes.find(attribute => attribute.key === activeKey)?.name ?? ''} +${shownDelta(amount)}%：最終傷害增加 ${shownGain(comparison?.targetGainPct ?? 0)}。`;
   };
 
-  const renderActive = () => { if (mode === 'combined') renderCombined(); else render(); };
+  const renderActive = () => {
+    if (mode === 'combined') {
+      if (!combinedInputs.size) attributes.forEach(addCombinedField);
+      renderCombined();
+    } else {
+      if (!rows.size) attributes.forEach(addSingleRow);
+      render();
+    }
+  };
   const modes = document.createElement('div');
   modes.className = 'attribute-equivalence-modes';
   modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', '傷害比較方式');
@@ -201,6 +241,7 @@ export function createAttributeEquivalencePanel(metadata: readonly AttributeMeta
     const button = document.createElement('button'); button.type = 'button'; button.textContent = text;
     button.setAttribute('aria-controls', target.id); button.setAttribute('aria-pressed', String(mode === key));
     button.addEventListener('click', () => {
+      if (mode === key) return;
       mode = key; content.hidden = mode !== 'single'; combinedContent.hidden = mode !== 'combined';
       for (const [value, control] of modeButtons) control.setAttribute('aria-pressed', String(value === mode));
       renderActive();
@@ -208,7 +249,7 @@ export function createAttributeEquivalencePanel(metadata: readonly AttributeMeta
     modeButtons.set(key, button); modes.append(button);
   }
 
-  for (const attribute of attributes) {
+  function addSingleRow(attribute: typeof attributes[number]) {
     const row = body.insertRow();
     row.dataset.equivalenceKey = attribute.key;
     const label = document.createElement('th'); label.scope = 'row';
@@ -231,17 +272,18 @@ export function createAttributeEquivalencePanel(metadata: readonly AttributeMeta
   }
   scroll.append(table);
   content.append(note, scroll, status);
-  root.append(summary, modes, content, combinedContent);
-  root.addEventListener('toggle', () => { if (root.open) onOpen(); });
-  render();
-
+  root.append(modes, content, combinedContent);
   return {
-    root,
-    isOpen: () => root.open,
     update(input?: LoadoutCalculationInput, result?: LoadoutCalculationResult) {
       latestInput = input; latestResult = result;
-      calculator = input && result ? createAttributeEquivalenceCalculator(input, result, attributes) : null;
-      if (root.open) renderActive();
+      calculator = null;
+      renderActive();
+    },
+    close(): ComparisonDraft {
+      const combined = saved?.combined ?? new Map<EquivalenceKey, string>();
+      for (const [key, input] of combinedInputs) combined.set(key, input.value);
+      modes.remove(); content.remove(); combinedContent.remove();
+      return { mode, activeKey, single: draft, combined };
     },
   };
 }

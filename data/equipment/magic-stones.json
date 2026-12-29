@@ -6,9 +6,7 @@
       "name": "賢者致命",
       "slotId": "magicStone",
       "typeId": "magicStone",
-      "level": null,
       "active": true,
-      "effects": [],
       "stats": {},
       "targetApplications": {
         "armor": {
@@ -30,9 +28,7 @@
       "name": "賢者極大",
       "slotId": "magicStone",
       "typeId": "magicStone",
-      "level": null,
       "active": true,
-      "effects": [],
       "stats": {},
       "targetApplications": {
         "armor": {
@@ -54,9 +50,7 @@
       "name": "亞特瑪 B傷",
       "slotId": "magicStone",
       "typeId": "magicStone",
-      "level": null,
       "active": true,
-      "effects": [],
       "stats": {},
       "targetApplications": {
         "armor": {
@@ -78,9 +72,7 @@
       "name": "亞特瑪所有技能傷害",
       "slotId": "magicStone",
       "typeId": "magicStone",
-      "level": null,
       "active": true,
-      "effects": [],
       "stats": {},
       "targetApplications": {
         "armor": {
@@ -102,9 +94,7 @@
       "name": "亞特瑪強烈技傷 2.5/5%",
       "slotId": "magicStone",
       "typeId": "magicStone",
-      "level": null,
       "active": true,
-      "effects": [],
       "stats": {},
       "targetApplications": {
         "armor": {
@@ -126,9 +116,7 @@
       "name": "亞特瑪超越技傷",
       "slotId": "magicStone",
       "typeId": "magicStone",
-      "level": null,
       "active": true,
-      "effects": [],
       "stats": {},
       "targetApplications": {
         "armor": {
@@ -150,9 +138,7 @@
       "name": "亞特瑪強烈/超越技傷 2/4%",
       "slotId": "magicStone",
       "typeId": "magicStone",
-      "level": null,
       "active": true,
-      "effects": [],
       "stats": {},
       "targetApplications": {
         "armor": {
@@ -176,9 +162,7 @@
       "name": "狩獵 B傷",
       "slotId": "magicStone",
       "typeId": "magicStone",
-      "level": null,
       "active": true,
-      "effects": [],
       "stats": {},
       "targetApplications": {
         "armor": {
@@ -200,9 +184,7 @@
       "name": "極限致命極大",
       "slotId": "magicStone",
       "typeId": "magicStone",
-      "level": null,
       "active": true,
-      "effects": [],
       "stats": {},
       "targetApplications": {
         "armor": {
@@ -226,9 +208,7 @@
       "name": "無關傷害",
       "slotId": "magicStone",
       "typeId": "magicStone",
-      "level": null,
       "active": true,
-      "effects": [],
       "stats": {},
       "targetApplications": {
         "armor": {

@@ -22,10 +22,19 @@ test('Startup and baseline normalize only illegal weapon rolls before creating h
   baseline.values['Weapon.Transform.1.Value'] = .08;
   baseline.values['Weapon.Transform.2.Stat'] = '攻擊力等級';
   baseline.values['Weapon.Transform.2.Value'] = 6.5;
-  const page = await createPage(state, baseline);
+  const journals = [];
+  const page = await createPage(state, baseline, { beforeStart({ Storage }) {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'damage-calculator.profile-switch.v1') journals.push(JSON.parse(value));
+      return set.call(this, key, value);
+    };
+  } });
   try {
     const read = key => JSON.parse(page.dom.window.localStorage.getItem(key));
     const current = read('dab-loadout-v1'), base = read('dab-baseline-v1');
+    assert.equal(journals.length, 1, 'no intermediate repairs are published to other tabs');
+    assert.deepEqual(journals[0].after.slice(0, 2).map(raw => JSON.parse(raw)), [current, base]);
     assert.equal(current.values['Weapon.Transform.1.Stat'],'流血%');
     assert.equal(current.values['Weapon.Transform.1.Value'],undefined);
     assert.equal(base.values['Weapon.Transform.1.Value'],.08);
@@ -103,6 +112,27 @@ test('baseline reuses a clone with the same complete input and different object 
   assert.equal(aggregations(), 0);
 });
 
+test('sealed baselines share history and evaluation snapshots without freezing the editable draft', async () => {
+  const { sealBaseline, LoadoutHistory } = await runtime.load('frontend/history.ts');
+  const state = structuredClone(sample), cache = createBaselineEvaluationCache(), revision = Symbol();
+  state.Job = 'DN';
+  state.classSkillVersions = { 'DN.FieldPowerConverted': true };
+  const baseline = sealBaseline(structuredClone(state));
+  const history = new LoadoutHistory(state);
+  assert.equal(history.matches(baseline), true);
+  assert.throws(() => { baseline.values['Stage.BossDEF'] = 0; }, TypeError);
+  assert.throws(() => { baseline.classSkillVersions['DN.FieldPowerConverted'] = false; }, TypeError);
+  const first = cache.get(gameData, baseline, revision);
+  state.classSkillVersions['DN.FieldPowerConverted'] = false;
+  history.record(state);
+  assert.equal(history.matches(baseline), false);
+  assert.equal(cache.get(gameData, baseline, revision), first);
+  assert.notEqual(cache.get(gameData, baseline, revision, .1), first);
+  // The history module decodes the restored state in its VM context.
+  assert.deepEqual(structuredClone(history.undo()), baseline);
+  assert.equal(history.matches(baseline), true);
+});
+
 test('baseline invalidates for every state field and in-place values changes', () => {
   const cache = createBaselineEvaluationCache(), revision = Symbol();
   const modifications = [
@@ -111,6 +141,8 @@ test('baseline invalidates for every state field and in-place values changes', (
     state => { state.masterBeastSpiritStoneColor = '綠'; },
     state => { state.petSkillAttackEnabled = !state.petSkillAttackEnabled; },
     state => { state.transcendenceSkillDamageSharePct = 25; }, state => { state.schemaVersion = 2; },
+    state => { state.classSkillVersions = { 'DN.FieldPowerConverted': true }; },
+    state => { state.values['new-field'] = undefined; },
   ];
   for (const modify of modifications) {
     const state = structuredClone(sample);
@@ -404,6 +436,10 @@ test('attribute cards and calculation comparison omit the removed action speed s
     assert.ok(doc.querySelector('#results [data-disclosure-key="stat:adaptabilityPct"]'));
     assert.equal(doc.querySelector('#results [data-disclosure-key="stat:actionSpeedPct"]'), null);
     const comparison = doc.querySelector('#calculation-comparison');
+    assert.equal(comparison.querySelector('table'), null);
+    const inspection = doc.querySelector('.calculation-inspection-panel');
+    inspection.open = true;
+    inspection.dispatchEvent(new page.dom.window.Event('toggle'));
     assert.ok(comparison.querySelector('table'));
     assert.doesNotMatch(comparison.textContent, /動作速度|actionSpeedPct/);
   } finally { page.close(); }

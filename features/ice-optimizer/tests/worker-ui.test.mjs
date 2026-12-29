@@ -13,12 +13,14 @@ const gameData = referenceGameData(liveData);
 
 test('即時排名、取消、過期訊息及套用要求均使用同一份搜尋快照', async t => {
   const html = (await readSitePage('features/ice-optimizer/index.html'))
+    .replace('</head>', '<meta name="optimizer-worker-dependency" content="../assets/engine.test.js"></head>')
     .replace('__OPTIMIZER_GAME_DATA_URL__', '../data/game-data.test.json')
     .replace('__OPTIMIZER_WORKER_URL__', '../assets/worker.test.js');
   const dom = new JSDOM(html, { url: 'https://optimizer.test/damage-calculator/ice-optimizer/' });
   const state = iceScenario(gameData, sample, 17), raw = JSON.stringify(state);
   dom.window.localStorage.setItem('dab-loadout-v1', raw);
   const workers = [];
+  const warmed = [];
   let failNextWorker = false;
   class Worker {
     listeners = new Map();
@@ -31,11 +33,17 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
       this.listeners.get('message')?.({ data: { type, searchId: this.request.searchId, ...structuredClone(fields) } });
     }
   }
-  let navigated;
+  let navigated, navigations = 0;
   const runtime = await createRuntime({ dom, instrument: false, globals: {
     Worker, sessionStorage: dom.window.sessionStorage,
-    location: { href: dom.window.location.href, assign: url => { navigated = url; } },
-    fetch: async () => ({ ok: true, json: async () => structuredClone(gameData) }),
+    location: { href: dom.window.location.href, assign: url => { navigated = url; navigations++; } },
+    fetch: async url => {
+      if (url === '../assets/engine.test.js') {
+        warmed.push(url);
+        throw Error('optional request failed');
+      }
+      return { ok: true, headers: new Headers({ 'cache-control': 'public, max-age=600' }), json: async () => structuredClone(gameData) };
+    },
   } });
   try {
     await runtime.load('features/ice-optimizer/frontend/main.ts');
@@ -77,7 +85,30 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
     const scenario = async (name, run) => t.test(name, async () => {
       start.click();
       const active = workers.at(-1);
-      try { await run(active); } finally { cancel.click(); }
+      try { await run(active); } finally { cancel.click(); document.querySelector('#optimizer-clear').click(); }
+    });
+    assert.equal(warmed.length, 0, 'configuring a search does not request the engine');
+    start.dispatchEvent(new dom.window.MouseEvent('pointerdown', { button: 0 }));
+    assert.equal(workers.length, 0, 'pressing without clicking does not start a search');
+    await scenario('相同搜尋只啟動一次，完成後重按保留結果，清空後可重新搜尋', active => {
+      const count = workers.length;
+      start.click();
+      document.querySelector('#minimum-cooldown').dispatchEvent(new dom.window.Event('change'));
+      assert.equal(active.terminated, false, 'repeating the current condition must not cancel a running search');
+      active.send('complete', { result });
+      const card = detailAt(0);
+      card.open = true;
+      const cached = dom.window.sessionStorage.getItem('dab-ice-optimizer-result-v1');
+      assert.ok(cached);
+      start.click();
+      assert.equal(workers.length, count);
+      assert.equal(detailAt(0), card);
+      assert.equal(card.open, true);
+      assert.equal(dom.window.sessionStorage.getItem('dab-ice-optimizer-result-v1'), cached);
+      document.querySelector('#optimizer-clear').click();
+      start.click();
+      assert.equal(workers.length, count + 1);
+      assert.deepEqual(warmed, ['../assets/engine.test.js']);
     });
     await scenario('Only a visible negative percentage uses the loss color, including ties', active => {
       for (const [ratio, expected] of [[0.99729, '-0.271%'], [0.9999999, '0.000%'], [1, '0.000%'], [1.01, '1.000%'], [null, '—']]) {
@@ -240,7 +271,10 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
     const third = workers.at(-1);
     assert.equal(start.dataset.searchState, 'running');
     third.send('progress', { progress: progress([winner]) });
-    document.querySelector('.optimizer-apply').click();
+    const apply = document.querySelector('.optimizer-apply');
+    apply.click();
+    apply.click();
+    assert.equal(navigations, 1, 'a second click before navigation cannot submit the handoff twice');
     assert.equal(third.terminated, true);
     assert.equal(navigated, '../');
     const handoff = JSON.parse(dom.window.sessionStorage.getItem('dab-ice-optimizer-apply-v1'));
@@ -260,7 +294,7 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
     const tiedAlternative = { ...winner, choices: { ...winner.choices,
       [variantEntry.selectionField]: replacement.id } };
     fourth.send('complete', { result: { ...result, results: [{ ...winner,
-      alternatives: [winner, tiedAlternative] }] } });
+      alternatives: [{ ...winner, attributeChanges: '兩極化 -2%' }, { ...tiedAlternative, attributeChanges: '適應力 +1%' }] }] } });
     const tieDetails = [...document.querySelectorAll('#optimizer-results article.optimizer-result details')];
     assert.equal(tieDetails.length, 1, 'same-slot tied alternatives should share one compact outfit');
     const slotLabel = gameData.layout.slots.find(slot => slot.selectionField === variantEntry.selectionField).label;
@@ -269,6 +303,10 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
       `${catalogLabel(gameData,variantEntry.selectionField,winner.choices[variantEntry.selectionField])} / ${catalogLabel(gameData,variantEntry.selectionField,replacement.id)}`);
     assert.equal(tieDetails[0].querySelectorAll('.optimizer-apply').length, 2,
       'each alternative remains individually applicable');
+    assert.deepEqual([...tieDetails[0].querySelectorAll('.optimizer-variant-differences li')].map(li => li.textContent), [
+      `${catalogLabel(gameData,variantEntry.selectionField,winner.choices[variantEntry.selectionField])}：兩極化 -2%`,
+      `${catalogLabel(gameData,variantEntry.selectionField,replacement.id)}：適應力 +1%`,
+    ]);
 
     const minimum = document.querySelector('#minimum-cooldown');
     const setMinimum = value => {
@@ -277,7 +315,15 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
     };
     assert.equal(minimum.value, '0');
     assert.deepEqual([...minimum.options].map(option => option.value), ['0', '5', '10', '15', '20', '25']);
+    const pending = document.querySelector('#fixed-item');
+    pending.selectedIndex = 1;
+    const choice = pending.selectedOptions[0];
+    assert.ok(choice);
+    const seriesCheckbox = document.querySelector('#series-options input');
+    seriesCheckbox.focus();
     setMinimum('10');
+    assert.equal(pending.selectedOptions[0], choice, 'a cooldown change preserves the pending equipment selection');
+    assert.equal(document.activeElement, seriesCheckbox, 'unchanged series controls remain connected and focused');
     assert.ok([...document.querySelectorAll('.optimizer-apply')].every(button => button.disabled));
     assert.equal(dom.window.sessionStorage.getItem('dab-ice-optimizer-result-v1'), null);
     start.click();
@@ -297,6 +343,8 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
     const setSelect = document.querySelector('#required-set');
     const requiredId = setSelect.value;
     document.querySelector('#set-add').click();
+    document.querySelector('#set-add').dispatchEvent(new dom.window.MouseEvent('click', { detail: 2 }));
+    assert.equal(document.querySelector('#set-list').children.length, 1);
     assert.ok(document.querySelector('#optimizer-results').textContent.includes('目前配裝基準傷害'));
     assert.ok([...document.querySelectorAll('.optimizer-apply')].every(button => button.disabled));
     assert.equal(start.disabled, false);
@@ -317,6 +365,8 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
       itemControl.value = gameData.catalogs[entry.catalogFile].items.find(item =>
         item.active && item.slotId === entry.slotId && item.seriesId === 'ice-series-01').id;
       document.querySelector('#fixed-add').click();
+      document.querySelector('#fixed-add').dispatchEvent(new dom.window.MouseEvent('click', { detail: 2 }));
+      assert.equal(document.querySelector('#fixed-list').children.length, right.indexOf(entry) + 1);
     }
     assert.match(document.querySelector('#fixed-count').textContent, /11／11/);
     assert.equal(document.querySelector('#fixed-add').disabled, true);

@@ -1,14 +1,13 @@
 import { migrateStoredBossDefense } from './boss-defense-migration.ts';
-import { attributePercent, mountDamageBasis, damageBasisMarkup } from './damage-basis-ui.ts';
+import { attributePercent, mountDamageBasis, damageBasisMarkup, loadCalculatorBridge, type BeneficiaryDefense } from './damage-basis-ui.ts';
 import { damageDraftJournalKey, damageDraftKey } from './damage-basis-state.ts';
 import { initializeSkillSelections } from '../calculation/class-skill-definitions.ts';
 import { GREEN_CONTROL_BUFF_COMPONENTS, SUPPORT_MAGAZINE_LEVELS, normalizeSupportMagazineLevel, supportMagazineBonus, supportMagazineLevelKey } from '../calculation/support-magazines.ts';
 import { calculateBeneficiaryDefenseGain } from '../calculation/defense.ts';
-import { normalizeMemberSkillVersions, parseSavedSimulatorState, resolveSavedMembers, resolveTeamClass, TEAM_STATE_KEY, type SavedSimulatorState, type TeamKey, type TeamSkillVersions } from './saved-state.ts';
-import { calculateChallenge, calculateTeam } from "../calculation/engine.ts";
+import { normalizeMemberSkillVersions, parseSavedSimulatorState, resolveSavedMembers, resolveSavedOptions, resolveTeamClass, TEAM_STATE_KEY, type SavedSimulatorState, type TeamKey, type TeamSkillVersions } from './saved-state.ts';
+import { calculateChallenge, calculateTeam, type RouteCalculator } from "../calculation/engine.ts";
 import { calculateControlTimes } from "../calculation/control-time.ts";
-import type { DamageAdditiveSource, DamageBase, EffectKey, SelectedMember, SelectedOption, SkillReferenceCatalog, TeamMode } from "../calculation/types.ts";
-import { resolveLoadoutOption } from "../calculation/options.ts";
+import type { ClassSkillReference, DamageAdditiveSource, DamageBase, EffectKey, SelectedMember, SelectedOption, SkillReferenceCatalog, SkillReferenceEntry, TeamMode } from "../calculation/types.ts";
 import { supportRankLabel } from "./formatters.ts";
 import { loadCoreCatalog, loadSkillReferenceCatalog, type CoreCatalog } from "./data-loader.ts";
 
@@ -31,10 +30,15 @@ let optionsByTeam: Record<string, Record<string, boolean | number>> = { single: 
 let bossReductions: Partial<Record<TeamMode, number>> = {};
 let optionDisclosureOpen: Partial<Record<TeamKey, boolean>> = {};
 let skillReferenceOpen = false;
-let firstShell = true;
+let renderedSkillFilter = '';
+let skillView: { panel: HTMLDetailsElement; search: HTMLInputElement; results: HTMLElement };
+type SkillMatches = Map<ClassSkillReference, ClassSkillReference['skills']>;
+const cardSkills: SkillMatches = new Map();
+const skillCards = new Map<ClassSkillReference, Element>();
+const skillRows = new Map<SkillReferenceEntry, Element>();
 let resultDisclosureOpen: Record<string, boolean> = {};
 let lastPersistedState: string | null = null;
-let inputValues = new WeakMap<HTMLInputElement | HTMLSelectElement, string>();
+const inputValues = new WeakMap<HTMLInputElement | HTMLSelectElement, string>();
 const composingInputs = new WeakSet<HTMLInputElement>();
 
 // The app root survives shell rebuilds; install composition listeners only once.
@@ -46,11 +50,10 @@ app.addEventListener("compositionend", event => {
   syncInputs(event);
 });
 
-const STORAGE_KEY = TEAM_STATE_KEY;
 const DISCLOSURE_STORAGE_KEY = "buff-team-simulator.disclosures.v1";
 
 function captureDisclosures(): void {
-  skillReferenceOpen = app.querySelector<HTMLDetailsElement>(".skill-reference")?.open ?? skillReferenceOpen;
+  skillReferenceOpen = skillView?.panel.open ?? skillReferenceOpen;
   app.querySelectorAll<HTMLElement>("#results .result-card").forEach((card, index) => {
     for (const kind of ["control-times", "calculation-details"] as const) {
       const detail = card.querySelector<HTMLDetailsElement>(`details.${kind}`);
@@ -82,31 +85,50 @@ function persistDisclosures(): void {
 }
 
 window.addEventListener('pagehide', persistDisclosures);
-app.addEventListener('toggle', event => {
-  const detail = event.target;
-  if (!(detail instanceof window.HTMLDetailsElement) || !detail.isConnected) return;
-  const card = detail.closest<HTMLElement>('#results .result-card');
-  if (!card) return;
-  const kind = detail.classList.contains('control-times') ? 'control-times'
-    : detail.classList.contains('calculation-details') ? 'calculation-details' : null;
-  if (!kind) return;
-  const index = [...app.querySelectorAll('#results .result-card')].indexOf(card);
-  if (index >= 0) resultDisclosureOpen[`${mode}:${index}:${kind}`] = detail.open;
-}, true);
+type TeamResult = ReturnType<typeof calculateTeam>;
 
-function applyResultDisclosures(): void {
-  app.querySelectorAll<HTMLElement>("#results .result-card").forEach((card, index) => {
-    for (const kind of ["control-times", "calculation-details"] as const) {
-      const saved = resultDisclosureOpen[`${mode}:${index}:${kind}`];
-      const detail = card.querySelector<HTMLDetailsElement>(`details.${kind}`);
-      if (detail && typeof saved === 'boolean') detail.open = saved;
+// The mode panel owns only its two most recent route results. Reuse requires
+// equality of the complete engine input, including shared defense and damage.
+const routes = new Map<string, { key: string; result: TeamResult }>();
+const calculateRoute: RouteCalculator = (input, route) => {
+  const key = JSON.stringify(input);
+  const previous = routes.get(route);
+  if (previous?.key === key) return previous.result;
+  const result = calculateTeam(input);
+  routes.set(route, { key, result });
+  return result;
+};
+
+function bindBreakdown(card: HTMLElement, index: number, kind: 'control-times' | 'calculation-details') {
+  const key = `${mode}:${index}:${kind}`;
+  const detail = card.querySelector<HTMLDetailsElement>(`details.${kind}`)!;
+  const summary = detail.querySelector('summary')!;
+  const render = kind === 'control-times' ? controlTimeDetails : detailList;
+  let current: TeamResult;
+  function sync() {
+    if (!detail.isConnected) return;
+    resultDisclosureOpen[key] = detail.open;
+    if (!detail.open) {
+      while (summary.nextSibling) summary.nextSibling.remove();
+    } else if (!summary.nextSibling) {
+      detail.insertAdjacentHTML('beforeend', render(current));
     }
-  });
+  }
+  detail.addEventListener('toggle', sync);
+  detail.open = Boolean(resultDisclosureOpen[key]);
+  return (result: TeamResult) => {
+    if (current === result) return;
+    const unchanged = kind === 'control-times' && current?.resistanceReduction === result.resistanceReduction;
+    current = result;
+    if (unchanged) return;
+    while (summary.nextSibling) summary.nextSibling.remove();
+    sync();
+  };
 }
 
 function restoreSavedState(): void {
   try {
-    const saved = parseSavedSimulatorState(window.localStorage.getItem(STORAGE_KEY), catalog);
+    const saved = parseSavedSimulatorState(window.localStorage.getItem(TEAM_STATE_KEY), catalog);
     if (!saved) return;
     mode = saved.mode;
     for (const team of ['single', 'first', 'second'] as const) {
@@ -131,7 +153,7 @@ function persistSavedState(): boolean {
   const serialized = JSON.stringify(saved);
   if (serialized === lastPersistedState) return true;
   try {
-    window.localStorage.setItem(STORAGE_KEY, serialized);
+    window.localStorage.setItem(TEAM_STATE_KEY, serialized);
     lastPersistedState = serialized;
     return true;
   } catch {
@@ -140,48 +162,25 @@ function persistSavedState(): boolean {
   }
 }
 
-function uniqueSupportCodes(): string[] {
-  return catalog.classes.filter((record) => record.uniquenessGroup === "green-control").map((record) => record.code);
-}
-
 const escapeHtml = (value: string): string => value.replace(/[&<>"']/g, (char) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
 }[char] ?? char));
 
 const asPercent = (value: number): string => `${(value * 100).toFixed(2)}%`;
 const asMultiplier = (value: number): string => `${value.toFixed(4)}×`;
-function optionsFor(team: string): SelectedOption[] {
-  return catalog.loadoutOptions.map((definition) => {
-    if (definition.userInput?.kind === 'support-magazine') {
-      const selected = app.querySelector<HTMLInputElement>(`[data-option="${definition.id}"][data-team="${team}"]`)?.checked ?? optionsByTeam[team]?.[definition.id] === true;
-      const level = app.querySelector<HTMLSelectElement>(`[data-magazine-level="${definition.id}"][data-team="${team}"]`)?.value;
-      return resolveLoadoutOption(definition, catalog.parameters, selected, level === undefined ? optionsByTeam[team]?.[supportMagazineLevelKey(definition.id)] : Number(level));
-    }
-    const parameterName = definition.userInput?.kind === "percentage" ? definition.userInput.parameter : undefined;
-    if (parameterName) {
-      const input = document.querySelector<HTMLInputElement>(`[data-option-value="${definition.id}"][data-team="${team}"]`);
-      const savedValue = optionsByTeam[team]?.[definition.id];
-      const valuePercent = Number(input?.value ?? savedValue ?? catalog.parameters[parameterName] * 100);
-      const parameters = { ...catalog.parameters, [parameterName]: (Number.isFinite(valuePercent) ? valuePercent : 0) / 100 };
-      return resolveLoadoutOption(definition, parameters, true);
-    }
-    if (definition.presentation === "background") return resolveLoadoutOption(definition, catalog.parameters, true);
-    const selector = document.querySelector<HTMLInputElement>(`[data-option="${definition.id}"][data-team="${team}"]`);
-    const savedSelection = optionsByTeam[team]?.[definition.id];
-    return resolveLoadoutOption(definition, catalog.parameters,
-      selector?.checked ?? (typeof savedSelection === "boolean" ? savedSelection : definition.defaultSelected));
-  });
-}
-
-function membersFor(team: TeamKey): SelectedMember[] {
-  return resolveSavedMembers(catalog, membersByTeam[team], mode, classSkillVersionsByTeam[team]);
+// A mode owns at most two sets of sources. Boss and damage basis edits only
+// affect the calculations, so keep the parsed roster and equipment separate.
+function sourcesFor(team: TeamKey) {
+  const cached = controls.sources[team] ??= {};
+  const members = cached.members ??= resolveSavedMembers(catalog, membersByTeam[team], mode, classSkillVersionsByTeam[team]);
+  const options = cached.options ??= resolveSavedOptions(catalog, optionsByTeam[team]);
+  return { members, options };
 }
 
 function invalidMemberEntries(): string[] {
-  const teams = mode === "single" ? ["single"] as const : ["first", "second"] as const;
-  return teams.flatMap((team) => [...app.querySelectorAll<HTMLInputElement>(`[data-member][data-team="${team}"]`)]
+  return controls.teams.flatMap(({ members }) => members
     .filter(input => input.value.trim() && !resolveTeamClass(catalog, input.value))
-    .map((input) => `${input.getAttribute("aria-label")}: ${input.value.trim()}`));
+    .map(input => `${input.getAttribute("aria-label")}: ${input.value.trim()}`));
 }
 
 function invalidMemberNote(): string {
@@ -228,22 +227,51 @@ function optionPanel(team: string): string {
   return `<div class="loadout-controls">${valueEditors ? `<div class="option-editors">${valueEditors}</div>` : ""}${backgroundNote}${toggles ? `<div class="option-list">${toggles}</div>` : ""}${magazines ? `<div class="option-editors support-magazines">${magazines}</div>` : ''}</div>`;
 }
 
-function syncSupportMagazineControls(): void {
-  const teams = mode === 'single' ? ['single'] : ['first', 'second'];
-  for (const team of teams) {
-    for (const row of app.querySelectorAll<HTMLElement>(`[data-support-magazine][data-team="${team}"]`)) {
-      const definition = catalog.loadoutOptions.find(option => option.id === row.dataset.supportMagazine)!;
-      if (definition.userInput?.kind !== 'support-magazine') continue;
-      const checked = row.querySelector<HTMLInputElement>('input')!.checked, select = row.querySelector<HTMLSelectElement>('select')!;
-      select.disabled = !checked;
-      const component = GREEN_CONTROL_BUFF_COMPONENTS[definition.userInput.target];
-      row.querySelector('[data-magazine-info]')!.textContent = `${component.label} +${(supportMagazineBonus(Number(select.value)) * 100).toFixed(1)}%`;
+// The roster and equipment inputs last for one mode. Skill-version checkboxes
+// are rebuilt inside each slot and handled separately by syncInputs.
+function teamControls(panel: HTMLElement) {
+  const disclosure = panel.querySelector<HTMLDetailsElement>('.option-disclosure')!;
+  const magazines = [...panel.querySelectorAll<HTMLElement>('[data-support-magazine]')].map(row => {
+    const id = row.dataset.supportMagazine!;
+    const definition = catalog.loadoutOptions.find(option => option.id === id)!;
+    if (definition.userInput?.kind !== 'support-magazine') throw Error('無效的支援彈匣設定');
+    return {
+      id, levelKey: supportMagazineLevelKey(id),
+      label: GREEN_CONTROL_BUFF_COMPONENTS[definition.userInput.target].label,
+      check: row.querySelector<HTMLInputElement>('input')!,
+      select: row.querySelector<HTMLSelectElement>('select')!,
+      info: row.querySelector('[data-magazine-info]')!,
+    };
+  });
+  return {
+    team: disclosure.dataset.team as TeamKey,
+    members: [...panel.querySelectorAll<HTMLInputElement>('[data-member]')],
+    toggles: [...panel.querySelectorAll<HTMLInputElement>('[data-option]')].map(input => ({ input, id: input.dataset.option! })),
+    percentages: [...panel.querySelectorAll<HTMLInputElement>('[data-option-value]')].map(input => ({ input, id: input.dataset.optionValue! })),
+    count: disclosure.querySelector('.option-count')!,
+    magazines,
+  };
+}
+let controls: {
+  teams: ReturnType<typeof teamControls>[];
+  sources: Partial<Record<TeamKey, { members?: SelectedMember[]; options?: SelectedOption[] }>>;
+  results: HTMLElement;
+  boss: HTMLInputElement;
+  skillWarning: HTMLElement;
+};
+
+function syncOptionControls(): void {
+  for (const { toggles, count, magazines } of controls.teams) {
+    writeText(count, `已勾選 ${toggles.filter(({ input }) => input.checked).length} 項`);
+    for (const { check, select, info, label } of magazines) {
+      if (select.disabled === check.checked) select.disabled = !check.checked;
+      writeText(info, `${label} +${(supportMagazineBonus(Number(select.value)) * 100).toFixed(1)}%`);
     }
   }
 }
 
 function skillReferencePanel(): string {
-  return `<details class="panel skill-reference" ${firstShell && skillReferenceOpen ? "open" : ""}>
+  return `<details class="panel skill-reference" ${skillReferenceOpen ? "open" : ""}>
     <summary><strong>技能效果參照</strong></summary>
     <div class="skill-search-controls">
       <label><span class="sr-only">搜尋已選職業的技能</span><input data-skill-query type="search" placeholder="搜尋技能或效果"></label>
@@ -253,35 +281,128 @@ function skillReferencePanel(): string {
 }
 
 function updateSkillReference(): void {
-  if (!skillReference || !app.querySelector<HTMLDetailsElement>(".skill-reference")?.open) return;
-  const results = app.querySelector<HTMLElement>("[data-skill-results]");
-  if (!results) return;
-  const query = app.querySelector<HTMLInputElement>("[data-skill-query]")?.value.trim().toLocaleLowerCase() ?? "";
+  if (!skillReference || !skillView.panel.open) return;
+  const { search, results } = skillView;
+  const query = search.value.trim().toLocaleLowerCase();
   const teams = mode === "single" ? ["single"] as const : ["first", "second"] as const;
-  const selectedCodes = new Set(teams.flatMap((team) => membersFor(team).map((member) => member.classCode)));
-  const hasSelection = selectedCodes.size > 0;
-  const matches = skillReference.roles.map((role) => {
-    const className = catalog.classes.find((record) => record.code === role.code)?.name ?? role.code;
-    const skills = role.skills.filter((skill) => (!hasSelection || selectedCodes.has(role.code)) &&
-      (!query || `${role.code} ${className} ${skill.name} ${skill.category} ${skill.description}`.toLocaleLowerCase().includes(query)));
+  // The list depends on the unique resolved classes, not partial codes, slots or skill variants.
+  const selectedCodes = new Set<string>();
+  for (const team of teams) for (const value of membersByTeam[team]) {
+    const record = resolveTeamClass(catalog, value);
+    if (record) selectedCodes.add(record.code);
+  }
+  const filter = JSON.stringify([query, ...Array.from(selectedCodes).sort()]);
+  if (renderedSkillFilter === filter) return;
+  const matches: SkillMatches = new Map();
+  for (const role of skillReference.roles) {
+    if (selectedCodes.size && !selectedCodes.has(role.code)) {
+      // 選定職業後，搜尋只會用到隊內技能，釋放其餘職業的卡片與圖示。
+      if (skillCards.delete(role)) {
+        cardSkills.delete(role);
+        for (const skill of role.skills) skillRows.delete(skill);
+      }
+      continue;
+    }
+    const skills = !query ? role.skills : role.skills.filter(skill =>
+      skillSearchText(role, skill).includes(query));
+    if (skills.length) matches.set(role, skills);
+  }
+  if (matches.size) {
+    patchSkillCards(results, matches);
+  } else if (!results.firstElementChild?.classList.contains('skill-empty') || !renderedSkillFilter) {
+    results.innerHTML = '<p class="skill-empty">沒有符合的技能。</p>';
+  }
+  renderedSkillFilter = filter;
+}
+
+const skillNames = new Map<string, string>();
+const searchText = new Map<SkillReferenceEntry, string>();
+function skillSearchText(role: ClassSkillReference, skill: SkillReferenceEntry) {
+  let text = searchText.get(skill);
+  if (text === undefined) {
+    text = `${role.code} ${skillNames.get(role.code) ?? role.code} ${skill.name} ${skill.category} ${skill.description}`.toLocaleLowerCase();
+    searchText.set(skill, text);
+  }
+  return text;
+}
+
+// 職業與技能的順序都固定。保留符合的節點，清除搜尋時再放回暫時移除的節點。
+// 收合面板或切換隊伍模式時，clearSkills 會一併清空這些節點。
+function patchInOrder<T>(root: Element, next: T[], nodes: Map<T, Element>, render: (item: T) => string) {
+  if (!nodes.size) {
+    root.innerHTML = next.map(render).join('');
+    let child = root.firstElementChild;
+    for (const item of next) {
+      nodes.set(item, child!);
+      child = child!.nextElementSibling;
+    }
+    return;
+  }
+  let cursor = root.firstElementChild;
+  function removeUntil(stop: Element | null) {
+    while (cursor && cursor !== stop) {
+      const skipped = cursor;
+      cursor = skipped.nextElementSibling;
+      skipped.remove();
+    }
+  }
+  for (const item of next) {
+    const node = nodes.get(item);
+    if (!node) {
+      if (cursor) cursor.insertAdjacentHTML('beforebegin', render(item));
+      else root.insertAdjacentHTML('beforeend', render(item));
+      nodes.set(item, (cursor ? cursor.previousElementSibling : root.lastElementChild)!);
+    } else if (!node.parentElement) {
+      root.insertBefore(node, cursor);
+    } else {
+      removeUntil(node);
+      cursor = node.nextElementSibling;
+    }
+  }
+  removeUntil(null);
+}
+
+function skillEntry(skill: SkillReferenceEntry) {
+  const lines = skill.description.split(/\r?\n/);
+  const icon = skill.icon ? new URL(`data/${skill.icon}`, document.baseURI).href : "";
+  return `<section class="skill-entry">${icon ? `<img src="${escapeHtml(icon)}" alt="" loading="lazy">` : `<span class="skill-icon-placeholder" aria-hidden="true"></span>`}<div class="skill-result-copy"><header><strong>${escapeHtml(skill.name)}</strong><span>${escapeHtml(skill.category || "未標示類型")}</span></header><p>${lines.map(escapeHtml).join("<br>")}</p></div></section>`;
+}
+
+function skillCardSize(skills: SkillReferenceEntry[]) {
+  let lines = skills.length;
+  for (const skill of skills) lines += skill.description.match(/\n/g)?.length ?? 0;
+  return `--skill-count:${skills.length};--skill-lines:${lines}`;
+}
+
+function patchSkillCards(results: HTMLElement, matches: SkillMatches) {
+  patchInOrder(results, [...matches.keys()], skillCards, role => {
+    const skills = matches.get(role)!;
+    cardSkills.set(role, skills);
+    const className = skillNames.get(role.code) ?? role.code;
     const roleLabel = className === role.code ? role.code : `${role.code} · ${className}`;
-    return { role, roleLabel, skills };
-  }).filter(({ skills }) => skills.length > 0);
-  results.innerHTML = matches.length
-    ? matches.map(({ roleLabel, skills }) => `<article class="skill-result">
+    return `<article class="skill-result" style="${skillCardSize(skills)}">
       <header class="skill-role-heading"><strong>${escapeHtml(roleLabel)}</strong><span>${skills.length} 項技能</span></header>
-      <div class="skill-role-skills">${skills.map((skill) => {
-        const icon = skill.icon ? new URL(`data/${skill.icon}`, document.baseURI).href : "";
-        return `<section class="skill-entry">${icon ? `<img src="${escapeHtml(icon)}" alt="" loading="lazy">` : `<span class="skill-icon-placeholder" aria-hidden="true"></span>`}<div class="skill-result-copy"><header><strong>${escapeHtml(skill.name)}</strong><span>${escapeHtml(skill.category || "未標示類型")}</span></header><p>${skill.description.split(/\r?\n/).map(escapeHtml).join("<br>")}</p></div></section>`;
-      }).join("")}</div>
-    </article>`).join("")
-    : `<p class="skill-empty">沒有符合的技能。</p>`;
+      <div class="skill-role-skills">${skills.map(skillEntry).join('')}</div>
+    </article>`;
+  });
+  for (const [role, skills] of matches) {
+    const previous = cardSkills.get(role)!;
+    if (skills === previous || (skills.length === previous.length && skills.every((skill, i) => skill === previous[i]))) continue;
+    const card = skillCards.get(role)!;
+    const list = card.querySelector('.skill-role-skills')!;
+    if (!skillRows.has(previous[0])) {
+      previous.forEach((skill, i) => skillRows.set(skill, list.children[i]));
+    }
+    patchInOrder(list, skills, skillRows, skillEntry);
+    cardSkills.set(role, skills);
+    card.setAttribute('style', skillCardSize(skills));
+    writeText(card.querySelector('.skill-role-heading span')!, `${skills.length} 項技能`);
+  }
 }
 
 function showSkillReferenceStatus(failed: boolean): void {
-  if (!app.querySelector<HTMLDetailsElement>(".skill-reference")?.open) return;
-  const results = app.querySelector<HTMLElement>("[data-skill-results]");
-  if (!results) return;
+  if (!skillView.panel.open) return;
+  const { results } = skillView;
   results.setAttribute("aria-busy", String(!failed));
   results.innerHTML = failed
     ? `<p class="skill-empty" role="alert">技能參照載入失敗，請重試。</p><button type="button" data-skill-retry>重新載入</button>`
@@ -290,7 +411,7 @@ function showSkillReferenceStatus(failed: boolean): void {
 }
 
 function ensureSkillReference(): void {
-  if (!app.querySelector<HTMLDetailsElement>(".skill-reference")?.open) return;
+  if (!skillView.panel.open) return;
   if (skillReference) {
     updateSkillReference();
     return;
@@ -300,14 +421,15 @@ function ensureSkillReference(): void {
   skillReferenceRequest = (async () => {
     try {
       skillReference = await loadSkillReferenceCatalog(new URL("data/", document.baseURI), catalog.classes);
-      // Read the current panel, roster and query after loading; shell() may have replaced them.
+      for (const { code, name } of catalog.classes) if (code !== name) skillNames.set(code, name);
+      // The user may have switched teams or changed the query during loading.
       updateSkillReference();
     } catch {
       skillReference = null;
       showSkillReferenceStatus(true);
     } finally {
       skillReferenceRequest = null;
-      app.querySelector<HTMLElement>("[data-skill-results]")?.removeAttribute("aria-busy");
+      skillView.results.removeAttribute("aria-busy");
     }
   })();
 }
@@ -391,25 +513,27 @@ function syncInputs(event: Event): void {
       const slots = classSkillVersionsByTeam[team] ??= {};
       (slots[index] ??= {})[memberSkill] = input.checked;
       classSkillVersionPreferences[memberSkill] = input.checked;
+      const cached = controls.sources[team];
+      if (cached) cached.members = undefined;
     }
   }
   saveCurrentInputs();
   const saved = persistSavedState();
-  const skillWarning = app.querySelector<HTMLElement>('[data-skill-save-warning]')!;
-  if (saved || memberSkill) skillWarning.hidden = saved;
-  syncSupportMagazineControls();
+  if (saved || memberSkill) controls.skillWarning.hidden = saved;
+  if (input.hasAttribute('data-option') || input.hasAttribute('data-magazine-level')) syncOptionControls();
   updateResults();
   if (isMember) updateSkillReference();
 }
 
 function saveDamageBasis(next: DamageBase): boolean {
+  const previous = damageBasis ?? catalog.damageBase;
   damageBasis = next;
   const saved = persistSavedState();
-  updateResults();
+  if (previous.critDamagePct !== next.critDamagePct || previous.bossDamagePct !== next.bossDamagePct) updateResults();
   return saved;
 }
 
-function shell(): void {
+function mountSimulator(): void {
   app.innerHTML = `<section class="site-tool-intro" aria-labelledby="buff-intro-title">
     <div class="site-tool-intro-body">
       <h1 id="buff-intro-title">隊伍增益模擬</h1>
@@ -417,28 +541,25 @@ function shell(): void {
     </div>
     <div class="team-mode-control">
       <div class="mode-switch" role="tablist" aria-label="隊伍模式">
-        <button type="button" id="buff-mode-single" data-mode="single" role="tab" aria-controls="buff-mode-panel" aria-selected="${mode === "single"}" tabindex="${mode === "single" ? 0 : -1}">單隊 <small>6 人</small></button>
-        <button type="button" id="buff-mode-challenge" data-mode="challenge" role="tab" aria-controls="buff-mode-panel" aria-selected="${mode === "challenge"}" tabindex="${mode === "challenge" ? 0 : -1}">挑戰雙隊 <small>4 + 4</small></button>
+        <button type="button" id="buff-mode-single" data-mode="single" role="tab" aria-controls="buff-mode-panel">單隊 <small>6 人</small></button>
+        <button type="button" id="buff-mode-challenge" data-mode="challenge" role="tab" aria-controls="buff-mode-panel">挑戰雙隊 <small>4 + 4</small></button>
       </div>
     </div>
   </section>
-  <div id="buff-mode-panel" role="tabpanel" aria-labelledby="buff-mode-${mode}">
-  ${damageBasisMarkup}
-  <div id="buff-configuration" class="section-label configuration-heading site-inpage-target" tabindex="-1" role="region" aria-label="隊伍配置">
-    <div class="buff-configuration-nav"><strong><span class="configuration-mark" aria-hidden="true"></span>隊伍配置</strong><a class="site-inpage-link" href="#buff-results" data-buff-jump>查看增益結果</a></div>
-    ${bossControl()}
-  </div>
-  ${mode === "single" ? `<div class="workspace single-workspace">${teamPanel("single", "單隊配置", 6)}</div>` : `<div class="workspace challenge-workspace">${teamPanel("first", "第一隊", 4)}${teamPanel("second", "第二隊", 4)}</div>`}
-  <p class="validation-note" data-skill-save-warning role="status" hidden>技能轉換偏好僅保留於此頁，無法儲存。</p>
+  <div id="buff-mode-panel" role="tabpanel"></div>
   <datalist id="class-list">${catalog.classes.filter((record) => record.enabled).map((record) => `<option value="${escapeHtml(record.code)}">${escapeHtml(record.name)}</option>`).join("")}</datalist>
-  <section id="buff-results" class="site-inpage-target" tabindex="-1" aria-label="隊伍增益結果">
-    <a class="site-inpage-link" href="#buff-configuration">返回隊伍配置</a>
-    <div id="results" aria-live="polite"></div>
-  </section>
-  </div>
   ${skillReferencePanel()}`;
-  mountDamageBasis(app.querySelector<HTMLElement>('[data-damage-basis]')!, damageBasis ?? catalog.damageBase, saveDamageBasis);
   const skillPanel = app.querySelector<HTMLDetailsElement>(".skill-reference")!;
+  const search = skillPanel.querySelector<HTMLInputElement>("[data-skill-query]")!;
+  skillView = { panel: skillPanel, search, results: skillPanel.querySelector<HTMLElement>("[data-skill-results]")! };
+  const clearSkills = () => {
+    renderedSkillFilter = '';
+    cardSkills.clear();
+    skillCards.clear();
+    skillRows.clear();
+    searchText.clear();
+    skillView.results.replaceChildren();
+  };
   let skillPanelOpen = skillPanel.open;
   skillPanel.addEventListener("toggle", () => {
     if (skillPanel.open === skillPanelOpen) return;
@@ -447,28 +568,23 @@ function shell(): void {
     if (skillPanel.open) {
       if (skillReferenceRequest) showSkillReferenceStatus(false);
       ensureSkillReference();
-    } else {
-      skillPanel.querySelector("[data-skill-results]")?.replaceChildren();
-    }
+    } else clearSkills();
   });
-  app.querySelectorAll<HTMLDetailsElement>(".option-disclosure").forEach((disclosure) => disclosure.addEventListener("toggle", () => {
-    const team = disclosure.dataset.team as TeamKey | undefined;
-    if (team && Boolean(optionDisclosureOpen[team]) !== disclosure.open) {
-      optionDisclosureOpen[team] = disclosure.open;
-      persistSavedState();
-    }
-  }));
   const modeTabs = [...app.querySelectorAll<HTMLButtonElement>("[data-mode]")];
   modeTabs.forEach((button) => button.addEventListener("click", () => {
     const nextMode = button.dataset.mode as TeamMode;
     if (nextMode === mode) return;
-    const hadFocus = document.activeElement === button;
     saveCurrentInputs();
     captureDisclosures();
     mode = nextMode;
     persistSavedState();
+    // A new mode starts with a closed, empty reference, even during a pending request.
+    skillPanelOpen = skillPanel.open = false;
+    composingInputs.delete(search);
+    search.value = '';
+    inputValues.set(search, '');
+    clearSkills();
     shell();
-    if (hadFocus) app.querySelector<HTMLButtonElement>(`[data-mode="${nextMode}"]`)?.focus();
   }));
   modeTabs[0].parentElement!.addEventListener("keydown", (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
@@ -481,40 +597,86 @@ function shell(): void {
     modeTabs[next].focus();
     modeTabs[next].click();
   });
-  syncSupportMagazineControls();
-  inputValues = new WeakMap();
-  app.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select").forEach(input => inputValues.set(input, inputValue(input)));
   app.oninput = syncInputs;
   app.onchange = syncInputs;
+  inputValues.set(search, '');
+  shell();
+  if (skillPanel.open) ensureSkillReference();
+}
+
+// Only the mode-specific controls and results are replaced. Remounting the
+// damage editor also invalidates any pending import from the previous mode.
+function shell(): void {
+  cards = [];
+  routes.clear();
+  const panel = app.querySelector<HTMLElement>('#buff-mode-panel')!;
+  panel.setAttribute('aria-labelledby', 'buff-mode-' + mode);
+  for (const tab of app.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
+    const selected = tab.dataset.mode === mode;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+  }
+  panel.innerHTML = `
+  ${damageBasisMarkup}
+  <div id="buff-configuration" class="section-label configuration-heading site-inpage-target" tabindex="-1" role="region" aria-label="隊伍配置">
+    <div class="buff-configuration-nav"><strong><span class="configuration-mark" aria-hidden="true"></span>隊伍配置</strong><a class="site-inpage-link" href="#buff-results" data-buff-jump>查看增益結果</a></div>
+    ${bossControl()}
+  </div>
+  ${mode === "single" ? `<div class="workspace single-workspace">${teamPanel("single", "單隊配置", 6)}</div>` : `<div class="workspace challenge-workspace">${teamPanel("first", "第一隊", 4)}${teamPanel("second", "第二隊", 4)}</div>`}
+  <p class="validation-note" data-skill-save-warning role="status" hidden>技能轉換偏好僅保留於此頁，無法儲存。</p>
+  <section id="buff-results" class="site-inpage-target" tabindex="-1" aria-label="隊伍增益結果">
+    <a class="site-inpage-link" href="#buff-configuration">返回隊伍配置</a>
+    <div id="results" aria-live="polite"></div>
+  </section>`;
+  mountDamageBasis(panel.querySelector<HTMLElement>('[data-damage-basis]')!, damageBasis ?? catalog.damageBase, saveDamageBasis);
+  panel.querySelectorAll<HTMLDetailsElement>(".option-disclosure").forEach((disclosure) => disclosure.addEventListener("toggle", () => {
+    const team = disclosure.dataset.team as TeamKey | undefined;
+    if (team && Boolean(optionDisclosureOpen[team]) !== disclosure.open) {
+      optionDisclosureOpen[team] = disclosure.open;
+      persistSavedState();
+    }
+  }));
+  controls = {
+    teams: [...panel.querySelectorAll<HTMLElement>('.team-panel')].map(teamControls),
+    sources: {},
+    results: panel.querySelector<HTMLElement>('#results')!,
+    boss: panel.querySelector<HTMLInputElement>('#boss-reduction')!,
+    skillWarning: panel.querySelector<HTMLElement>('[data-skill-save-warning]')!,
+  };
+  syncOptionControls();
+  panel.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select").forEach(input => inputValues.set(input, inputValue(input)));
   updateResults();
   updateSkillReference();
-  if (skillPanel.open) ensureSkillReference();
-  firstShell = false;
 }
 
 function saveCurrentInputs(): void {
-  const teams = mode === "single" ? ["single"] as const : ["first", "second"] as const;
-  for (const team of teams) {
-    membersByTeam[team] = [...app.querySelectorAll<HTMLInputElement>(`[data-member][data-team="${team}"]`)].map((input) => input.value);
-    const previous = optionsByTeam[team];
-    optionsByTeam[team] = {
-      ...Object.fromEntries([...app.querySelectorAll<HTMLInputElement>(`[data-option][data-team="${team}"]`)].map((input) => [input.dataset.option ?? "", input.checked])),
-      ...Object.fromEntries([...app.querySelectorAll<HTMLInputElement>(`[data-option-value][data-team="${team}"]`)].map((input) => [input.dataset.optionValue ?? "", Number(input.value)])),
-    };
-    for (const definition of catalog.loadoutOptions.filter(option => option.userInput?.kind === 'support-magazine')) {
-      const levelKey = supportMagazineLevelKey(definition.id);
-      const level = normalizeSupportMagazineLevel(Number(app.querySelector<HTMLSelectElement>(`[data-magazine-level="${definition.id}"][data-team="${team}"]`)?.value));
-      if (optionsByTeam[team][definition.id] === true || level !== 1 || Object.hasOwn(previous, definition.id) || Object.hasOwn(previous, levelKey)) optionsByTeam[team][levelKey] = level;
-      else delete optionsByTeam[team][definition.id];
+  for (const { team, members, toggles, percentages, magazines } of controls.teams) {
+    const cached = controls.sources[team];
+    if (members.some((input, index) => input.value !== membersByTeam[team][index])) {
+      membersByTeam[team] = members.map(input => input.value);
+      if (cached) cached.members = undefined;
     }
+    const previous = optionsByTeam[team];
+    const options: Record<string, boolean | number> = {};
+    for (const { id, input } of toggles) options[id] = input.checked;
+    for (const { id, input } of percentages) options[id] = Number(input.value);
+    for (const { id, levelKey, select } of magazines) {
+      const level = normalizeSupportMagazineLevel(Number(select.value));
+      if (options[id] === true || level !== 1 || Object.hasOwn(previous, id) || Object.hasOwn(previous, levelKey)) options[levelKey] = level;
+      else delete options[id];
+    }
+    // Background effects aren't form inputs. Magazine keys, once set, stay
+    // present even when disabled, so all editable changes appear in options.
+    if (cached?.options) for (const key in options) {
+      if (options[key] !== previous[key]) {
+        cached.options = undefined;
+        break;
+      }
+    }
+    optionsByTeam[team] = options;
   }
-  const bossInput = app.querySelector<HTMLInputElement>("#boss-reduction");
-  const value = Number(bossInput?.value) / 100;
-  if (bossInput && Number.isFinite(value) && value >= 0 && value < 1) bossReductions[mode] = value;
-}
-
-function metric(label: string, value: string, emphasis = false): string {
-  return `<div class="metric ${emphasis ? "metric-emphasis" : ""}"><span>${label}</span><strong>${value}</strong></div>`;
+  const value = Number(controls.boss.value) / 100;
+  if (Number.isFinite(value) && value >= 0 && value < 1) bossReductions[mode] = value;
 }
 
 function formatEffectValue(key: EffectKey, value: number, definitions: Map<EffectKey, CoreCatalog["effectTypes"][number]>): string {
@@ -571,7 +733,7 @@ function damageBaseDetails(result: ReturnType<typeof calculateTeam>) {
   };
 }
 
-function detailList(result: ReturnType<typeof calculateTeam>): string {
+function detailList(result: TeamResult): string {
   const magazineRows = (result.supportMagazineDetails ?? []).map(detail => {
     const label = catalog.loadoutOptions.find(option => option.id === detail.optionId)?.label ?? detail.optionId;
     const component = GREEN_CONTROL_BUFF_COMPONENTS[detail.target].label;
@@ -579,15 +741,13 @@ function detailList(result: ReturnType<typeof calculateTeam>): string {
   }).join('');
   const definitions = new Map(catalog.effectTypes.map((definition) => [definition.key, definition]));
   const damageDetails = damageBaseDetails(result);
-  return `<details class="calculation-details"><summary>展開計算明細</summary><div class="detail-grid">${result.breakdown.map((entry) => {
+  return `<div class="detail-grid">${result.breakdown.map((entry) => {
     const inputs = entry.values.filter((value) => value !== 0);
     let expression = "無來源";
-    if (inputs.length && entry.aggregation === "sum") {
+    if (inputs.length && (entry.aggregation === "sum" || entry.aggregation === "rank")) {
       expression = inputs.map((value) => formatEffectValue(entry.key, value, definitions)).join(" + ");
     } else if (inputs.length && entry.aggregation === "remaining-product") {
       expression = `1 − (${inputs.map((value) => asPercent(1 - value)).join(" × ")})`;
-    } else if (inputs.length && entry.aggregation === "rank") {
-      expression = inputs.map((value) => formatEffectValue(entry.key, value, definitions)).join(" + ");
     } else if (inputs.length) {
       const factors = inputs.map((value) => `(1 + ${formatEffectValue(entry.key, value, definitions)})`).join(" × ");
       expression = entry.aggregation === "capped-multiply"
@@ -596,34 +756,58 @@ function detailList(result: ReturnType<typeof calculateTeam>): string {
     }
     const isAttack = entry.key === 'buff' && result.damageBuff;
     return `<div class="detail-row"><span>${isAttack ? 'Buff增幅' : escapeHtml(definitions.get(entry.key)?.label ?? entry.key)}</span><code>${escapeHtml(expression)}</code><b>${escapeHtml(formatResultValue(entry.key, isAttack ? result.damageBuff!.attackFactor : entry.result, definitions))}</b></div>${isAttack ? damageDetails.additive : ''}`;
-  }).join("")}${damageDetails.rest}${magazineRows}</div></details>`;
+  }).join("")}${damageDetails.rest}${magazineRows}</div>`;
 }
 
-type BeneficiaryDefense = { rates: number[]; source: 'loadout' | 'empty' };
 let beneficiary: BeneficiaryDefense | null = null, beneficiaryRaw: string | null | undefined;
 let beneficiaryPending = false, beneficiaryError = '';
-function ensureBeneficiaryDefense(): void {
+
+// Only this note depends on the homepage. Never run the team engine for a draft event.
+function refreshDefenseNotes(changedResults = false): void {
+  if (!cards.some(card => card.hasDefense())) {
+    beneficiaryRaw = undefined;
+    beneficiary = null;
+    return;
+  }
   let raw: string | null = null;
-  try { raw = window.localStorage.getItem('dab-loadout-v1'); } catch { /* Missing homepage data means zero equipment ignore. */ }
-  if (beneficiaryPending || raw === beneficiaryRaw) return;
-  beneficiaryRaw = raw; beneficiaryError = '';
-  const moduleUrl = document.querySelector<HTMLMetaElement>('meta[name="beneficiary-defense-url"]')?.content;
-  const dataUrl = document.querySelector<HTMLMetaElement>('meta[name="beneficiary-data-url"]')?.content;
-  if (!raw || !moduleUrl || !dataUrl) { beneficiary = { rates: [0], source: 'empty' }; return; }
-  beneficiary = null; beneficiaryPending = true;
-  const expected = raw;
-  void (async () => {
-    try {
-      const module = await import(new URL(moduleUrl, document.baseURI).href) as { readBeneficiaryDefense(url: string, raw: string): Promise<BeneficiaryDefense> };
-      beneficiary = await module.readBeneficiaryDefense(new URL(dataUrl, document.baseURI).href, expected);
-    } catch { beneficiaryError = '無法取得首頁面板，本項效益目前無法評估。'; }
-    finally { beneficiaryPending = false; updateResults(); }
-  })();
+  try {
+    const storage = window.localStorage;
+    // Wait for a profile switch to commit or roll back before reading the new draft.
+    if (storage.getItem(damageDraftJournalKey) !== null) {
+      // A local team edit still needs the last committed rates during the switch.
+      if (changedResults) for (const card of cards) card.updateNote();
+      return;
+    }
+    raw = storage.getItem(damageDraftKey);
+  } catch { /* Missing homepage data means zero equipment ignore. */ }
+  if (raw !== beneficiaryRaw) {
+    beneficiaryRaw = raw;
+    beneficiaryError = '';
+    beneficiary = raw ? null : { rates: [0], source: 'empty' };
+    changedResults = true;
+  }
+  if (raw && !beneficiary && !beneficiaryPending && !beneficiaryError) void readDefense(raw);
+  if (changedResults) for (const card of cards) card.updateNote();
 }
-function beneficiaryDefenseNote(result: ReturnType<typeof calculateTeam>): string {
+async function readDefense(expected: string) {
+  beneficiaryPending = true;
+  try {
+    const calculator = await loadCalculatorBridge();
+    if (expected !== beneficiaryRaw) return;
+    const loaded: BeneficiaryDefense = calculator
+      ? await calculator.bridge.readBeneficiaryDefense(calculator.dataUrl, expected)
+      : { rates: [0], source: 'empty' };
+    if (expected === beneficiaryRaw) beneficiary = loaded;
+  } catch {
+    if (expected === beneficiaryRaw) beneficiaryError = '無法取得首頁面板，本項效益目前無法評估。';
+  } finally {
+    beneficiaryPending = false;
+    // A more recent draft may have arrived while the module or data was loading.
+    refreshDefenseNotes(true);
+  }
+}
+function beneficiaryDefenseNote(result: TeamResult, boss: number): string {
   if (!result.defenseIgnoreAdditive) return '';
-  ensureBeneficiaryDefense();
-  const boss = Number(app.querySelector<HTMLInputElement>('#boss-reduction')?.value ?? 0) / 100;
   let detail = beneficiaryError || '正在讀取首頁面板…';
   if (beneficiary) {
     try {
@@ -635,91 +819,149 @@ function beneficiaryDefenseNote(result: ReturnType<typeof calculateTeam>): strin
 }
 window.addEventListener('storage', event => {
   if (event.key === damageDraftKey || event.key === damageDraftJournalKey || event.key === null) {
-    beneficiaryRaw = undefined;
-    updateResults();
+    refreshDefenseNotes();
   }
 });
-window.addEventListener('pageshow', () => { if (catalog && beneficiaryRaw !== undefined) updateResults(); });
+window.addEventListener('pageshow', () => {
+  if (beneficiaryError) beneficiaryRaw = undefined;
+  refreshDefenseNotes();
+});
 
-function damagePanel(title: string, result: ReturnType<typeof calculateTeam>, count: number, capacity: number): string {
+function controlTimeDetails(result: TeamResult): string {
   const controlTimes = calculateControlTimes(result.resistanceReduction, catalog.parameters.controlTime);
-  const netIncrease = result.totalDamageMultiplier - 1;
-  return `<article class="result-card">
-    <div class="result-heading"><div class="result-title"><h3>${title}</h3><small class="result-source">${count ? "已選職業" : "僅配置效果"} · ${count}/${capacity} 人</small></div><div class="total-multiplier"><span>基礎輸出</span><strong>${asPercent(result.totalDamageMultiplier)}</strong><small>傷害是原本的 ${result.totalDamageMultiplier.toFixed(2)} 倍</small></div></div>
-    <section class="metric-section damage-section"><div class="metric-section-heading"><span>01</span><div><strong>傷害增幅</strong></div></div><div class="metric-grid primary-grid">
-      ${metric("Buff 增幅", asPercent(result.buffIncrease))}
-      ${metric("Debuff 增幅", asPercent(result.debuffIncrease))}
-      ${metric("破防", asPercent(result.defenseBreak))}
-      ${metric("破防增幅", asPercent(result.defenseBreakDamageIncrease))}
-    </div></section>
-    <section class="metric-section support-section"><div class="metric-section-heading"><span>02</span><div><strong>隊伍支援</strong></div></div><div class="support-grid">
-      ${metric("護盾", asPercent(result.shield))}
-      ${metric("降攻", asPercent(result.attackReduction))}
-      ${metric("冷卻加速", `${(1 + result.cooldownAcceleration).toFixed(2)} 倍`)}
-      ${metric("減少冷卻", `${result.cooldownReductionSeconds.toFixed(2)} 秒`)}
-      ${metric("降抗", result.resistanceReduction.toFixed(2))}
-      ${metric("每秒回魔", asPercent(result.mpRecoveryPerSecond))}
-      ${metric("乘算動速", asPercent(result.actionSpeedMultiplicative))}
-      ${metric("遞減動速", asPercent(result.actionSpeedDiminishing))}
-      ${metric("扛吼／擋傷", supportRankLabel(result.roarBlock))}
-      ${metric("消火／解Debuff", supportRankLabel(result.debuffCleanse))}
-      ${metric("霸體", supportRankLabel(result.superArmor, "superArmor", catalog.parameters.superArmorRankLabels))}
-    </div></section>${beneficiaryDefenseNote(result)}<details class="control-times"><summary><span>控場時間預估</span><small>查看各類控場秒數</small></summary>
+  return `
       <div class="control-time-grid">${controlTimes.map((entry) => `<div><span>${escapeHtml(entry.label)}</span><strong>${entry.seconds.toFixed(2)} 秒</strong></div>`).join("")}</div>
       <p>各類控場時間 = MIN(${catalog.parameters.controlTime.capSeconds} 秒, ${result.resistanceReduction.toFixed(2)} 點 × ${catalog.parameters.controlTime.secondsPerResistancePoint} × 類別係數)。</p>
-    </details>${detailList(result)}
+    `;
+}
+
+type Metric = [label: string, format: (result: TeamResult) => string];
+const damageMetrics: Metric[] = [
+  ['Buff 增幅', result => asPercent(result.buffIncrease)],
+  ['Debuff 增幅', result => asPercent(result.debuffIncrease)],
+  ['破防', result => asPercent(result.defenseBreak)],
+  ['破防增幅', result => asPercent(result.defenseBreakDamageIncrease)],
+];
+const supportMetrics: Metric[] = [
+  ['護盾', result => asPercent(result.shield)],
+  ['降攻', result => asPercent(result.attackReduction)],
+  ['冷卻加速', result => `${(1 + result.cooldownAcceleration).toFixed(2)} 倍`],
+  ['減少冷卻', result => `${result.cooldownReductionSeconds.toFixed(2)} 秒`],
+  ['降抗', result => result.resistanceReduction.toFixed(2)],
+  ['每秒回魔', result => asPercent(result.mpRecoveryPerSecond)],
+  ['乘算動速', result => asPercent(result.actionSpeedMultiplicative)],
+  ['遞減動速', result => asPercent(result.actionSpeedDiminishing)],
+  ['扛吼／擋傷', result => supportRankLabel(result.roarBlock)],
+  ['消火／解Debuff', result => supportRankLabel(result.debuffCleanse)],
+  ['霸體', result => supportRankLabel(result.superArmor, "superArmor", catalog.parameters.superArmorRankLabels)],
+];
+function metricMarkup(metrics: Metric[]) {
+  return metrics.map(([label]) => `<div class="metric "><span>${label}</span><strong></strong></div>`).join('\n      ');
+}
+
+function damagePanel(title: string): string {
+  return `<article class="result-card">
+    <div class="result-heading"><div class="result-title"><h3>${title}</h3><small class="result-source"></small></div><div class="total-multiplier"><span>基礎輸出</span><strong></strong><small></small></div></div>
+    <section class="metric-section damage-section"><div class="metric-section-heading"><span>01</span><div><strong>傷害增幅</strong></div></div><div class="metric-grid primary-grid">
+      ${metricMarkup(damageMetrics)}
+    </div></section>
+    <section class="metric-section support-section"><div class="metric-section-heading"><span>02</span><div><strong>隊伍支援</strong></div></div><div class="support-grid">
+      ${metricMarkup(supportMetrics)}
+    </div></section><details class="control-times"><summary><span>控場時間預估</span><small>查看各類控場秒數</small></summary></details><details class="calculation-details"><summary>展開計算明細</summary></details>
   </article>`;
 }
-function updateResults(): void {
-  const results = app.querySelector<HTMLElement>("#results");
-  if (!results || !catalog) return;
-  captureDisclosures();
-  for (const panel of app.querySelectorAll('.option-disclosure')) {
-    const checked = panel.querySelectorAll('[data-option]:checked').length;
-    panel.querySelector('.option-count')!.textContent = `已勾選 ${checked} 項`;
+
+function writeText(node: Element, value: string) {
+  if (node.textContent !== value) node.textContent = value;
+}
+
+function bindResultCard(card: HTMLElement, index: number) {
+  const capacity = mode === 'single' ? 6 : index === 2 ? 8 : 4;
+  const source = card.querySelector('.result-source')!;
+  const multiplier = card.querySelector('.total-multiplier strong')!;
+  const explanation = card.querySelector('.total-multiplier small')!;
+  const values = card.querySelectorAll('.metric strong');
+  const metrics = [...damageMetrics, ...supportMetrics];
+  const control = bindBreakdown(card, index, 'control-times');
+  const calculation = bindBreakdown(card, index, 'calculation-details');
+  let note = '', boss = 0;
+  let current: TeamResult;
+  function updateNote() {
+    const nextNote = beneficiaryDefenseNote(current, boss);
+    if (nextNote === note) return;
+    card.querySelector('.roster-note')?.remove();
+    if (nextNote) card.querySelector('.control-times')!.insertAdjacentHTML('beforebegin', nextNote);
+    note = nextNote;
   }
+  function update(result: TeamResult, count: number, reduction: number) {
+    if (result === current && boss === reduction) return;
+    current = result;
+    boss = reduction;
+    if (note && !result.defenseIgnoreAdditive) updateNote();
+    writeText(source, `${count ? "已選職業" : "僅配置效果"} · ${count}/${capacity} 人`);
+    writeText(multiplier, asPercent(result.totalDamageMultiplier));
+    writeText(explanation, `傷害是原本的 ${result.totalDamageMultiplier.toFixed(2)} 倍`);
+    metrics.forEach(([, format], i) => writeText(values[i], format(result)));
+    control(result);
+    calculation(result);
+  }
+  return { update, updateNote, hasDefense: () => Boolean(current.defenseIgnoreAdditive) };
+}
+
+let cards: ReturnType<typeof bindResultCard>[] = [];
+function displayResults(results: HTMLElement, teams: TeamResult[], counts: number[], boss: number) {
+  const notices = invalidMemberNote() + emptyRosterNote(counts[counts.length - 1]);
+  if (!cards.length) {
+    results.innerHTML = notices + (mode === 'single'
+      ? `<div class="results-heading"><div class="section-label"><strong>隊伍效益</strong></div></div>${damagePanel("單隊結果")}`
+      : `<div class="results-heading"><div class="section-label"><strong>分路與八人同場</strong></div><span class="result-context">同場重複效果只計一次</span></div><div class="result-stack">${damagePanel("第一隊・分路")}${damagePanel("第二隊・分路")}${damagePanel("八人同場")}</div>`);
+    cards = [...results.querySelectorAll<HTMLElement>('.result-card')].map(bindResultCard);
+  } else {
+    while (results.firstElementChild?.matches('.validation-note, .roster-note')) results.firstElementChild.remove();
+    if (notices) results.insertAdjacentHTML('afterbegin', notices);
+  }
+  cards.forEach((card, index) => card.update(teams[index], counts[index], boss));
+  refreshDefenseNotes(true);
+}
+
+function updateResults(): void {
+  const { results, boss } = controls;
   const damageBase = damageBasis ?? catalog.damageBase;
   try {
-    if (mode === "single") {
-      const bossInput = app.querySelector<HTMLInputElement>("#boss-reduction");
-      const bossDamageReduction = Number(bossInput?.value ?? catalog.parameters.bossDamageReduction * 100) / 100;
-      if (!(bossDamageReduction >= 0 && bossDamageReduction < 1)) {
-        results.innerHTML = `<p class="validation-note">Boss 減傷率請輸入 0%（含）至 100%（不含）。</p>`;
-        return;
-      }
-      const members = membersFor("single");
-      const result = calculateTeam({
-        mode: "single", damageBase,
-        members,
-        options: optionsFor("single"),
-        defense: { bossDamageReduction },
-        uniqueClassCodes: uniqueSupportCodes(),
-        actionSpeedCap: catalog.parameters.actionSpeedCap,
-      });
-      results.innerHTML = `${invalidMemberNote()}${emptyRosterNote(members.length)}<div class="results-heading"><div class="section-label"><strong>隊伍效益</strong></div></div>${damagePanel("單隊結果", result, members.length, 6)}`;
-      applyResultDisclosures();
-      return;
-    }
-
-    const bossInput = app.querySelector<HTMLInputElement>("#boss-reduction");
-    const bossDamageReduction = Number(bossInput?.value ?? catalog.parameters.challengeBreakCoefficient * 100) / 100;
+    const bossDamageReduction = Number(boss.value) / 100;
     if (!(bossDamageReduction >= 0 && bossDamageReduction < 1)) {
+      captureDisclosures();
+      cards = [];
       results.innerHTML = '<p class="validation-note">Boss 減傷率請輸入 0%（含）至 100%（不含）。</p>';
       return;
     }
-    const first = membersFor("first"), second = membersFor("second");
-    const count = first.length + second.length;
+    if (mode === "single") {
+      const { members, options } = sourcesFor("single");
+      const result = calculateTeam({
+        mode: "single", damageBase,
+        members,
+        options,
+        defense: { bossDamageReduction },
+        uniqueClassCodes: catalog.uniqueClassCodes,
+        actionSpeedCap: catalog.parameters.actionSpeedCap,
+      });
+      displayResults(results, [result], [members.length], bossDamageReduction);
+      return;
+    }
+
+    const firstTeam = sourcesFor("first"), secondTeam = sourcesFor("second");
+    const firstCount = firstTeam.members.length, secondCount = secondTeam.members.length;
     const challenge = calculateChallenge({
       damageBase,
-      firstTeam: { members: first, options: optionsFor("first") },
-      secondTeam: { members: second, options: optionsFor("second") },
+      firstTeam, secondTeam,
       defense: { challengeBreakCoefficient: bossDamageReduction },
-      uniqueClassCodes: uniqueSupportCodes(),
+      uniqueClassCodes: catalog.uniqueClassCodes,
       actionSpeedCap: catalog.parameters.actionSpeedCap,
-    });
-    results.innerHTML = `${invalidMemberNote()}${emptyRosterNote(count)}<div class="results-heading"><div class="section-label"><strong>分路與八人同場</strong></div><span class="result-context">同場重複效果只計一次</span></div><div class="result-stack">${damagePanel("第一隊・分路", challenge.firstTeam, first.length, 4)}${damagePanel("第二隊・分路", challenge.secondTeam, second.length, 4)}${damagePanel("八人同場", challenge.sharedArena, count, 8)}</div>`;
-    applyResultDisclosures();
+    }, calculateRoute);
+    displayResults(results, [challenge.firstTeam, challenge.secondTeam, challenge.sharedArena], [firstCount, secondCount, firstCount + secondCount], bossDamageReduction);
   } catch (error) {
+    captureDisclosures();
+    cards = [];
     results.innerHTML = '<p class="validation-note" role="status">' + escapeHtml(error instanceof Error ? error.message : '無法計算隊伍結果。') + '</p>';
   }
 }
@@ -738,7 +980,7 @@ async function start(): Promise<void> {
   migrateStoredBossDefense();
   restoreSavedState();
   restoreDisclosures();
-  shell();
+  mountSimulator();
 }
 
 start().catch((error: unknown) => {

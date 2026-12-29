@@ -1,4 +1,3 @@
-import { seasonalStylesheetLink, seasonalStylesheetPattern, themeBootstrap, themeController } from './theme-resources.mjs';
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { dirname, extname, join, resolve, sep } from "node:path";
@@ -19,9 +18,8 @@ try {
 
 const base = args.find(arg => arg.startsWith('--base='))?.slice(7) ?? '/';
 if (!/^\/(?:[a-zA-Z0-9_-]+\/)*$/.test(base)) throw new Error('Invalid preview base path');
-const withoutSeasonal = args.includes('--without-seasonal');
-// Seasonal styling is a separate theme, never layered with local palettes.
-const themes = withoutSeasonal && args.includes('--themes');
+// Preserve the old preview flag for checking the unthemed site.
+const withoutThemes = args.includes('--without-themes') || (args.includes('--without-seasonal') && !args.includes('--themes'));
 const contentTypes = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -41,14 +39,6 @@ const server = createServer(async (request, response) => {
   try {
     const pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
     if (!pathname.startsWith(base)) { response.writeHead(404); response.end('Not found'); return; }
-    if (themes && (pathname === `${base}__theme-preview.css` || pathname === `${base}__theme-preview.js` || /^__theme-card-(original|seasonal|harbor|forest|ember)\.svg$/.test(pathname.slice(base.length)))) {
-      const file = pathname.endsWith('.css') ? 'themes.css' : pathname.endsWith('.js') ? 'themes.js' : `cards/${pathname.slice(base.length)}`;
-      const raw = await readFile(join(root, '..', 'theme-preview', file));
-      const body = file === 'themes.js' ? Buffer.from(themeController(raw.toString('utf8'))) : raw;
-      response.writeHead(200, { 'Content-Type': contentTypes[extname(file)], 'Cache-Control': 'no-store', 'Content-Length': body.length });
-      response.end(request.method === 'HEAD' ? undefined : body);
-      return;
-    }
     let file = resolve(root, './'+pathname.slice(base.length));
     if (file !== root && !file.startsWith(`${root}${sep}`)) {
       response.writeHead(403);
@@ -57,19 +47,11 @@ const server = createServer(async (request, response) => {
     }
     if ((await stat(file)).isDirectory()) file = join(file, "index.html");
     let body = await readFile(file);
-    const integratedThemes = extname(file) === '.html' && body.includes('<!-- theme-control:start -->');
-    // Keep the seasonal sheet in its production position for the local theme
-    // switcher, but leave it inactive until the seasonal option is selected.
-    if (withoutSeasonal && extname(file) === '.html' && (!themes || !integratedThemes)) {
-      let html = body.toString('utf8')
+    if (withoutThemes && extname(file) === '.html') {
+      body = Buffer.from(body.toString('utf8')
         .replace(/<!-- theme-bootstrap:start -->[\s\S]*?<!-- theme-bootstrap:end -->/g, '')
-        .replace(/<!-- theme-control:start -->[\s\S]*?<!-- theme-control:end -->/g, '');
-      html = html.replace(seasonalStylesheetPattern, (_link, href) => themes ? seasonalStylesheetLink(href) : '');
-      if (themes) html = html.replace('</head>', themeBootstrap + '\n</head>');
-      body = Buffer.from(html);
-    }
-    if (themes && extname(file) === '.html' && !integratedThemes) {
-      body = Buffer.from(body.toString('utf8').replace('</head>', `<link rel="stylesheet" href="${base}__theme-preview.css"><script defer src="${base}__theme-preview.js"></script></head>`));
+        .replace(/<!-- theme-control:start -->[\s\S]*?<!-- theme-control:end -->/g, '')
+        .replace(/<link[^>]*data-theme-sheet[^>]*>/g, ''));
     }
     response.writeHead(200, {
       "Content-Type": contentTypes[extname(file)] ?? "application/octet-stream",
@@ -85,5 +67,5 @@ const server = createServer(async (request, response) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-  console.log(`Preview${withoutSeasonal ? ' without seasonal CSS' : ''}: http://127.0.0.1:${port}${base}`);
+  console.log(`Preview${withoutThemes ? ' without themes' : ''}: http://127.0.0.1:${port}${base}`);
 });

@@ -33,6 +33,18 @@ test('共用模板拒絕缺漏或重複的插入點', () => {
   }
 });
 
+test('四頁保留三位數版本尾碼，拒絕不合規的位數', () => {
+  const latest = releaseHistory(home)[0];
+  for (const path of pagePaths) {
+    const source = path === 'index.html' ? home : shell;
+    const page = renderSitePage(path, source, { ...latest, version: 'v6.05.102' });
+    assert.ok(page.includes('<bdi>v6.05.102</bdi>'));
+  }
+  for (const version of ['v6.5.102', 'v6.05.1', 'v6.05.1000', 'v6.05.10a']) {
+    assert.throws(() => renderSitePage(pagePaths[1], shell, { ...latest, version }), /版本/);
+  }
+});
+
 test('無紀錄、版本格式錯誤、日期無效或不一致時停止建置', () => {
   assert.throws(() => releaseHistory(shell), /更新紀錄/);
   const latest = releaseHistory(home)[0];

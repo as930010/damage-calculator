@@ -173,10 +173,18 @@ for (const scenario of importCases(fixture.transfers.export.json)) {
   });
 }
 
+// The historical picker list includes the fields now created on first expansion.
+const editorPreferences = {
+  'damage-calculator.disclosures.v1': JSON.stringify({
+    'global-sources': true, 'weapon-magic-stone': true,
+    'inspector:weapon:武器鑑定': true, 'inspector:weapon:武器變換': true, 'inspector:weapon:刻印石': true,
+  }),
+};
+
 async function captureLegacyChoices(state) {
   const choices = [];
   const page = await createPage(state, complete, {
-    data: historicalEvaluationData(),
+    data: historicalEvaluationData(), storage: editorPreferences,
     globals: { __captureChoices: (label, options) => choices.push(normalize({ label, options })) },
     transformSource(file, source) {
       // The historical digest includes presentation text. Replay that formatter to keep
@@ -216,7 +224,7 @@ for (const [id, state] of [['complete', complete], ['legacy-startup', legacyStar
       } finally { page.close(); }
       return;
     }
-    const page = await createPage(state, complete, { data: referenceGameData(gameData), transformSource: candidateTransform,
+    const page = await createPage(state, complete, { data: referenceGameData(gameData), transformSource: candidateTransform, storage: editorPreferences,
       globals: { __captureChoices: (label, options) => choices.push(normalize({ label, options })) } });
     try {
       const { choices: historicalChoices, resultHash } = await captureLegacyChoices(state);
@@ -284,6 +292,13 @@ test('UI class-code resolver preserves case handling, order and invalid-input po
   const duplicate = createClassCodeResolver(['Ke', 'KE']);
   assert.equal(duplicate('ke'), 'Ke');
   assert.equal(index.isActiveClass('ke'), false); // Import requires exact active IDs.
+
+  const data = structuredClone(gameData);
+  const role = data.classes.classes.find(entry => entry.active && index.spiritClassCodes.includes(entry.id));
+  role.active = false;
+  const changed = createCatalogIndex(data);
+  assert.equal(changed.resolveActiveClassCode(role.id), null);
+  assert.equal(changed.resolveSpiritClassCode(role.id), role.id);
 });
 
 test('one revision builds one index; reload and in-place data edits with a new version replace it', () => {
@@ -304,6 +319,38 @@ test('one revision builds one index; reload and in-place data edits with a new v
   assert.throws(() => transfer.serializeLoadout(complete, data, index), /different data load/);
 });
 
+test('each dropdown has a single source for choices, including dependent fields', () => {
+  const data = structuredClone(gameData);
+  const { inputs, catalogs } = data.simulatorInputs;
+  const marker = 'test-only fallback';
+  // A dependent field may legitimately have no choices until its parent is selected.
+  for (const catalog of catalogs) catalog.options = [{ value: marker }];
+  const probe = createCatalogIndex(data);
+  for (const input of inputs) for (const field of input.fieldIds) {
+    const usesFallback = probe.resolveFieldChoices(field, {})?.includes(marker);
+    const stored = index.validationCatalog(field).options;
+    if (gameData.spiritRecord.classSelectors.settingKeys.includes(field)) {
+      assert.equal(usesFallback, false, field);
+      assert.deepEqual(stored.map(option => option.value), Array.from(index.spiritClassCodes));
+    } else {
+      assert.equal(usesFallback, stored.length > 0, field);
+    }
+  }
+});
+
+test('normalizing optional defaults leaves equipment catalogs unloaded', () => {
+  const data = structuredClone(gameData);
+  for (const catalog of Object.values(data.catalogs)) {
+    Object.defineProperty(catalog, 'items', { get() { assert.fail('unexpected equipment scan'); } });
+  }
+  const cold = createCatalogIndex(data);
+  const values = {};
+  normalizeOptionalEffectValues(values, cold);
+  assert.equal(values['Pet.Passive'], 'pet-no-effect');
+  assert.equal(values['GuildFountain.Stage3'], '無關傷害');
+  assert.equal(normalizeOptionalEffectValues(values, cold), false);
+});
+
 test('cold query only materializes its requested candidates; warm lookups do not scan data', () => {
   const observed = monitorCatalogData(structuredClone(gameData));
   const cold = createCatalogIndex(observed.data);
@@ -317,6 +364,62 @@ test('cold query only materializes its requested candidates; warm lookups do not
   assert.equal(runtime.counts.staticChoiceArrays ?? 0, 0);
   assert.deepEqual(observed.counts, {});
   assert.throws(() => choices.push('pollution'), { name: 'TypeError' });
+});
+
+test('accessory labels load on demand and include equipment-specific choices', () => {
+  const data = structuredClone(gameData);
+  const group = data.accessoryEffects.groups[0];
+  const [field] = group.inputFields;
+  let reads = 0;
+  const extra = { id: 'extra', get name() { reads++; return '限定鑑定'; } };
+  group.optionsByEquipmentId = { example: [extra] };
+  createCatalogIndex(data);
+  assert.equal(reads, 0);
+  assert.equal(catalogLabel(data, field, extra.id), '限定鑑定');
+  assert.equal(catalogLabel(data, field, extra.id), '限定鑑定');
+  assert.equal(reads, 1);
+});
+
+test('equipment choices, transfers, appraisals and damage share one catalog pass', async () => {
+  const { evaluateLoadout } = await runtime.load('frontend/projection.ts');
+  const { clearInvalidAccessoryAppraisals } = await runtime.load('frontend/loadout-normalization.ts');
+  const data = structuredClone(gameData);
+  let reads = 0;
+  for (const catalog of Object.values(data.catalogs)) {
+    catalog.items = new Proxy(catalog.items, { get(items, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      return Reflect.get(items, key, receiver);
+    } });
+  }
+  const catalog = createCatalogIndex(data);
+  assert.equal(reads, 0);
+  const files = new Set();
+  for (const mapping of catalog.equipmentMappings.values()) {
+    files.add(mapping.catalogFile);
+    const items = catalog.equipmentItems(mapping);
+    assert.ok(Object.isFrozen(items));
+    const ids = catalog.resolveFieldChoices(mapping.selectionField, {});
+    for (const item of items) {
+      assert.ok(ids.includes(item.id));
+      assert.ok(catalogLabel(data, mapping.selectionField, item.id));
+      assert.equal(catalog.equipmentById(mapping, item.id), item);
+      assert.equal(catalog.resolveEquipmentCode(mapping, catalog.equipmentCode(item.id)), item);
+    }
+  }
+  const state = upgradeCatalogState(structuredClone(complete));
+  clearInvalidAccessoryAppraisals(data, state);
+  const result = evaluateLoadout(data, state);
+  assert.ok(result.damage, result.damageError?.message);
+  assert.equal(result.damage.result.finalDamage.finalDamage, evaluateLoadout(gameData, state).damage.result.finalDamage.finalDamage);
+  assert.equal(reads, [...files].reduce((sum, file) => sum + data.catalogs[file].items.length, 0));
+});
+
+test('legacy labels cannot resolve inherited object properties as IDs', () => {
+  for (const label of ['constructor', '__proto__', 'toString']) {
+    assert.throws(() => legacyCatalogId('Effect.Emblem', label), /無法辨識/);
+    const current = { schemaVersion: 4, values: { 'Effect.Emblem': label } };
+    assert.equal(upgradeCatalogState(current), current);
+  }
 });
 
 test('warm complete export/import reuse equipment, validation and candidate indices', () => {
@@ -376,14 +479,15 @@ test('magic stone application labels and stats remain distinct; inactive items d
 
 test('every selectable magic stone remains valid after input normalization', () => {
   const catalog = gameData.catalogs[gameData.mapping.magicStoneSelections.catalogFile].items.filter(item => item.active);
+  const byApplication = new Map();
   let validatedFields = 0;
   for (const mapping of gameData.mapping.magicStoneSelections.inputGroups) {
     const names = catalog.filter(item => !item.targetApplications || item.targetApplications[mapping.application]).map(item => item.id);
     const choices = index.resolveFieldChoices(mapping.selectionField, {});
-    if (choices) {
-      validatedFields++;
-      for (const name of names) assert.ok(choices.includes(name), `${mapping.selectionField}: ${name}`);
-    }
+    if (byApplication.has(mapping.application)) assert.equal(choices, byApplication.get(mapping.application));
+    else byApplication.set(mapping.application, choices);
+    assert.deepEqual([...choices], names, mapping.selectionField);
+    validatedFields++;
     for (const name of names) {
       const values = { [mapping.selectionField]: name };
       normalizeOptionalEffectValues(values, index);
@@ -443,15 +547,18 @@ test('picker candidate scope reuses the supplied index and immutable candidate i
   const { createCatalogIndex } = await import('../dist/frontend/catalog-index.js');
   const { readFile } = await import('node:fs/promises');
   const data = JSON.parse(await readFile(new URL('../dist/data/game-data.json', import.meta.url), 'utf8'));
-  const index = createCatalogIndex(data), scope = createPickerChoices(index, data.mapping.magicStoneSelections.catalogFile, () => 'summary');
+  const index = createCatalogIndex(data), scope = createPickerChoices(index, () => 'summary');
   const names = ['A', 'B'];
   assert.equal(scope.options(names), scope.options(names));
   assert.deepEqual(scope.options(names).map(x => x.value), names);
   assert.ok(Object.isFrozen(scope.options(names)));
-  assert.equal(scope.magicStoneChoices('armor'), scope.magicStoneChoices('armor'));
+  const armor = [...index.equipmentMappings.values()].filter(m => m.application === 'armor');
+  assert.ok(armor.length >= 2);
+  assert.equal(scope.magicStoneChoices(armor[0]), scope.magicStoneChoices(armor[1]));
   const field = data.masterBeast.options.find(x => x.category === 'overall');
   assert.ok(field);
   const normal = scope.validationChoices('MasterBeast.OverallPotential');
+  assert.deepEqual(normal.map(option => option.value), data.masterBeast.options.filter(x => x.category === 'overall').map(x => x.name));
   assert.equal(normal, scope.validationChoices('MasterBeast.OverallPotential'));
   assert.ok(Object.isFrozen(normal));
   assert.deepEqual(scope.validationChoices('unknown-field'), []);

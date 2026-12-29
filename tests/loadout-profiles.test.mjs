@@ -32,12 +32,35 @@ test('complete state and baseline round-trip with independent profiles for multi
   }
   const restored=new LoadoutProfiles(()=>storage);assert.deepEqual(ok(restored.reload()),ok(manager.getStore()));
   const full=ok(manager.getStore());assert.ok(Object.keys(full.profiles[0].loadout.values).length>100);
+  const labels=ok(restored.listProfiles());
+  assert.deepEqual(labels, full.profiles.map(({id,name})=>({id,name})));
+  labels[0].name='僅修改清單副本';
+  assert.deepEqual(ok(restored.getStore()),full);
 });
 test('explicit unrelated choices and blank registered fields survive internal snapshots',async()=>{
   const {manager}=setup();const data=JSON.parse(await readFile(new URL('../dist/data/game-data.json',import.meta.url),'utf8'));
   const state=structuredClone(original);
   for(const armor of data.nephronArmor.fields) for(const field of armor.transformFields){state.values[field.attributeField]='無關傷害';state.values[field.valueField]='';}
   const p=ok(manager.createProfile('空白與無關傷害',state));assert.deepEqual(ok(manager.getProfile(p.id)).loadout,state);
+});
+test('unchanged profile saves and normalized names preserve timestamps without bypassing conflicts',()=>{
+  const {manager,storage,map}=setup();
+  const a=ok(manager.createProfile('A',original,original));
+  const set=storage.setItem;let writes=0;
+  storage.setItem=(key,value)=>{writes++;set(key,value);};
+  assert.deepEqual(ok(manager.saveProfile(a.id,original,original)),a);
+  const reordered = {...original,values:Object.fromEntries(Object.entries(original.values).reverse())};
+  assert.deepEqual(ok(manager.saveProfile(a.id,reordered,reordered)),a);
+  assert.deepEqual(ok(manager.renameProfile(a.id,' A ')),a);
+  assert.equal(writes,0);
+  const changed=ok(manager.saveProfile(a.id,original,null));
+  assert.equal(changed.baseline,null);
+  assert.deepEqual(ok(manager.saveProfile(a.id,original)),changed);
+  assert.equal(writes,1);
+  map.delete(profilesKey);
+  assert.equal(manager.saveProfile(a.id,original,null).error.code,'conflict');
+  assert.equal(manager.renameProfile(a.id,'A').error.code,'conflict');
+  assert.equal(writes,1);
 });
 test('rename validates trimmed Unicode length, duplicates and stable identity',()=>{
   const {manager}=setup();const a=ok(manager.createProfile(' A ',original));const b=ok(manager.createProfile('B',original));
@@ -50,6 +73,9 @@ test('duplicate copies saved state and baseline with unique bounded names and de
   const b=ok(manager.duplicateProfile(a.id)),c=ok(manager.duplicateProfile(a.id));
   assert.notEqual(a.id,b.id);assert.notEqual(b.name,c.name);assert.ok(Array.from(b.name).length<=40);assert.match(c.name,/副本 2/);
   assert.deepEqual(b.loadout,a.loadout);assert.deepEqual(b.baseline,a.baseline);
+  const [source,copy] = ok(manager.getStore()).profiles;
+  assert.notEqual(source.loadout.values,copy.loadout.values);
+  assert.notEqual(source.baseline.values,copy.baseline.values);
   b.loadout.values['Stage.BossDEF']=0;b.baseline.values['Stage.BossDEF']=0;
   ok(manager.saveProfile(b.id,b.loadout,b.baseline));assert.deepEqual(ok(manager.getProfile(a.id)),a);
 });
@@ -67,9 +93,25 @@ test('deleting associated and last profiles clears association and preserves dra
   assert.equal(map.get('dab-loadout-v1'),'draft');assert.equal(map.get('dab-baseline-v1'),'baseline');assert.equal(map.get('buff-team-simulator.state.v1'),'team');assert.deepEqual(history.undo(),original);assert.deepEqual(history.redo(),changed);
   assert.equal(manager.deleteProfile('missing').error.code,'not-found');assert.equal(manager.getProfile('missing').error.code,'not-found');
 });
+test('picker text matches saved numbers without losing the original types, blanks or baseline',()=>{
+  const {manager}=setup();
+  const withDefense = value => ({...original,values:{...original.values,'Stage.BossDEF':value}});
+  const profile = ok(manager.createProfile('A',withDefense(0),withDefense(83.95)));
+  assert.equal(isProfileDirty(profile,withDefense('0'),withDefense('83.95')),false);
+  assert.equal(isProfileDirty(profile,withDefense(''),withDefense('83.95')),true);
+  assert.equal(isProfileDirty(profile,withDefense('0'),withDefense('83.950')),true);
+  assert.equal(ok(manager.getProfile(profile.id)).loadout.values['Stage.BossDEF'],0);
+  const edited = ok(manager.saveProfile(profile.id,withDefense('0')));
+  assert.equal(edited.loadout.values['Stage.BossDEF'],'0');
+  assert.equal(edited.baseline.values['Stage.BossDEF'],83.95);
+});
 test('dirty comparison ignores key order but detects every state property and baseline',()=>{
   const {manager}=setup();const p=ok(manager.createProfile('A',original,original));const reversed=Object.fromEntries(Object.entries(original).reverse());reversed.values=Object.fromEntries(Object.entries(original.values).reverse());assert.equal(isProfileDirty(p,reversed,original),false);
   const other=structuredClone(original);other.values['Stage.BossDEF']=0;assert.equal(isProfileDirty(p,other),true);assert.equal(isProfileDirty(p,original,other),true);assert.equal(isProfileDirty(p,original,null),true);assert.equal(isProfileDirty(p,original),true);
+  assert.deepEqual(ok(manager.profileStatus(p.id,reversed,original)),{name:'A',dirty:false});
+  assert.deepEqual(ok(manager.profileStatus(p.id,other,original)),{name:'A',dirty:true});
+  assert.deepEqual(ok(manager.profileStatus(p.id,original,other)),{name:'A',dirty:true});
+  assert.equal(manager.profileStatus('missing',original,null).error.code,'not-found');
   for(const key of ['lowerwearAlternativeEnabled','petSkillAttackEnabled','nephronRaidEnabled','nutProtectionPotionEnabled']){const changed=structuredClone(original);changed[key]=!changed[key];assert.equal(isProfileDirty(p,changed),true);}
 });
 for(const action of ['createProfile','renameProfile','duplicateProfile','deleteProfile','saveProfile'])test(action+' storage failure preserves previous memory and persisted contents',()=>{
@@ -81,7 +123,7 @@ for(const action of ['createProfile','renameProfile','duplicateProfile','deleteP
 test('invalid JSON, schema, duplicates and incomplete states are reported without overwriting data',()=>{
   const {manager,map,storage}=setup();const a=ok(manager.createProfile('A',original));const valid=ok(manager.getStore());
   for(const raw of ['{',JSON.stringify({...valid,schemaVersion:2}),JSON.stringify({...valid,profiles:[a,a]}),JSON.stringify({...valid,activeProfileId:'missing'}),JSON.stringify({...valid,profiles:[{...a,loadout:{schemaVersion:3,Job:'TB',values:{}}}]})]){map.set(profilesKey,raw);assert.equal(new LoadoutProfiles(()=>storage).reload().ok,false);assert.equal(map.get(profilesKey),raw);}
-  for(const value of [NaN,Infinity,null,{},true]){const state=structuredClone(original);state.values['Stage.BossDEF']=value;assert.equal(manager.createProfile('invalid',state).ok,false);}
+  for(const value of [NaN,Infinity,Number.MAX_SAFE_INTEGER+1,null,{},true]){const state=structuredClone(original);state.values['Stage.BossDEF']=value;assert.equal(manager.createProfile('invalid',state).ok,false);}
 });
 test('unavailable storage and sample read-only manager return explicit errors',()=>{
   const blocked=new LoadoutProfiles(()=>{throw Error('Blocked');});assert.equal(blocked.reload().error.code,'read-failed');assert.equal(blocked.createProfile('A',original).error.code,'not-loaded');

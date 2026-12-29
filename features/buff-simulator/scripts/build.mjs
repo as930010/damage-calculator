@@ -57,13 +57,7 @@ await cp(join(root, "frontend", "styles.css"), join(output, "frontend", "styles.
 const sharedShellCss = await readFile(join(root, '..', '..', 'frontend', 'site-shell.css'), 'utf8');
 await writeFile(join(output, 'frontend', 'site-shell.css'), sharedShellCss);
 const buffHtml = await readSitePage('features/buff-simulator/index.html');
-const hasSeasonalLink = buffHtml.includes('href="./frontend/seasonal-effects.css"');
 const cssOverrides = { 'site-shell.css': sharedShellCss };
-if (hasSeasonalLink) {
-  const sharedSeasonalCss = await readFile(join(root, '..', '..', 'frontend', 'seasonal-effects.css'), 'utf8');
-  await writeFile(join(output, 'frontend', 'seasonal-effects.css'), sharedSeasonalCss);
-  cssOverrides['seasonal-effects.css'] = sharedSeasonalCss;
-}
 await writeFile(join(output, "index.html"), buffHtml);
 await writeFile(join(output, ".nojekyll"), "");
 await writeProduction(root, (await productionAssets({ root, compiled: output, buff: true, html: buffHtml,

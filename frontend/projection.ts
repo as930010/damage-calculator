@@ -32,6 +32,15 @@ function singleLowerwearData(data: GameData, selected: 'lowerwearA' | 'lowerwear
   };
 }
 
+/** A manual boss-health choice excludes the opposite phase even for trial equipment. */
+export function activePhaseSource(source: StatContribution, comparison?: 'above' | 'below'): StatContribution {
+  if (!comparison) return source;
+  const inactive = comparison === 'above' ? 'heatPct' : 'strongerPct';
+  if (source.stats[inactive] === undefined) return source;
+  const stats = { ...source.stats }; delete stats[inactive];
+  return { ...source, stats };
+}
+
 /** UI state to supported stat sources; game arithmetic remains in calculation/. */
 export function resolveLoadoutSources(data: GameData, state: LoadoutState, cooldown?: CooldownContribution[]) {
   state = upgradeCatalogState(state);
@@ -50,7 +59,7 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
   const text = (key: string) => String(values[key] ?? "");
   const number = (key: string) => values[key] === undefined || values[key] === "" ? undefined : Number(values[key]);
   const equipment = resolveSimulatorEquipmentContributions(data.mapping, data.catalogs, {
-    selectedItems: Object.fromEntries(Object.entries(values).map(([fieldId, value]) => [fieldId, String(value)])),
+    selectedItems: values,
     enabledValues: {
       "Lowerwear.Alternative.Enabled": state.lowerwearAlternativeEnabled,
       "Nephron.Innerwear.Upper": text("Innerwear.Upper.Type") === "內布隆",
@@ -59,7 +68,7 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
       "Nephron.Innerwear.Gloves": text("Innerwear.Gloves.Type") === "內布隆",
       "Nephron.Innerwear.Shoes": text("Innerwear.Shoes.Type") === "內布隆",
     },
-  });
+  }, identity.itemForField);
   const inner = resolveInnerwearSources(data.innerwear, data.attack, state.Job, values, state.lowerwearAlternativeEnabled);
   const selectionMatches = (rule?: RequiredSelection) => !rule || (typeof rule.value === 'string'
     ? text(rule.settingKey) === rule.value : rule.value.includes(text(rule.settingKey)));
@@ -78,7 +87,7 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
     shared: [
       { sourceId: "character-base", stats: characterBaseStats },
       ...resolveClassDamagePassiveContributions(data.classDamagePassives, state.Job),
-      ...resolveClassSkillVersionContributions(state.Job, state.classSkillVersions),
+      ...resolveClassSkillVersionContributions(state.Job, data.classes.convertedSkillStats, state.classSkillVersions),
       ...configuredEffects, ...equipment.shared, ...inner.shared,
     ],
     lowerwearA: [...equipment.lowerwearA, ...inner.lowerwearA], lowerwearB: [...equipment.lowerwearB, ...inner.lowerwearB],
@@ -197,46 +206,51 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
     const source = resolveNamedStatOption(data.giantStones.options, text(fieldId), `giant-stone:${fieldId}`, 'id');
     if (source) groups.shared.push(source);
   }
-  for (const colorGroup of data.weaponGrades.colorGroups) {
-    const presetId = colorGroup.presetByGrade[text(data.weaponGrades.settingKey)];
-    const presetOption = colorGroup.options.find(option => option.id === presetId);
-    const hasSavedSlotSelection = colorGroup.settingKeys.some(fieldId => values[fieldId] !== undefined);
-    for (const [index, fieldId] of colorGroup.settingKeys.entries()) {
-      const selection = hasSavedSlotSelection ? text(fieldId) : presetOption?.id ?? "";
-      const source = resolveNamedStatOption(colorGroup.options, selection, `weapon-magic-stone:${colorGroup.id}:${index + 1}`, 'id');
-      if (source) groups.shared.push(source);
+  const grade = text(data.weaponGrades.settingKey);
+  for (const { id, settingKeys, presetByGrade, options } of data.weaponGrades.colorGroups) {
+    const saved = settingKeys.some(field => values[field] !== undefined);
+    const preset = saved ? undefined : options.find(option => option.id === presetByGrade[grade]);
+    // Adjacent slots usually use the same stone. Resolve once per run, keeping each slot's source.
+    let previous = '';
+    let stats: StatContribution['stats'] | undefined;
+    for (let index = 0; index < settingKeys.length; index++) {
+      const selection = saved ? text(settingKeys[index]) : preset?.id ?? '';
+      if (!selection) continue;
+      const sourceId = `weapon-magic-stone:${id}:${index + 1}`;
+      if (selection !== previous) {
+        stats = resolveNamedStatOption(options, selection, sourceId, 'id')?.stats;
+        previous = selection;
+      }
+      if (stats) groups.shared.push({ sourceId, stats });
     }
   }
   const accessoryAppraisalSelections: Record<string, string> = {};
   const accessoryAppraisalEquipment: Record<string, string> = {};
   for (const group of data.accessoryEffects.groups) {
-    const mapping = data.mapping.selections.find(entry => entry.selectionField === group.selectionField);
-    const itemName = text(group.selectionField);
-    if (!mapping || !itemName) continue;
-    const item = data.catalogs[mapping.catalogFile]?.items.find(entry => entry.slotId === group.slotId && entry.id === itemName);
-    const appraisal = item?.appraisal;
+    const itemId = text(group.selectionField);
+    if (!itemId) continue;
+    const item = identity.itemForField(group.selectionField, itemId);
+    const appraisal = item?.slotId === group.slotId ? item.appraisal : undefined;
     if (!appraisal || appraisal.canAppraise === null || appraisal.effectCount === null) continue;
     if (appraisal.canAppraise) {
       if (!Number.isInteger(appraisal.effectCount) || appraisal.effectCount < 1 || appraisal.effectCount > group.inputFields.length) {
-        throw new RangeError(`${itemName} 的鑑定條數必須介於 1 與 ${group.inputFields.length} 之間。`);
+        throw new RangeError(`${itemId} 的鑑定條數必須介於 1 與 ${group.inputFields.length} 之間。`);
       }
       for (const fieldId of group.inputFields.slice(0, appraisal.effectCount)) accessoryAppraisalSelections[fieldId] = text(fieldId);
-      accessoryAppraisalEquipment[group.selectionField] = itemName;
+      accessoryAppraisalEquipment[group.selectionField] = itemId;
     } else if (appraisal.effectCount !== 0) {
-      throw new RangeError(`${itemName} 不可鑑定時，鑑定條數必須設為 0。`);
+      throw new RangeError(`${itemId} 不可鑑定時，鑑定條數必須設為 0。`);
     }
   }
   groups.shared.push(...resolveAccessoryEffectOptions(data.accessoryEffects, accessoryAppraisalSelections, accessoryAppraisalEquipment));
-  const accessoryFields = data.mapping.selections
-    .filter(entry => entry.catalogFile.endsWith("accessories.json"))
-    .map(entry => entry.selectionField);
-  const rightIceFields = data.mapping.selections.filter(entry => entry.catalogFile.endsWith("right-ice.json")).map(entry => entry.selectionField);
+  const { accessoryFields, rightIceSelections, itemForField } = identity;
+  const series = rightIceSelections.map(({ selectionField }) => itemForField(selectionField, text(selectionField))?.seriesId);
   groups.shared.push(
-    ...resolveRightIceSetEffects(data.rightIceSets, rightIceFields.map(field => identity.fields.get(field)?.get(text(field))?.item?.seriesId), data.rightIceSets.selectionFields.map(text)),
+    ...resolveRightIceSetEffects(data.rightIceSets, series, data.rightIceSets.selectionFields.map(text)),
     ...damageContributions(resolveResonanceEffects(data.resonance, values), cooldown),
     ...resolveRaidSetEffects(data.raidSets, accessoryFields.map(text), weapon),
   );
-  const atmaPieces = accessoryFields.filter(field => identity.fields.get(field)?.get(text(field))?.item?.atmaPiece).length;
+  const atmaPieces = accessoryFields.filter(field => itemForField(field, text(field))?.atmaPiece).length;
   groups.shared.push(...resolveAtmaSetEffects(data.atma, atmaPieces, text("Atma.Element"), text("Atma.Color")));
   groups.shared.push(...damageContributions(resolveMasterBeastEffects(data.masterBeast, {
     armorSkill: readBeastSkillSelection(beastArmorSkillFields, values),
@@ -304,12 +318,9 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
   if (condition) {
     groups.lowerwearA = condition.lowerwear === 'lowerwearB' ? groups.lowerwearB : groups.lowerwearA;
     groups.lowerwearB = [];
-    const inactive = condition.comparison === 'above' ? 'heatPct' : 'strongerPct';
-    for (const group of ['shared', 'lowerwearA', 'lowerwearB'] as const) groups[group] = groups[group].map(source => {
-      if (source.stats[inactive] === undefined) return source;
-      const stats = { ...source.stats }; delete stats[inactive];
-      return { ...source, stats };
-    });
+    for (const group of ['shared', 'lowerwearA', 'lowerwearB'] as const) {
+      groups[group] = groups[group].map(source => activePhaseSource(source, condition.comparison));
+    }
   }
   const rules: AttributeRule[] = data.attributes.attributes.filter((entry) => entry.active && entry.aggregation === "sum")
     .map((entry) => ({ key: entry.key, aggregation: "sum", cap: entry.cap }));
@@ -430,7 +441,7 @@ export function evaluateLoadout(data: GameData, state: LoadoutState, includeFall
       const result = evaluation.result;
       return { ...supplemental, attributes: result.attributes, damage: { attributes: result.attributes, result },
         combatRates: result.combatRates, damageError: undefined, attributeError: undefined,
-        ...(includeComparisonInput ? { comparisonInput: input } : {}) };
+        ...(includeComparisonInput ? { comparisonInput: input, comparisonPreparation: preparation } : {}) };
     }
     damageError = evaluation.error;
     combatRates = evaluation.combatRates;
@@ -441,6 +452,14 @@ export function evaluateLoadout(data: GameData, state: LoadoutState, includeFall
   }
   return { ...supplemental, attributes: { ...preparation.attributes, calculationSources: sources.sources },
     damage: null, combatRates, damageError, attributeError: undefined };
+}
+
+/** Use each active lowerwear result, or the prepared attributes of a partial loadout. */
+export function equipmentDefenseRates({ damage, attributes }: ReturnType<typeof evaluateLoadout>): number[] {
+  const configurations = damage?.result.lowerwearConfigurations;
+  if (configurations) return configurations.map(({ result }) => (result.attributes.stats.defenseIgnorePct?.finalTotal ?? 0) / 100);
+  const percent = attributes?.stats.defenseIgnorePct?.finalTotal;
+  return percent === undefined && !damage ? [] : [(percent ?? 0) / 100];
 }
 
 /** Full formula path; keep the existing throwing API for external callers. */

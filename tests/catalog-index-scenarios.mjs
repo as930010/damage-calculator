@@ -72,7 +72,9 @@ export function monitorCatalogData(data) {
 
 export function candidateTransform(file, source) {
   if (file === 'frontend/catalog-index.ts') source = source.replace('Object.freeze(factory())', "Object.freeze((__count('staticChoiceArrays'), factory()))");
-  if (file === 'frontend/picker.ts') source = source.replace(/(function createPicker\([\s\S]*?\)\s*\{)/, '$1\n__captureChoices(label, options);');
+  // Spirit selectors share a roster and exclude other selections when the menu opens.
+  if (file === 'frontend/picker.ts') source = source.replace(/(function createPicker\([\s\S]*?\)\s*\{)/,
+    '$1\n__captureChoices(label, directEntry?.isAvailable ? options.filter(option => directEntry.isAvailable(option.value)) : options);');
   return source;
 }
 

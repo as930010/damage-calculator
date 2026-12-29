@@ -19,31 +19,34 @@ export function compareRolls(before: number, rules: readonly RatingRule[], damag
       return damage === null ? null : relativeGain(damage, before);
     }),
   }));
-  function reference(high: boolean) {
-    const candidates = comparisons.flatMap(({ rule, gains }, order) => {
+  function candidates(high: boolean) {
+    const result = [];
+    for (const { rule, gains } of comparisons) {
       const index = high ? gains.length - 1 : 0;
       const gain = gains[index];
-      return gain === null || !Number.isFinite(gain) || gain < 0 ? [] : [{ choice: rule.choice, roll: rule.rolls[index], gain, order }];
-    });
-    const top = candidates.sort((a, b) => (high ? compareGain(b, a) : compareGain(a, b)) || a.order - b.order).slice(0, lineCount);
-    const damage = top.length === lineCount ? damageFor(top) : null;
-    return damage === null ? null : { gain: relativeGain(damage, before), selections: top.map(({ choice, roll }) => ({ choice, roll })) };
+      if (gain !== null && Number.isFinite(gain) && gain >= 0) {
+        result.push({ choice: rule.choice, roll: rule.rolls[index], gain });
+      }
+    }
+    return result;
   }
-  const lowerReference = reference(false);
-  const upperReference = reference(true);
-  // Keep the original bottom-tier grade boundary independently of the new low-gain reference.
-  const gradeCandidates = comparisons.flatMap(({ rule, gains }) => {
-    const gain = gains[0];
-    return gain === null || !Number.isFinite(gain) || gain < 0 ? [] : [{ choice: rule.choice, roll: rule.rolls[0], gain }];
-  }).sort((a, b) => compareGain(b, a)).slice(0, lineCount);
-  const gradingDamage = gradeCandidates.length === lineCount ? damageFor(gradeCandidates) : null;
+  // Stable sorting preserves catalog order for ties in both directions.
+  function reference(entries: ReturnType<typeof candidates>, highest: boolean) {
+    if (entries.length < lineCount) return { gain: null, selections: [] };
+    const top = entries.sort(highest ? (a, b) => compareGain(b, a) : compareGain).slice(0, lineCount);
+    const damage = damageFor(top);
+    return damage === null ? { gain: null, selections: [] }
+      : { gain: relativeGain(damage, before), selections: top.map(({ choice, roll }) => ({ choice, roll })) };
+  }
+  // The displayed low reference and grading threshold use opposite ends of
+  // the same minimum-roll pool. Sort each from the original catalog order.
+  const minimum = candidates(false);
+  const lower = reference(minimum.slice(), false);
+  const upper = reference(candidates(true), true);
+  const grading = reference(minimum, true);
   return {
-    comparisons,
-    lower: lowerReference?.gain ?? null,
-    upper: upperReference?.gain ?? null,
-    gradingLower: gradingDamage === null ? null : relativeGain(gradingDamage, before),
-    lowerSelection: lowerReference?.selections ?? [],
-    upperSelection: upperReference?.selections ?? [],
+    comparisons, lower: lower.gain, upper: upper.gain, gradingLower: grading.gain,
+    lowerSelection: lower.selections, upperSelection: upper.selections,
   };
 }
 

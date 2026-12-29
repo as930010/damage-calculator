@@ -1,15 +1,14 @@
 import { buildClassData } from "./class-data.mjs";
+import { stateKey } from '../features/buff-simulator/frontend/storage-keys.ts';
 import { readSitePage } from './site-shell.mjs';
-import { seasonalStylesheetLink } from './theme-resources.mjs';
 import { shareSimulatorCss, integrateThemes } from './site-resources.mjs';
 import { isPublishableDataFile, publicGameData } from './public-game-data.mjs';
-import { cleanOutput, contentHash, minifyCss, productionAssets, writeProduction } from './production-assets.mjs';
+import { cleanOutput, contentHash, minifyCss, preloadLinks, preloadStartup, productionAssets, staticModules, writeProduction } from './production-assets.mjs';
 import { cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { build as bundle } from "esbuild";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -58,27 +57,13 @@ const dataRevision = createHash("sha256").update(bundledDataJson).digest("hex").
 const revisionResult = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root, encoding: "utf8" });
 const buildRevision = revisionResult.status === 0 ? `${revisionResult.stdout.trim()}-${dataRevision}` : `build-${Date.now()}-${dataRevision}`;
 const sourceIndexHtml = await readSitePage();
-const stylesheetFiles = [...sourceIndexHtml.matchAll(/href="\.\/frontend\/([^"?]+\.css)(?:\?[^"]*)?"/g)]
-  .map((match) => match[1]);
-if (!stylesheetFiles.length || new Set(stylesheetFiles).size !== stylesheetFiles.length) {
-  throw new Error("The page must reference a unique set of local stylesheets.");
-}
-for (const file of stylesheetFiles) {
-  if (file.includes("/") || file.includes("\\") || !file.endsWith(".css")) {
-    throw new Error("Unsupported stylesheet path: " + file);
-  }
-}
-const stylesheets = Object.fromEntries(await Promise.all(stylesheetFiles.map(async (file) => [
-  file,
-  minifyCss(await readFile(join(root, "frontend", file), "utf8")),
-])));
-const stylesheetInput = stylesheetFiles.map((file) => `${file}\0${stylesheets[file]}`).join("\n");
-const stylesheetRevision = createHash("sha256").update(stylesheetInput).digest("hex").slice(0, 16);
+const optimized = await productionAssets({ root, compiled: output, html: sourceIndexHtml });
+const stylesheetRevision = contentHash([...optimized.stylesheets].map(([file, css]) => `${file}\0${css}`).join("\n"));
 const indexHtml = sourceIndexHtml
   .replaceAll("__BUILD_REVISION__", buildRevision)
   .replaceAll("__STYLESHEET_REVISION__", stylesheetRevision);
 await writeFile(join(output, "index.html"), indexHtml);
-for (const [file, content] of Object.entries(stylesheets)) {
+for (const [file, content] of optimized.stylesheets) {
   await writeFile(join(output, "frontend", file), content);
 }
 const simulatorBuild = spawnSync(process.execPath, [join(root, "features", "buff-simulator", "scripts", "build.mjs")], {
@@ -89,7 +74,6 @@ if (simulatorBuild.error) throw simulatorBuild.error;
 if (simulatorBuild.status !== 0) process.exit(simulatorBuild.status ?? 1);
 await cp(join(root, "features", "buff-simulator", "dist"), join(output, "buff-simulator"), { recursive: true });
 await writeFile(join(output, ".nojekyll"), "");
-const optimized = await productionAssets({ root, compiled: output, html: sourceIndexHtml });
 const simulatorRoot = join(root, 'features', 'buff-simulator', 'site-dist');
 async function includeSimulator(dir, prefix) {
   for (const item of await readdir(dir, { withFileTypes: true })) {
@@ -100,14 +84,11 @@ async function includeSimulator(dir, prefix) {
 }
 await includeSimulator(simulatorRoot, 'buff-simulator/');
 const shellCssPath = optimized.manifest.css.find(item => item.source === 'site-shell.css')?.path;
-const seasonalCssPath = optimized.manifest.css.find(item => item.source === 'seasonal-effects.css')?.path;
 if (!shellCssPath || !optimized.files.has(shellCssPath)) throw new Error('Missing shared site shell CSS');
 const optimizerTemplate = await readSitePage('features/ice-optimizer/index.html');
 const shellLink = 'href="./frontend/site-shell.css"';
 const optimizerStyleLink = 'href="./frontend/styles.css"';
-const optimizerSeasonalLink = seasonalStylesheetLink('__OPTIMIZER_SEASONAL_CSS_URL__');
-if (optimizerTemplate.split(shellLink).length !== 2 || optimizerTemplate.split(optimizerStyleLink).length !== 2
-  || optimizerTemplate.split(optimizerSeasonalLink).length !== 2) {
+if (optimizerTemplate.split(shellLink).length !== 2 || optimizerTemplate.split(optimizerStyleLink).length !== 2) {
   throw new Error('Invalid optimizer CSS references');
 }
 const optimizerCss = Buffer.from(minifyCss(await readFile(join(root, 'features', 'ice-optimizer', 'frontend', 'styles.css'), 'utf8')));
@@ -115,52 +96,24 @@ const optimizerCssPath = `assets/ice-optimizer-styles-${contentHash(optimizerCss
 optimized.files.set(optimizerCssPath, optimizerCss);
 optimized.manifest.css.push({ source: 'ice-optimizer/styles.css', path: optimizerCssPath });
 optimized.manifest.files[optimizerCssPath] = { bytes: optimizerCss.length, hash: contentHash(optimizerCss) };
-const siteRoot = join(root, 'site-dist');
-const optimizerEntryPath = join(output, 'features', 'ice-optimizer', 'frontend', 'main.js');
-const workerEntryPath = join(output, 'features', 'ice-optimizer', 'frontend', 'worker.js');
-const scoreEntry = join(output, 'features', 'transformation-score', 'main.js');
-const beneficiaryEntry = join(output, 'frontend', 'beneficiary-defense.js');
-const optimizerBundle = await bundle({
-  absWorkingDir: root,
-  entryPoints: { 'ice-optimizer': optimizerEntryPath, 'ice-worker': workerEntryPath, 'transformation-score': scoreEntry, 'beneficiary-defense': beneficiaryEntry },
-  outdir: join(siteRoot, 'assets'),
-  entryNames: '[name]-[hash]',
-  chunkNames: 'chunks/ice-[name]-[hash]',
-  bundle: true, splitting: true, minify: true, treeShaking: true,
-  format: 'esm', platform: 'browser', target: 'es2022', charset: 'utf8',
-  metafile: true, write: false,
-});
-const slash = value => value.replaceAll('\\', '/');
-let optimizerEntryPathHashed, optimizerWorkerPathHashed, scoreScript, beneficiaryScript;
-for (const file of optimizerBundle.outputFiles) {
-  const asset = slash(relative(siteRoot, file.path));
-  optimized.files.set(asset, file.contents);
-  optimized.manifest.files[asset] = { bytes: file.contents.length, hash: contentHash(file.contents) };
-  const metadata = optimizerBundle.metafile.outputs[slash(relative(root, file.path))];
-  if (!metadata) throw new Error('Missing optimizer bundle metadata');
-  optimized.manifest.js[asset] = {
-    imports: metadata.imports.filter(item => !item.external).map(item => ({
-      path: slash(relative(siteRoot, resolve(root, item.path))), kind: item.kind,
-    })),
-  };
-  const entry = metadata.entryPoint && slash(metadata.entryPoint);
-  if (entry === slash(relative(root, beneficiaryEntry))) beneficiaryScript = asset;
-  if (entry === slash(relative(root, scoreEntry))) scoreScript = asset;
-  if (entry === slash(relative(root, optimizerEntryPath))) optimizerEntryPathHashed = asset;
-  if (entry === slash(relative(root, workerEntryPath))) optimizerWorkerPathHashed = asset;
-}
+const { entries } = optimized;
+const optimizerEntryPathHashed = entries['ice-optimizer'];
+const optimizerWorkerPathHashed = entries['ice-worker'];
+// Only fetch worker-only dependencies when a search starts, in parallel with the worker entry.
+const pageModules = staticModules(optimized.manifest.js, optimizerEntryPathHashed);
+const workerHints = [...staticModules(optimized.manifest.js, optimizerWorkerPathHashed)]
+  .filter(path => path !== optimizerWorkerPathHashed && !pageModules.has(path))
+  .map(path => `<meta name="optimizer-worker-dependency" content="../${path}">`).join('');
 const gameDataPath = optimized.manifest.data['data/game-data.json'];
-if (!optimizerEntryPathHashed || !optimizerWorkerPathHashed || !gameDataPath) {
-  throw new Error('Missing optimizer entry, worker, or game data');
-}
-const optimizerHtml = Buffer.from(optimizerTemplate
+if (!gameDataPath) throw new Error('Missing optimizer game data');
+const optimizerHtml = Buffer.from(preloadStartup(optimizerTemplate
+  .replace('</head>', `${workerHints}\n  </head>`)
   .replace(shellLink, `href="../${shellCssPath}"`)
   .replace(optimizerStyleLink, `href="../${optimizerCssPath}"`)
-  .replace(optimizerSeasonalLink, seasonalCssPath
-    ? seasonalStylesheetLink('../' + seasonalCssPath) : '')
   .replace('content="__OPTIMIZER_GAME_DATA_URL__"', `content="../${gameDataPath}"`)
   .replace('content="__OPTIMIZER_WORKER_URL__"', `content="../${optimizerWorkerPathHashed}"`)
-  .replace('src="./frontend/main.js"', `src="../${optimizerEntryPathHashed}"`));
+  .replace('src="./frontend/main.js"', `src="../${optimizerEntryPathHashed}"`),
+  optimized.manifest.js, optimizerEntryPathHashed, [gameDataPath], '../'));
 if (optimizerHtml.includes('__OPTIMIZER_') || [shellCssPath, optimizerCssPath, optimizerEntryPathHashed,
   optimizerWorkerPathHashed, gameDataPath].some(asset => !optimized.files.has(asset))) {
   throw new Error('Optimizer deployment references are incomplete');
@@ -169,26 +122,30 @@ optimized.files.set('ice-optimizer/index.html', optimizerHtml);
 optimized.manifest.files['ice-optimizer/index.html'] = { bytes: optimizerHtml.length, hash: contentHash(optimizerHtml) };
 
 const scoreDirectory = join(root, 'features', 'transformation-score');
-if (!scoreScript) throw new Error('Missing transformation score entry');
+const scoreScript = entries['transformation-score'];
+const scoreEngine = optimized.manifest.js[scoreScript].imports.find(
+  item => item.kind === 'dynamic-import' && item.path === entries['ice-loadout']);
+if (!scoreEngine) throw new Error('Missing transformation loadout module');
 const scoreStyles = Buffer.from(minifyCss(await readFile(join(scoreDirectory, 'styles.css'), 'utf8')));
 const scoreCss = `assets/transformation-score-${contentHash(scoreStyles)}.css`;
 optimized.files.set(scoreCss, scoreStyles);
 optimized.manifest.files[scoreCss] = { bytes: scoreStyles.length, hash: contentHash(scoreStyles) };
 optimized.manifest.css.push({ source: 'transformation-score/styles.css', path: scoreCss });
 const scoreTemplate = await readSitePage('features/transformation-score/index.html');
-const scoreHtml = Buffer.from(scoreTemplate
+const scoreHtml = Buffer.from(preloadStartup(scoreTemplate
   .replace(shellLink, `href="../${shellCssPath}"`)
   .replace('href="./styles.css"', `href="../${scoreCss}"`)
-  .replace(seasonalStylesheetLink('__SCORE_SEASONAL__'), seasonalCssPath
-    ? seasonalStylesheetLink('../' + seasonalCssPath) : '')
   .replace('__SCORE_GAME_DATA__', '../' + gameDataPath)
-  .replace('src="./main.js"', `src="../${scoreScript}"`));
+  .replace('src="./main.js"', `src="../${scoreScript}"`),
+  optimized.manifest.js, scoreScript, [gameDataPath], '../', { stateKey, entry: scoreEngine.path }));
 optimized.files.set('transformation-score/index.html', scoreHtml);
 
-if (!beneficiaryScript) throw new Error('Missing readonly beneficiary bridge');
+const beneficiaryScript = entries['beneficiary-defense'];
+const beneficiaryLinks = preloadLinks(optimized.manifest.js, beneficiaryScript, [gameDataPath], '../');
 const buffPage = 'buff-simulator/index.html';
 optimized.files.set(buffPage, Buffer.from(optimized.files.get(buffPage).toString().replace('</head>',
-  `<meta name="beneficiary-defense-url" content="../${beneficiaryScript}"><meta name="beneficiary-data-url" content="../${gameDataPath}"></head>`)));
+  `<meta name="beneficiary-defense-url" content="../${beneficiaryScript}"><meta name="beneficiary-data-url" content="../${gameDataPath}">`
+  + `<template id="beneficiary-preloads">${beneficiaryLinks.hints.join('')}${beneficiaryLinks.dataHints.join('')}</template></head>`)));
 
 shareSimulatorCss(optimized);
 await integrateThemes(root, optimized);

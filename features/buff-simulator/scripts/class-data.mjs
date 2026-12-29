@@ -1,3 +1,5 @@
+import { classCodeIssue } from '../../../frontend/class-code.ts';
+
 // Preserve the published IDs and the simulator's independently cached runtime files.
 export function buildBuffClassData(roster, reference) {
   if (!Array.isArray(roster) || !roster.length) throw new Error('classes.json 必須是非空的職業陣列。');
@@ -7,9 +9,8 @@ export function buildBuffClassData(roster, reference) {
   const fields = new Set(['code', 'enabled', 'uniquenessGroup', 'effects', 'challengeEffects', 'skillVersions']);
   for (const [index, row] of roster.entries()) {
     const code = row?.code;
-    if (typeof code !== 'string' || !code.trim() || code.trim() !== code) {
-      throw new Error('classes.json 第 ' + (index + 1) + ' 筆職業代碼無效。');
-    }
+    const issue = classCodeIssue(code);
+    if (issue) throw new Error('classes.json 第 ' + (index + 1) + ' 筆 code ' + (JSON.stringify(code) ?? '未填') + '。' + issue);
     const id = code.toLowerCase();
     if (ids.has(id)) throw new Error('classes.json 重複的職業代碼 ' + code);
     ids.add(id);

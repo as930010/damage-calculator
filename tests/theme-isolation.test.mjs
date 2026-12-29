@@ -1,6 +1,8 @@
+import { loadThemes } from '../scripts/theme-resources.mjs';
+import { bundleStylesheets } from '../scripts/production-assets.mjs';
 import { readSitePage } from '../scripts/site-shell.mjs';
 import assert from "node:assert/strict";
-import { access, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -13,14 +15,9 @@ const [indexHtml, buildScript, sharedStyles, mainSource] = await Promise.all([
   readFile(resolve(root, "frontend/styles.css"), "utf8"),
   readFile(resolve(root, "frontend/main.ts"), "utf8"),
 ]);
-const seasonalPath = resolve(root, "frontend/seasonal-effects.css");
-let seasonalCss = null;
-try {
-  await access(seasonalPath);
-  seasonalCss = await readFile(seasonalPath, "utf8");
-} catch {
-  seasonalCss = null;
-}
+const themes = await loadThemes(root);
+const palette = await readFile(resolve(root, "theme-preview/themes.css"), "utf8");
+const effects = themes.map(theme => theme.effects).filter(Boolean);
 
 function leafRules(source) {
   const css = source.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -104,12 +101,21 @@ const allowedThemeProperties = new Set([
   "backdrop-filter", "filter", "outline-color", "opacity", "text-shadow",
 ]);
 
-test("activity theme is optional and its complete removal leaves a buildable core", () => {
-  const hasThemeLink = /href="\.\/frontend\/seasonal-effects\.css(?:\?[^"]*)?"/.test(indexHtml);
-  assert.equal(hasThemeLink, seasonalCss !== null, "theme CSS presence and its explicit stylesheet link must match");
-  assert.doesNotMatch(indexHtml, /syncSeasonalAnimation|seasonal-page-hidden/);
-  assert.match(buildScript, /sourceIndexHtml\.matchAll/);
-  assert.match(buildScript, /seasonalCssPath\s*\?/);
+test('the four core pages build without any particular theme', async () => {
+  assert.doesNotMatch(indexHtml, /syncSeasonalAnimation|seasonal-page-hidden|data-theme-sheet/);
+  // Discover the actual stylesheets from the template, including optional additions.
+  const html = indexHtml.replace('</head>', '<link rel="stylesheet" href="./frontend/optional.css"></head>');
+  const files = new Map();
+  const result = await bundleStylesheets({ root, html, files, cssOverrides: { 'optional.css': 'body{color:red}' } });
+  const { window } = new JSDOM(html);
+  try {
+    const sources = [...window.document.querySelectorAll('link[rel="stylesheet"]')]
+      .map(link => link.getAttribute('href').split('?')[0].replace('./frontend/', ''));
+    assert.deepEqual([...result.stylesheets.keys()], sources);
+    for (const { path } of result.css) assert.ok(files.has(path) && result.html.includes(path));
+  } finally { window.close(); }
+  assert.doesNotMatch(buildScript, /seasonalCssPath|seasonal-effects/);
+  assert.match(buildScript, /integrateThemes\(/);
 });
 
 test("source HTML defaults to original when scripts never execute", async () => {
@@ -119,12 +125,7 @@ test("source HTML defaults to original when scripts never execute", async () => 
     try {
       const { document } = dom.window;
       const links = [...document.querySelectorAll('link[rel="stylesheet"]')];
-      const seasonal = links.filter(link => /seasonal-effects|__OPTIMIZER_SEASONAL_CSS_URL__|__SCORE_SEASONAL__/.test(link.getAttribute("href")));
-      assert.equal(seasonal.length, seasonalCss === null ? 0 : 1, file);
-      if (seasonal.length) {
-        assert.equal(seasonal[0].media, "not all", file + " must not apply activity tokens without JavaScript");
-        assert.ok(seasonal[0].hasAttribute("data-theme-seasonal"), file);
-      }
+      assert.ok(!links.some(link => link.hasAttribute('data-theme-sheet') || /seasonal-effects|__OPTIMIZER_SEASONAL_CSS_URL__|__SCORE_SEASONAL__/.test(link.href)), file);
       assert.ok(links.some(link => /(?:^|\/)styles\.css(?:\?|$)/.test(link.getAttribute("href"))), file + " retains core CSS");
       assert.equal(document.documentElement.dataset.previewTheme, undefined, file);
       assert.equal(document.querySelector(".theme-trigger"), null, file);
@@ -138,10 +139,29 @@ const sharedThemeColors = ["--site-border", "--site-surface", "--site-text", "--
   "--site-control-disabled", "--site-control-disabled-text", "--site-focus-ring",
   "--site-danger", "--site-warning", "--site-success"];
 
-test("activity CSS changes only visual properties on non-decorative selectors", () => {
-  if (seasonalCss === null) return;
+test("each theme confines its palette to its own controls and keeps layout in the core", () => {
+  for (const { id, css, group } of themes) {
+    const rules = leafRules(css);
+    assert.ok(rules.length, id);
+    for (const { selector, body } of rules) {
+      for (const target of splitSelectors(selector)) {
+        assert.ok(target.includes('__ID__'), id + ' has an unscoped selector ' + target);
+      }
+      for (const [property] of declarations(body)) {
+        assert.ok(allowedThemeProperties.has(property) || /^--(?:card-|site-|p-)/.test(property), id + ' sets ' + property);
+        assert.doesNotMatch(property, /^--site-.*(?:height|width|gap|padding|radius|size)$/);
+      }
+    }
+    if (group === 'palette') {
+      const names = new Set(rules.flatMap(rule => declarations(rule.body).map(([key]) => key)));
+      for (const match of palette.matchAll(/var\((--p-[\w-]+)/g)) assert.ok(names.has(match[1]), id + ' missing ' + match[1]);
+    }
+  }
+});
+
+test("optional effect sheets change only visual properties on non-decorative selectors", () => {
   const violations = [];
-  for (const rule of leafRules(seasonalCss)) {
+  for (const rule of leafRules(effects.join("\n"))) {
     for (const selector of splitSelectors(rule.selector)) {
       // Decorative generated shapes may have dimensions. Placeholder/backdrop
       // selectors remain subject to the same core-layout boundary as controls.
@@ -285,7 +305,7 @@ test("Buff uses the current shared header and mobile navigation without activity
 
 test("shared control geometry and state rules apply in every theme while the original palette stays isolated", async () => {
   const shell = await readFile(resolve(root, "frontend/site-shell.css"), "utf8");
-  const dom = new JSDOM('<!doctype html><link rel="stylesheet" data-theme-seasonal media="not all"><body class="site-page"></body>');
+  const dom = new JSDOM('<!doctype html><link rel="stylesheet" data-theme-sheet media="not all"><body class="site-page"></body>');
   try {
     const {document} = dom.window;
     const style = document.createElement("style");
@@ -314,25 +334,23 @@ test("shared control geometry and state rules apply in every theme while the ori
     const selected = controlRules.find(rule => rule.selectorText?.includes('[aria-selected="true"]') && rule.style.getPropertyValue("background"));
     assert.equal(selected.style.getPropertyValue("background"), "var(--site-action-surface)");
 
-    for (const palette of ["harbor", "forest", "ember"]) {
+    for (const palette of themes.filter(t => t.group === "palette").map(t => t.id)) {
       document.documentElement.dataset.previewTheme = palette;
       assert.deepEqual(shape.map(token), geometry, palette);
       assert.equal(token("--site-focus-ring"), "", "original focus must not leak into " + palette);
     }
     delete document.documentElement.dataset.previewTheme;
-    document.querySelector("link[data-theme-seasonal]").media = "all";
+    document.querySelector("link[data-theme-sheet]").media = "all";
     assert.deepEqual(shape.map(token), geometry, "seasonal");
     assert.equal(token("--site-focus-ring"), "", "original focus must not leak into seasonal");
-    document.querySelector("link[data-theme-seasonal]").media = "not all";
+    document.querySelector("link[data-theme-sheet]").media = "not all";
     assert.ok(token("--site-focus-ring"));
   } finally { dom.window.close(); }
 });
 
-test("the palette and seasonal sheets supply the same control color roles", async () => {
-  const palette = await readFile(resolve(root, "theme-preview/themes.css"), "utf8");
+test("the palette and independent sheets supply the same control color roles", async () => {
   const shell = await readFile(resolve(root, "frontend/site-shell.css"), "utf8");
-  assert.ok(seasonalCss?.length || !indexHtml.includes("data-theme-seasonal"), "enabled seasonal sheet must be readable");
-  for (const source of [palette, seasonalCss].filter(Boolean)) {
+  for (const source of [palette, ...effects]) {
     const dom = new JSDOM("<!doctype html>");
     try {
       const style = dom.window.document.createElement("style");
@@ -348,5 +366,5 @@ test("the palette and seasonal sheets supply the same control color roles", asyn
   assert.match(primary, /var\(--site-action-surface\)/);
   assert.doesNotMatch(shell, /:where\([^\n]*(?:#profile-save|#baseline)/,
     "home save and baseline must use ordinary action rules");
-  if (seasonalCss) assert.doesNotMatch(seasonalCss, /^#baseline\b/m, "seasonal baseline must not have a separate highlight");
+  for (const sheet of effects) assert.doesNotMatch(sheet, /^#baseline\b/m, "seasonal baseline must not have a separate highlight");
 });

@@ -1,3 +1,5 @@
+import { baselineKey, draftJournalKey, profilesKey, stateKey, TEAM_STATE_KEY } from './storage-keys.ts';
+
 // The first publication stamps this instant once. Later releases must keep it.
 export const bossDefenseCutoff = Date.parse('2026-12-20T21:43:51.187Z');
 
@@ -22,14 +24,12 @@ export function migrateBossDefense(state?: Snapshot | null): boolean {
   return false;
 }
 
-const teamKey = 'buff-team-simulator.state.v1';
-const libraryKey = 'damage-calculator.profiles.v1';
-const draftKeys = ['dab-loadout-v1', 'dab-baseline-v1'];
+const draftKeys = [stateKey, baselineKey];
 
 function upgradeDocument(key: string, raw: string): string {
   const data = JSON.parse(raw);
   let changed = false;
-  if (key === teamKey && data?.version === 1) {
+  if (key === TEAM_STATE_KEY && data?.version === 1) {
     for (const mode of ['single', 'challenge']) {
       const fraction = data.bossReductions?.[mode];
       for (const [old, next] of presets) {
@@ -40,7 +40,7 @@ function upgradeDocument(key: string, raw: string): string {
         }
       }
     }
-  } else if (key === libraryKey && data?.schemaVersion === 1 && Array.isArray(data.profiles)) {
+  } else if (key === profilesKey && data?.schemaVersion === 1 && Array.isArray(data.profiles)) {
     for (const profile of data.profiles) {
       if (migrateBossDefense(profile?.loadout)) changed = true;
       if (migrateBossDefense(profile?.baseline)) changed = true;
@@ -59,12 +59,12 @@ export function migrateStoredBossDefense(provided?: Pick<Storage, 'getItem' | 's
     const storage = provided ?? window.localStorage;
     const previous = storage.getItem(marker);
     if (previous === 'done') return;
-    const keys = [teamKey, libraryKey, ...draftKeys];
+    const keys = [TEAM_STATE_KEY, profilesKey, ...draftKeys];
     const completed = new Set(previous ? previous.split('|') : []);
     for (const key of keys) {
       if (completed.has(key)) continue;
       // Only the calculator can finish recovery of an interrupted profile switch.
-      if (draftKeys.includes(key) && storage.getItem('damage-calculator.profile-switch.v1') !== null) continue;
+      if (draftKeys.includes(key) && storage.getItem(draftJournalKey) !== null) continue;
       try {
         const raw = storage.getItem(key);
         if (raw !== null) {

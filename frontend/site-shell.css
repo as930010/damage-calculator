@@ -9,7 +9,7 @@ body.site-page {
   --site-surface: #191f29;
   margin: 0;
   min-width: 320px;
-  background: #10141b;
+  background: var(--site-ground, #10141b);
   color: var(--site-text);
   font-family: Inter, "Segoe UI", "Microsoft JhengHei", sans-serif;
   font-size: 14px;
@@ -372,9 +372,8 @@ body.site-page {
   .battle-defense .defense-totals > div:last-child { grid-column: 1 / -1; }
 }
 
-/* Original palette values. The other palettes supply the same properties from
-   their existing theme stylesheets. */
-html:not([data-preview-theme]):not(:has(link[data-theme-seasonal][media="all"])) body.site-page {
+/* Native fallback for unthemed pages and browsers without scripts. */
+html:where(:not([data-preview-theme]):not(:has(link[data-theme-sheet][media="all"]))) body.site-page {
   --site-control-surface: #1a222d;
   --site-field-surface: #141b24;
   --site-control-hover: #29374a;
@@ -391,9 +390,9 @@ html:not([data-preview-theme]):not(:has(link[data-theme-seasonal][media="all"]))
 /* Match the three theme branches used by the bootstrap. Keep the original
    branch's specificity so legacy page sheets cannot change the control frame. */
 html:is(
-  :not([data-preview-theme]):not(:has(link[data-theme-seasonal][media="all"])),
+  :not([data-preview-theme]):not(:has(link[data-theme-sheet][media="all"])),
   [data-preview-theme],
-  :has(link[data-theme-seasonal][media="all"])
+  :has(link[data-theme-sheet][media="all"])
 ) body.site-page {
   --site-control-height: 44px;
   --site-control-compact: 36px;
@@ -602,9 +601,9 @@ html:is(
 /* Desktop density and equipment workspace — Iteration 1B */
 @media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
   html:is(
-    :not([data-preview-theme]):not(:has(link[data-theme-seasonal][media="all"])),
+    :not([data-preview-theme]):not(:has(link[data-theme-sheet][media="all"])),
     [data-preview-theme],
-    :has(link[data-theme-seasonal][media="all"])
+    :has(link[data-theme-sheet][media="all"])
   ) body.site-page {
     --site-control-height: 36px;
     --site-control-compact: 30px;
@@ -745,11 +744,6 @@ html:is(
     color: var(--text-muted);
     font-size: 16px;
     font-weight: 500;
-  }
-
-  /* The seasonal label uses this existing secondary ink, independent of --text-muted. */
-  html:has(link[data-theme-seasonal][media="all"]) body.site-page-main .equipment-damage-card:first-child strong {
-    color: #c1c2dc;
   }
 
   body.site-page-main .equipment-damage-card:nth-child(2) strong {

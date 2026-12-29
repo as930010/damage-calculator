@@ -1,0 +1,46 @@
+import { coreCatalogFiles, readCorePayloads, teamDataFile, teamManifestFile, type CoreCatalogPayloads } from '../features/buff-simulator/frontend/catalog-files.ts';
+import { NO_TEAM } from './battle-defense-state.ts';
+
+/** Manifest-only version check: never calculates a team or replaces a saved snapshot. */
+async function loadTeamDefenseManifest(teamUrl: URL) {
+  // Revalidate even in an already-open tab. Older deployments only have the full manifest.
+  const request = (name: string) => fetch(new URL(name, teamUrl), { cache: 'no-cache' });
+  let response = await request(teamManifestFile);
+  if (response.status === 404) response = await request('asset-manifest.json');
+  if (!response.ok) throw new Error(NO_TEAM);
+  const manifest = await response.json() as { data?: Record<string, string>; teamRevision?: string } | null;
+  const bundle = manifest?.data?.['data/' + teamDataFile];
+  if (bundle !== undefined) {
+    if (typeof bundle !== 'string' || !/^data\/team-data\.[a-f0-9]{16}\.json$/.test(bundle)
+      || typeof manifest?.teamRevision !== 'string' || !manifest.teamRevision) throw new Error(NO_TEAM);
+    return { bundle, dataRevision: manifest.teamRevision };
+  }
+  // A cached manifest from before bundling still points to the individual files.
+  const paths = Object.values(coreCatalogFiles).map(name => manifest?.data?.['data/' + name]);
+  if (paths.some(p => typeof p !== 'string' || !/^data\/[\w.-]+\.json$/.test(p))) throw new Error(NO_TEAM);
+  const validPaths = paths as string[];
+  return { paths: validPaths, dataRevision: validPaths.join('|') };
+}
+
+export async function loadTeamDefenseDataRevision(teamUrl: URL): Promise<string> {
+  return (await loadTeamDefenseManifest(teamUrl)).dataRevision;
+}
+
+/** Load the simulator's existing hashed data only when the user requests an import. */
+export async function loadTeamDefenseReferences(raw: string | null, teamUrl: URL, requestedMode?: 'single' | 'challenge') {
+  if (!raw) throw new Error(NO_TEAM);
+  const [{ teamDefenseReferences, parseCoreCatalog }, manifest] = await Promise.all([
+    import('./team-defense-reference.ts'),
+    loadTeamDefenseManifest(teamUrl),
+  ]);
+  async function read(path: string) {
+    const result = await fetch(new URL(path, teamUrl));
+    if (!result.ok) throw new Error(NO_TEAM);
+    return result.json() as Promise<unknown>;
+  }
+  const { bundle, paths } = manifest;
+  const payloads = bundle !== undefined
+    ? await read(bundle) as CoreCatalogPayloads
+    : await readCorePayloads((_, index) => read(paths[index]));
+  return teamDefenseReferences(raw, parseCoreCatalog(payloads), manifest.dataRevision, requestedMode);
+}

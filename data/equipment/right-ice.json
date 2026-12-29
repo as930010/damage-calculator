@@ -6,234 +6,201 @@
       "seriesId": "ice-series-01",
       "slotId": "weapon",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 150.0,
         "magicalAttack": 150.0,
         "allSkillDamagePct": 4.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-6da74d3f9427",
       "seriesId": "ice-series-13",
       "slotId": "weapon",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 200,
         "magicalAttack": 200,
         "fullHealthKillDamagePct": 5
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-8b30ee371504",
       "seriesId": "ice-series-12",
       "slotId": "weapon",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 200.0,
         "magicalAttack": 200.0,
         "strongerPct": 5.0,
         "heatPct": 5.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-212411181d4b",
       "seriesId": "ice-series-11",
       "slotId": "weapon",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 200.0,
         "magicalAttack": 200.0,
         "strongerPct": 5.0,
         "heatPct": 5.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-6e9290e986d6",
       "seriesId": "ice-series-10",
       "slotId": "weapon",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 200.0,
         "magicalAttack": 200.0,
         "fullHealthKillDamagePct": 5.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-2429b45ddf91",
       "seriesId": "ice-series-09",
       "slotId": "weapon",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 200.0,
         "magicalAttack": 200.0,
         "fullHealthKillDamagePct": 5.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-e55ee3207cea",
       "seriesId": "ice-series-08",
       "slotId": "weapon",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 200.0,
         "magicalAttack": 200.0,
         "fullHealthKillDamagePct": 5.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-02a81e40927d",
       "seriesId": "ice-series-07",
       "slotId": "weapon",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 200.0,
         "magicalAttack": 200.0,
         "fullHealthKillDamagePct": 5.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-41a6da7a5f9d",
       "seriesId": "ice-series-06",
       "slotId": "weapon",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 200.0,
         "magicalAttack": 200.0,
         "fullHealthKillDamagePct": 5.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-f5d8da0ce0c6",
       "seriesId": "ice-series-05",
       "slotId": "weapon",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 200.0,
         "magicalAttack": 200.0,
         "critDamagePct": 2.0,
         "bleedDamagePct": 5.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-a288692bfe4a",
       "seriesId": "ice-series-04",
       "slotId": "weapon",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 200.0,
         "magicalAttack": 200.0,
         "fullHealthKillDamagePct": 5.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-a2a986093d78",
       "seriesId": "ice-series-03",
       "slotId": "weapon",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 200.0,
         "magicalAttack": 200.0,
         "fullHealthKillDamagePct": 5.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-72700e9dcdab",
       "seriesId": "ice-series-02",
       "slotId": "weapon",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 200.0,
         "magicalAttack": 200.0,
         "fullHealthKillDamagePct": 5.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-eaebc73db589",
       "seriesId": "ice-series-01",
       "slotId": "weaponAccessory",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 25.0,
         "magicalAttack": 25.0,
         "extremizationPct": 2.0,
         "adaptabilityPct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-494667811336",
       "name": "神埃",
       "slotId": "weaponAccessory",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "critRatePct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-c6066883e5fc",
       "seriesId": "ice-series-11",
       "slotId": "weaponAccessory",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 50.0,
         "magicalAttack": 50.0,
         "bleedDamagePct": 3.0,
         "adaptabilityPct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-354dfaba9259",
       "seriesId": "ice-series-08",
       "slotId": "weaponAccessory",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
@@ -241,395 +208,340 @@
         "critRatePct": 2.0,
         "polarizationPct": 2.0,
         "adaptabilityPct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-b94c65720795",
       "seriesId": "ice-series-01",
       "slotId": "faceTop",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 25.0,
         "magicalAttack": 25.0,
         "critRatePct": 3.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-4906468faf57",
       "name": "神埃",
       "slotId": "faceTop",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 20.0,
         "magicalAttack": 20.0,
         "critRatePct": 1.5
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-2aadb08e4674",
       "seriesId": "ice-series-12",
       "slotId": "faceTop",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "bleedDamagePct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-322d214d7234",
       "seriesId": "ice-series-09",
       "slotId": "faceTop",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "allSkillDamagePct": 1.0,
         "bleedDamagePct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-af450dd14aaf",
       "seriesId": "ice-series-05",
       "slotId": "faceTop",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "extremizationPct": 2.0,
         "polarizationPct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-55a84ad16ec8",
       "seriesId": "ice-series-03",
       "slotId": "faceTop",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "extremizationPct": 2.0,
         "polarizationPct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-7df7ca526399",
       "seriesId": "ice-series-02",
       "slotId": "faceTop",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-43a1d059a6ab",
       "seriesId": "ice-series-01",
       "slotId": "faceMiddle",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 25.0,
         "magicalAttack": 25.0,
         "critRatePct": 3.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-77560b5664c3",
       "seriesId": "ice-series-10",
       "slotId": "faceMiddle",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "fullHealthKillDamagePct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-efd2d668c486",
       "seriesId": "ice-series-07",
       "slotId": "faceMiddle",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "bleedDamagePct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-c207f596d1d9",
       "seriesId": "ice-series-06",
       "slotId": "faceMiddle",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "extremizationPct": 1.0,
         "polarizationPct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-ad4be631a942",
       "seriesId": "ice-series-04",
       "slotId": "faceMiddle",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "adaptabilityPct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-603e3eb5dfe9",
       "seriesId": "ice-series-02",
       "slotId": "faceMiddle",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "allSkillDamagePct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-30a72cbfed8c",
       "seriesId": "ice-series-01",
       "slotId": "faceBottom",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 25.0,
         "magicalAttack": 25.0,
         "critRatePct": 3.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-a42a0cffd6f4",
       "name": "神埃",
       "slotId": "faceBottom",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 35.0,
         "magicalAttack": 35.0,
         "critRatePct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-1a69c9c9846a",
       "seriesId": "ice-series-13",
       "slotId": "faceBottom",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30,
         "magicalAttack": 30,
         "fullHealthKillDamagePct": 2
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-a148d4beb802",
       "seriesId": "ice-series-11",
       "slotId": "faceBottom",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "polarizationPct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-59ed1b451860",
       "seriesId": "ice-series-08",
       "slotId": "faceBottom",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "bleedDamagePct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-800aa3066323",
       "seriesId": "ice-series-05",
       "slotId": "faceBottom",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "polarizationPct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-634d66c34ae3",
       "seriesId": "ice-series-01",
       "slotId": "earring",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 25.0,
         "magicalAttack": 25.0,
         "critRatePct": 2.0,
         "extremizationPct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-356ccef5a543",
       "name": "神埃",
       "slotId": "earring",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 35.0,
         "magicalAttack": 35.0,
         "critRatePct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-25c4646b686c",
       "seriesId": "ice-series-11",
       "slotId": "earring",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "polarizationPct": 1.0,
         "bleedDamagePct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-e56069acc642",
       "seriesId": "ice-series-09",
       "slotId": "earring",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "polarizationPct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-c5cdd5fcee3d",
       "seriesId": "ice-series-06",
       "slotId": "earring",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "allSkillDamagePct": 1.0,
         "bleedDamagePct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-8710328740f4",
       "seriesId": "ice-series-03",
       "slotId": "earring",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "critDamagePct": 1.0,
         "polarizationPct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-3d1a517ff1aa",
       "seriesId": "ice-series-01",
       "slotId": "support",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 25.0,
         "magicalAttack": 25.0,
         "critRatePct": 2.0,
         "extremizationPct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-72a31f36ed70",
       "seriesId": "ice-series-12",
       "slotId": "support",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "polarizationPct": 2.0,
         "adaptabilityPct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-88d6408d870b",
@@ -637,304 +549,262 @@
       "slotId": "support",
       "cooldownReductionPct": 5,
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "polarizationPct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-084193316ee7",
       "seriesId": "ice-series-05",
       "slotId": "support",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "extremizationPct": 1.0,
         "bleedDamagePct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-63ba64ad3119",
       "seriesId": "ice-series-01",
       "slotId": "top",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 25.0,
         "magicalAttack": 25.0,
         "extremizationPct": 3.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-6fcf6ba3ea3e",
       "name": "神埃",
       "slotId": "top",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 20.0,
         "magicalAttack": 20.0,
         "critRatePct": 1.5
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-ce41f415cc50",
       "seriesId": "ice-series-12",
       "slotId": "top",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "adaptabilityPct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-cd749d053a5c",
       "seriesId": "ice-series-10",
       "slotId": "top",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 50.0,
         "magicalAttack": 50.0,
         "bleedDamagePct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-9b8b6c29f507",
       "seriesId": "ice-series-08",
       "slotId": "top",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 50.0,
         "magicalAttack": 50.0,
         "polarizationPct": 1.0,
         "bleedDamagePct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-9d68dcb2a666",
       "seriesId": "ice-series-06",
       "slotId": "top",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "allSkillDamagePct": 1.0,
         "bleedDamagePct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-0d73beb8d41d",
       "seriesId": "ice-series-04",
       "slotId": "top",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "allSkillDamagePct": 1.0,
         "adaptabilityPct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-1cf1cb2ff544",
       "seriesId": "ice-series-02",
       "slotId": "top",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "critRatePct": 2.0,
         "allSkillDamagePct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-179b3506d0a2",
       "seriesId": "ice-series-01",
       "slotId": "bottom",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 25.0,
         "magicalAttack": 25.0,
         "extremizationPct": 3.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-82ef8b84cbc3",
       "name": "神埃",
       "slotId": "bottom",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "critRatePct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-15ebcd92a8d0",
       "seriesId": "ice-series-13",
       "slotId": "bottom",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30,
         "magicalAttack": 30,
         "adaptabilityPct": 2
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-4a7308dc37dd",
       "seriesId": "ice-series-11",
       "slotId": "bottom",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "polarizationPct": 1.0,
         "adaptabilityPct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-607805724c45",
       "seriesId": "ice-series-09",
       "slotId": "bottom",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 50.0,
         "magicalAttack": 50.0,
         "polarizationPct": 1.0,
         "bleedDamagePct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-eef8eee48601",
       "seriesId": "ice-series-07",
       "slotId": "bottom",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "allSkillDamagePct": 1.0,
         "bleedDamagePct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-e54091011ff5",
       "seriesId": "ice-series-05",
       "slotId": "bottom",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "polarizationPct": 1.0,
         "allSkillDamagePct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-0bc1d5ef2971",
       "seriesId": "ice-series-04",
       "slotId": "bottom",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "critDamagePct": 1.0,
         "adaptabilityPct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-e460d7818ae1",
       "seriesId": "ice-series-01",
       "slotId": "arm",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 25.0,
         "magicalAttack": 25.0,
         "extremizationPct": 3.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-b9729ef76858",
       "name": "神埃",
       "slotId": "arm",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 20.0,
         "magicalAttack": 20.0,
         "critRatePct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-1912df7cd57f",
       "seriesId": "ice-series-13",
       "slotId": "arm",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30,
         "magicalAttack": 30,
         "bleedDamagePct": 2
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-67c0ec54a812",
@@ -942,140 +812,121 @@
       "slotId": "arm",
       "cooldownReductionPct": 5,
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "polarizationPct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-3438aa894001",
       "seriesId": "ice-series-07",
       "slotId": "arm",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "allSkillDamagePct": 1.0,
         "bleedDamagePct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-b851f39f6995",
       "seriesId": "ice-series-03",
       "slotId": "arm",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "polarizationPct": 1.0,
         "allSkillDamagePct": 1.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-5cc25a99ed68",
       "seriesId": "ice-series-01",
       "slotId": "necklace",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 25.0,
         "magicalAttack": 25.0,
         "adaptabilityPct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-0f20d3cb5253",
       "seriesId": "ice-series-13",
       "slotId": "necklace",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 50,
         "magicalAttack": 50,
         "polarizationPct": 2,
         "fullHealthKillDamagePct": 3
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-d9fa6ed29818",
       "seriesId": "ice-series-10",
       "slotId": "necklace",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 50.0,
         "magicalAttack": 50.0,
         "doubleAttackPct": 2.0,
         "adaptabilityPct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-c3dc537fe977",
       "seriesId": "ice-series-07",
       "slotId": "necklace",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 50.0,
         "magicalAttack": 50.0,
         "bleedDamagePct": 2.0,
         "adaptabilityPct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-33320153a23a",
       "seriesId": "ice-series-04",
       "slotId": "necklace",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 50.0,
         "magicalAttack": 50.0,
         "polarizationPct": 2.0,
         "adaptabilityPct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-8bfd0b19b4ad",
       "seriesId": "ice-series-01",
       "slotId": "ring",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 25.0,
         "magicalAttack": 25.0,
         "critRatePct": 2.0,
         "allSkillDamagePct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-0d08974ee88c",
       "seriesId": "ice-series-12",
       "slotId": "ring",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 50.0,
@@ -1083,53 +934,46 @@
         "transcendenceSkillDamagePct": 3.0,
         "strongSkillDamagePct": 3.0,
         "fullHealthKillDamagePct": 3.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-42770cc1e51e",
       "seriesId": "ice-series-09",
       "slotId": "ring",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 50.0,
         "magicalAttack": 50.0,
         "polarizationPct": 2.0,
         "bleedDamagePct": 3.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-ba962007ec06",
       "seriesId": "ice-series-06",
       "slotId": "ring",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 50.0,
         "magicalAttack": 50.0,
         "doubleAttackPct": 3.0,
         "polarizationPct": 2.0
-      },
-      "effects": []
+      }
     },
     {
       "id": "right-ice-8df834a3c6f3",
       "seriesId": "ice-series-03",
       "slotId": "ring",
       "typeId": "right-ice",
-      "level": null,
       "active": true,
       "stats": {
         "physicalAttack": 50.0,
         "magicalAttack": 50.0,
         "doubleAttackPct": 3.0,
         "bleedDamagePct": 2.0
-      },
-      "effects": []
+      }
     }
   ]
 }
