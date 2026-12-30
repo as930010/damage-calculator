@@ -37,6 +37,55 @@ test('complete state and baseline round-trip with independent profiles for multi
   labels[0].name='僅修改清單副本';
   assert.deepEqual(ok(restored.getStore()),full);
 });
+test('相同欄位順序的配置仍逐欄驗證，獨立保留數字文字與空白', () => {
+  const { manager, storage } = setup();
+  const field = 'Resonance.Adapt.Points';
+  const state = { ...original, values: { [field]: '007', 'Stage.Adapt': '' } };
+  ok(manager.createProfile('A', state));
+  ok(manager.createProfile('B', state));
+  const raw = storage.getItem(profilesKey);
+  const [first, second] = parseProfileStore(raw).profiles;
+  assert.deepEqual(second.loadout.values, state.values);
+  second.loadout.values[field] = 9;
+  assert.equal(first.loadout.values[field], '007');
+  assert.equal(parseProfileStore(raw).profiles[1].loadout.values[field], '007');
+  const invalid = JSON.parse(raw);
+  invalid.profiles[1].loadout.values[field] = '101';
+  assert.throws(() => parseProfileStore(JSON.stringify(invalid)), /無效欄位/);
+  invalid.profiles[1].loadout.values = { [field]: '007', unknown: '' };
+  assert.throws(() => parseProfileStore(JSON.stringify(invalid)), /無效欄位/);
+  assert.equal(storage.getItem(profilesKey), raw);
+});
+
+test('配置設定接受不同欄位順序，拒絕多餘、缺少或會被自動修正的欄位', () => {
+  const { manager, map } = setup();
+  const state = { ...original,
+    classSkillVersions: { 'DN.FieldPowerConverted': true, 'FP.FatalShotConverted': false },
+    bossHealthCondition: { lowerwear: 'lowerwearB', comparison: 'below', enabled: true },
+  };
+  const profile = ok(manager.createProfile('條件', state));
+  const raw = map.get(profilesKey);
+  const saved = parseProfileStore(raw).profiles[0];
+  assert.equal(isProfileDirty(saved, state), false);
+  state.bossHealthCondition.enabled = false;
+  assert.equal(isProfileDirty(saved, state), true);
+  assert.equal(profile.loadout.bossHealthCondition.enabled, true);
+  for (const patch of [
+    { classSkillVersions: { ...state.classSkillVersions, unknown: true } },
+    { classSkillVersions: { 'DN.FieldPowerConverted': 1 } },
+    { bossHealthCondition: { comparison: 'below', lowerwear: 'lowerwearA' } },
+    { bossHealthCondition: { ...state.bossHealthCondition, comparison: 'invalid' } },
+    { bossHealthCondition: [] },
+    { transcendenceSkillDamageSharePct: 10.123 },
+    { extra: null },
+  ]) {
+    const invalid = JSON.parse(raw);
+    Object.assign(invalid.profiles[0].loadout, patch);
+    assert.throws(() => parseProfileStore(JSON.stringify(invalid)), /無效/);
+  }
+  assert.equal(map.get(profilesKey), raw);
+});
+
 test('explicit unrelated choices and blank registered fields survive internal snapshots',async()=>{
   const {manager}=setup();const data=JSON.parse(await readFile(new URL('../dist/data/game-data.json',import.meta.url),'utf8'));
   const state=structuredClone(original);

@@ -141,6 +141,7 @@ test('ranking shares the current evaluation, handles strict input and never edit
     const snapshot = () => ['dab-loadout-v1','dab-baseline-v1','damage-calculator.profiles.v1'].map(k => localStorage.getItem(k));
     const before = snapshot();
     assert.ok(panel.hidden);
+    assert.equal(panel.querySelectorAll('tbody tr').length, 0);
     page.runtime.resetCounts();
     const shortcut = document.querySelector('.benefit-shortcut');
     assert.equal(document.querySelectorAll('[aria-controls="benefit-panel"]').length, 1);
@@ -222,6 +223,40 @@ test('ranking shares the current evaluation, handles strict input and never edit
     assert.notEqual(panel.querySelector('tbody').textContent,current);
     panel.querySelector('.benefit-close').click();
     assert.ok(panel.hidden);
+    assert.equal(panel.querySelectorAll('tbody tr').length, 0);
+    shortcut.click();
+    assert.equal(panel.querySelectorAll('tbody tr').length, 18);
+    assert.equal(mode.value, 'current');
+    assert.equal(input.value, '.5');
+  } finally { page.close(); }
+});
+
+test('a wide workspace opens the ranking automatically and releases the table when the margin disappears', async () => {
+  let left = 300;
+  const page = await uiPage(sample, null, {
+    matchMedia: query => ({ matches: query.includes('min-width: 1200px'), addEventListener() {}, removeEventListener() {} }),
+    beforeStart(window) {
+      const rect = window.HTMLElement.prototype.getBoundingClientRect;
+      window.HTMLElement.prototype.getBoundingClientRect = function () {
+        if (this === window.document.documentElement) return { width: 1440 };
+        if (this.matches('.workbench .battle-panel')) return { left, right: 1100 };
+        return rect.call(this);
+      };
+    },
+  });
+  try {
+    const { window } = page.dom;
+    const panel = window.document.getElementById('benefit-panel');
+    assert.ok(!panel.hidden && panel.classList.contains('floating'));
+    assert.equal(panel.querySelectorAll('tbody tr').length, 18);
+    const previous = panel.querySelector('tbody').textContent;
+    left = 100;
+    window.dispatchEvent(new window.Event('resize'));
+    assert.ok(panel.hidden);
+    assert.equal(panel.querySelector('table'), null);
+    left = 300;
+    window.dispatchEvent(new window.Event('resize'));
+    assert.equal(panel.querySelector('tbody').textContent, previous);
   } finally { page.close(); }
 });
 

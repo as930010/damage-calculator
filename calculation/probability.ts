@@ -86,10 +86,6 @@ function calculateRate(
     (sum, source) => sum + source.valuePct,
     0,
   );
-  const valueBeforeUpperCap = snapToInteger(
-    tierRate * multiplierProduct + nonDiminishingPct / 100 + finalAdjustmentPct / 100,
-  );
-
   return {
     baseRawStatPct: input.baseRawStatPct,
     diminishingAddedPct,
@@ -99,11 +95,26 @@ function calculateRate(
     multiplierProduct,
     nonDiminishingSources,
     nonDiminishingPct,
+    ...finalRateAdjustment(tierRate, multiplierProduct, nonDiminishingPct, finalAdjustmentPct),
+  };
+}
+
+// Use the unrounded factors, never the previous capped rate, when a stage penalty changes.
+function finalRateAdjustment(tierRate: number, multiplierProduct: number, nonDiminishingPct: number, finalAdjustmentPct: number) {
+  const valueBeforeUpperCap = snapToInteger(
+    tierRate * multiplierProduct + nonDiminishingPct / 100 + finalAdjustmentPct / 100,
+  );
+  return {
     finalAdjustmentPct,
     valueBeforeUpperCap,
     // The source formula uses MIN(1, value), without a lower clamp.
     finalRate: Math.min(1, valueBeforeUpperCap),
   };
+}
+
+export function updateCriticalPenalty(previous: RateCalculationResult, penaltyPct: number): RateCalculationResult {
+  requireFinite(penaltyPct, "targetCritPenaltyPct");
+  return { ...previous, ...finalRateAdjustment(previous.tierRate, previous.multiplierProduct, previous.nonDiminishingPct, -penaltyPct) };
 }
 
 export function calculateCriticalRate(input: RateCalculationInput): RateCalculationResult {

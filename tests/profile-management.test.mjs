@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import { ProfileDraft, recoverProfileDraft, draftAssociationKey, draftJournalKey } from '../dist/frontend/profile-draft.js';
-import { LoadoutProfiles, profilesKey, exportProfileBackup, parseProfileBackup } from '../dist/frontend/loadout-profiles.js';
+import { LoadoutProfiles, profilesKey, exportProfileBackup, parseProfileBackup, snapshot } from '../dist/frontend/loadout-profiles.js';
 import { profileFilename } from '../dist/frontend/loadout-profiles-ui.js';
 import { LoadoutHistory } from '../dist/frontend/history.js';
-import { parseState } from '../dist/frontend/state.js';
+import { parseState, parseStateValue } from '../dist/frontend/state.js';
 import { uiPage, stateA, enter } from './ui-update-harness.mjs';
 // Use the real homepage's current normalization, rather than obsolete fields in the public sample.
 const initialPage=await uiPage(stateA,null,{globals:{crypto:webcrypto}});
@@ -61,6 +61,45 @@ test('a concurrent change during snapshot validation cannot become the new write
  assert.match(draft.error,/其他分頁/);
  assert.deepEqual(map,before.set('dab-loadout-v1',newer));
  assert.equal(draft.conflicted,true);
+});
+test('讀取草稿可正規化，嚴格存檔保留文字及空白，兩者都不修改來源',()=>{
+ const key='Resonance.Adapt.Points';
+ const input={...original,values:{[key]:'007','Resonance.BossDMG.Points':''}};
+ const saved=snapshot(input);
+ assert.deepEqual(saved.values,input.values);
+ assert.notEqual(saved.values,input.values);
+ const parsed=parseStateValue(input);
+ assert.deepEqual(parsed.values,{[key]:7});
+ assert.deepEqual(parseState(JSON.stringify(input)),parsed);
+ assert.equal(input.values[key],'007');
+ for(const [field,value] of [[key,101],[key,'2.5'],['unknown',''],['Stage.Adapt',Number.MAX_SAFE_INTEGER+1]]){
+  assert.throws(()=>snapshot({...input,values:{[field]:value}}),/無效欄位/);
+ }
+ const bad={...input,values:JSON.parse('{"__proto__":"bad","Resonance.Adapt.Points":101,"Stage.Adapt":10}')};
+ assert.deepEqual(parseState(JSON.stringify(bad)).values,{'Stage.Adapt':10});
+ const previous={...input,values:{'MasterBeast.Head.CustomAttribute':'所有技能冷卻','MasterBeast.Head.CustomValue':'6.5'}};
+ assert.throws(()=>snapshot(previous),/CustomValue/);
+ assert.deepEqual(snapshot(previous,{readPreviousHeadCooldown:true}).values,{'MasterBeast.Head.CustomAttribute':'所有技能冷卻'});
+ assert.equal(previous.values['MasterBeast.Head.CustomValue'],'6.5');
+});
+test('草稿等量替換欄位仍會重新排序並驗證，只寫入有變動的儲存項目',()=>{
+ const {storage,draft}=fixture();
+ const input={...original,values:{'Stage.CritRatePenalty':12,'Stage.BossDEF':'83.91'}};
+ assert.equal(draft.write(input,null,'A'),true);
+ const writes=[],set=storage.setItem,remove=storage.removeItem;
+ storage.setItem=(key,value)=>{writes.push(key);set(key,value);};
+ storage.removeItem=key=>{writes.push(key);remove(key);};
+ delete input.values['Stage.CritRatePenalty'];
+ input.values['Stage.Adapt']=90;
+ assert.equal(draft.write(input,null,'A'),true);
+ assert.deepEqual(writes,[draftJournalKey,'dab-loadout-v1',draftJournalKey]);
+ const saved=JSON.parse(draft.loadoutRaw);
+ assert.deepEqual(saved.values,input.values);
+ assert.deepEqual(Object.keys(saved.values),['Stage.Adapt','Stage.BossDEF']);
+ input.values['Stage.Adapt']=NaN;
+ assert.equal(draft.write(input,null,'A'),false);
+ assert.deepEqual(JSON.parse(draft.loadoutRaw),saved);
+ assert.equal(writes.length,3);
 });
 test('draft association survives reopening without loading saved profile over unsaved edits',()=>{
  const {storage,map,draft}=fixture();assert.equal(draft.write(other,null,'A'),true);
@@ -492,13 +531,17 @@ test('profile manager orders actions, plain saved names and the management accor
     assert.equal(management.querySelector('.profile-manage-arrow').getAttribute('aria-hidden'), 'true');
     assert.equal(management.getAttribute('aria-expanded'), 'false');
     assert.equal(body.hidden, true);
+    assert.equal(body.querySelectorAll('[data-manage-id]').length, 0);
     management.click();
+    assert.deepEqual([...body.querySelectorAll('[data-manage-id]')].map(b => b.dataset.manageId),
+      chips(page).map(b => b.dataset.profileId));
     assert.equal(management.getAttribute('aria-expanded'), 'true');
     assert.equal(body.hidden, false);
     assert.equal(page.doc.activeElement.dataset.manageId, page.a.id);
     management.click();
     assert.equal(management.getAttribute('aria-expanded'), 'false');
     assert.equal(body.hidden, true);
+    assert.equal(body.querySelectorAll('[data-manage-id]').length, 0);
     assert.equal(page.doc.activeElement, management);
   } finally { page.close(); }
 });
@@ -830,11 +873,14 @@ test('draft edits and undo update the badge without rewriting saved profile butt
 test('safe cross-tab refresh updates a renamed chip and preserves its focus, conflicts retain current selection', async () => {
   const p = await pageFor();
   try {
-    chips(p)[1].focus();
+    const [first, second] = chips(p);
+    second.focus();
     const updated = saved(p);
     updated.profiles[1].name = '其他分頁另存名稱';
     p.storage.setItem(profilesKey,JSON.stringify(updated));
     p.dom.window.dispatchEvent(new p.dom.window.StorageEvent('storage',{key:profilesKey}));
+    assert.equal(chips(p)[0], first);
+    assert.equal(chips(p)[1], second);
     assert.equal(chips(p)[1].textContent,updated.profiles[1].name);
     assert.equal(p.doc.activeElement,chips(p)[1]);
 

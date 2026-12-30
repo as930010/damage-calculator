@@ -130,6 +130,7 @@ export interface MasterBeastEffectDocument {
 
 export const headCooldownStoneAttribute = '所有技能冷卻';
 export const headCooldownStoneRolls = Object.freeze(Array.from({ length: 10 }, (_, index) => (index + 1) / 2));
+const invalidCooldownStone = "聖獸頭飾精靈石冷卻數值須為 0.5%～5%，每檔 0.5%。";
 
 export interface MasterBeastMirrorValueRule {
   minPct: number;
@@ -313,6 +314,17 @@ function requireNonEmpty(value: string, label: string): void {
   if (!value.trim()) throw new TypeError(`${label} must not be empty.`);
 }
 
+function checkedContribution(option: Pick<NamedStatOption, 'id' | 'stats'>, sourceId: string): StatContribution {
+  const { stats } = option;
+  if (!stats) throw new TypeError(`${option.id} has no stats.`);
+  for (const key in stats) {
+    if (!Object.hasOwn(stats, key)) continue;
+    requireNonEmpty(key, "statKey");
+    if (!Number.isFinite(stats[key])) throw new TypeError(`${option.id}.${key} must be finite.`);
+  }
+  return { sourceId, stats };
+}
+
 /**
  * Resolve right-ice set bonuses from selected piece set names.
  * Higher satisfied tiers replace lower tiers of the same set, matching the
@@ -387,6 +399,10 @@ export function resolveChipContribution(
   requireNonEmpty(sourceId, "sourceId");
   const chip = document.chips.find((candidate) => candidate.id === chipId);
   if (!chip) throw new RangeError(`Unknown chip id: ${chipId}`);
+  return tunedChipContribution(chip, tuningLevel, sourceId);
+}
+
+export function tunedChipContribution(chip: ChipOption, tuningLevel: string, sourceId: string): StatContribution {
   const level = chip.tuningLevels.find((candidate) => candidate.level === tuningLevel);
   if (!level) throw new RangeError(`Unsupported tuning level ${tuningLevel} for ${chip.name}.`);
   if (!Number.isFinite(level.value)) throw new TypeError(`${chip.id}/${tuningLevel} must be finite.`);
@@ -403,11 +419,7 @@ export function resolveWeaponGrowth(
   requireNonEmpty(sourceId, "sourceId");
   const level = document.levels.find((candidate) => candidate.name === levelName);
   if (!level) throw new RangeError(`Unknown weapon growth level: ${levelName}`);
-  for (const [key, value] of Object.entries(level.stats)) {
-    requireNonEmpty(key, "statKey");
-    if (!Number.isFinite(value)) throw new TypeError(`${level.id}.${key} must be finite.`);
-  }
-  return { sourceId, stats: level.stats };
+  return checkedContribution(level, sourceId);
 }
 
 export interface CooldownContribution {
@@ -512,6 +524,28 @@ export function resolveAtmaSetEffects(
   return result;
 }
 
+/** Validate one mirror independently of the other beast equipment. */
+export function mirrorStatKey(document: MasterBeastEffectDocument, attribute: string, value: number) {
+  if (!attribute.trim() || attribute === "無關傷害") return;
+  const rule = document.mirrorValueRules.byAttribute[attribute] ?? document.mirrorValueRules.default;
+  if (!rule || !Number.isFinite(rule.minPct) || !Number.isFinite(rule.maxPct) || !Number.isFinite(rule.stepPct)
+    || rule.minPct < 0 || rule.maxPct < rule.minPct || rule.stepPct <= 0) {
+    throw new TypeError(`迷鏡變換「${attribute}」的數值規則無效。`);
+  }
+  const percentagePoints = value * 100;
+  const stepIndex = (percentagePoints - rule.minPct) / rule.stepPct;
+  if (percentagePoints !== 0 && (!Number.isFinite(percentagePoints)
+    || percentagePoints < rule.minPct - 1e-9
+    || percentagePoints > rule.maxPct + 1e-9
+    || Math.abs(stepIndex - Math.round(stepIndex)) > 1e-8)) {
+    throw new RangeError(`迷鏡變換「${attribute}」數值須為 0% 或 ${rule.minPct}%～${rule.maxPct}%，每檔 ${rule.stepPct}%。`);
+  }
+  if (!Number.isFinite(value)) throw new TypeError(`迷鏡變換「${attribute}」數值必須是有限數字。`);
+  const key = document.statKeyByAttributeName[attribute];
+  if (key === "cooldownReductionPct") throw new RangeError(invalidCooldownStone);
+  return key;
+}
+
 /** Resolve lookup options and typed values used by 大師聖獸 overall potential. */
 export function resolveMasterBeastEffects(
   document: MasterBeastEffectDocument,
@@ -553,7 +587,7 @@ export function resolveMasterBeastEffects(
       if (sourceId !== "master-beast:head-manual" || entry.fractionToPercentagePoints
         || !document.customAttributeOptions.head.includes(entry.attribute)
         || !headCooldownStoneRolls.includes(entry.value)) {
-        throw new RangeError("聖獸頭飾精靈石冷卻數值須為 0.5%～5%，每檔 0.5%。");
+        throw new RangeError(invalidCooldownStone);
       }
     }
     const value = entry.fractionToPercentagePoints ? entry.value * 100 : entry.value;
@@ -562,25 +596,10 @@ export function resolveMasterBeastEffects(
   addManual(selection.headManual, "master-beast:head-manual");
   addManual(selection.necklaceManual, "master-beast:necklace-manual");
   (selection.ringManual ?? []).forEach((entry, index) => addManual(entry, "master-beast:ring-manual:" + (index + 1)));
-  (selection.mirrorManual ?? []).forEach((entry, index) => {
-    if (entry.attribute === "無關傷害") return;
-    const sourceId = "master-beast:mirror:" + (index + 1);
-    if (entry.attribute?.trim() && entry.value != null) {
-      const rule = document.mirrorValueRules.byAttribute[entry.attribute] ?? document.mirrorValueRules.default;
-      if (!rule || ![rule.minPct, rule.maxPct, rule.stepPct].every(Number.isFinite)
-        || rule.minPct < 0 || rule.maxPct < rule.minPct || rule.stepPct <= 0) {
-        throw new TypeError(`迷鏡變換「${entry.attribute}」的數值規則無效。`);
-      }
-      const percentagePoints = entry.value * 100;
-      const stepIndex = (percentagePoints - rule.minPct) / rule.stepPct;
-      if (percentagePoints !== 0 && (!Number.isFinite(percentagePoints)
-        || percentagePoints < rule.minPct - 1e-9
-        || percentagePoints > rule.maxPct + 1e-9
-        || Math.abs(stepIndex - Math.round(stepIndex)) > 1e-8)) {
-        throw new RangeError(`迷鏡變換「${entry.attribute}」數值須為 0% 或 ${rule.minPct}%～${rule.maxPct}%，每檔 ${rule.stepPct}%。`);
-      }
-    }
-    addManual({ ...entry, fractionToPercentagePoints: true }, sourceId);
+  (selection.mirrorManual ?? []).forEach(({ attribute, value }, index) => {
+    if (!attribute || value == null) return;
+    const key = mirrorStatKey(document, attribute, value);
+    if (key) result.push({ sourceId: "master-beast:mirror:" + (index + 1), stats: { [key]: value * 100 } });
   });
   return result;
 }
@@ -629,6 +648,21 @@ export function circuitBoardStatKeys(document: CircuitBoardRulesDocument, rule: 
   return rule.statKeyByAttributeName?.[attribute] ?? document.statKeyByAttributeName[attribute];
 }
 
+/** Preserve scalar source IDs on legacy boards, numbered IDs on multi-row boards. */
+export function circuitRowContribution(document: CircuitBoardRulesDocument, rule: CircuitBoardRule,
+  selection: CircuitBoardInputValue, rowNumber?: number): StatContribution | null {
+  const { attribute, percentageValue } = selection;
+  if (!attribute?.trim() || percentageValue == null) return null;
+  if (!Number.isFinite(percentageValue)) throw new TypeError(rule.slot + " circuit-board percentage must be finite.");
+  const keys = circuitBoardStatKeys(document, rule, attribute);
+  if (!keys) return null;
+  const value = percentageValue * 100;
+  const stats: Record<string, number> = {};
+  if (typeof keys === 'string') stats[keys] = value;
+  else for (const key of keys) stats[key] = value;
+  return { sourceId: 'circuit-board:' + rule.slot + (rowNumber === undefined ? '' : ':' + rowNumber), stats };
+}
+
 /** Map free-text circuit-board attributes and decimal percentages to Calc row 43:47. */
 export function resolveCircuitBoardEffects(
   document: CircuitBoardRulesDocument,
@@ -639,25 +673,10 @@ export function resolveCircuitBoardEffects(
     const multiple = Array.isArray(input);
     const selections: readonly CircuitBoardInputValue[] = multiple ? input : input ? [input] : [];
     if (selections.length === 0) return [{ slot: rule.slot, wearSet: rule.wearSet, contribution: null }];
-    return selections.map((selection, index) => {
-      if (selection.attribute == null || selection.attribute.trim() === "" || selection.percentageValue == null) {
-        return { slot: rule.slot, wearSet: rule.wearSet, contribution: null };
-      }
-      if (!Number.isFinite(selection.percentageValue)) {
-        throw new TypeError(rule.slot + " circuit-board percentage must be finite.");
-      }
-      const mappedStatKeys = circuitBoardStatKeys(document, rule, selection.attribute);
-      if (!mappedStatKeys) return { slot: rule.slot, wearSet: rule.wearSet, contribution: null };
-      const statKeys = Array.isArray(mappedStatKeys) ? mappedStatKeys : [mappedStatKeys];
-      return {
-        slot: rule.slot,
-        wearSet: rule.wearSet,
-        contribution: {
-          sourceId: multiple ? "circuit-board:" + rule.slot + ":" + (index + 1) : "circuit-board:" + rule.slot,
-          stats: Object.fromEntries(statKeys.map(key => [key, selection.percentageValue! * 100])),
-        },
-      };
-    });
+    return selections.map((selection, index) => ({
+      slot: rule.slot, wearSet: rule.wearSet,
+      contribution: circuitRowContribution(document, rule, selection, multiple ? index + 1 : undefined),
+    }));
   });
 }
 
@@ -696,11 +715,7 @@ export function resolveNamedStatOption(
   if (option.status === "needs-user-confirmation") {
     throw new RangeError(`${selectedName} has no confirmed calculation rule yet.`);
   }
-  for (const [key, value] of Object.entries(option.stats)) {
-    requireNonEmpty(key, "statKey");
-    if (!Number.isFinite(value)) throw new TypeError(`${option.id}.${key} must be finite.`);
-  }
-  return { sourceId, stats: option.stats };
+  return checkedContribution(option, sourceId);
 }
 
 /** Resolve accessory special-effect options using each group's configured multiplier. */

@@ -1,7 +1,7 @@
 import { catalogLabel, catalogIdentity } from './catalog-identity.ts';
 import { escapeHtml as h, formatNumber as fmt, type GameData } from './data.ts';
 import { DEFAULT_BOSS_HEALTH_CONDITION, type BossHealthCondition } from './state.ts';
-import { readCircuitBoardRows } from './circuit-board-rows.ts';
+import { circuitBoardView } from './circuit-board-rows.ts';
 import { attributeLabel } from './attribute-label.ts';
 import { beastArmorSkillEffect, beastArmorSkillFields, beastArmorSkillSourceId } from '../calculation/beast-armor-skill.ts';
 import { weaponEngravingSlots, weaponEngravingEffect } from '../calculation/weapon-engravings.ts';
@@ -119,7 +119,7 @@ function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabel
     const [slotId, rowNumber] = sourceId.slice('circuit-board:'.length).split(':');
     const slot = data.circuits.inputs.find(entry => entry.slot === slotId);
     if (rowNumber && slot) {
-      const row = readCircuitBoardRows(state.values, slot.attributeField, slot.valueField)[Number(rowNumber) - 1];
+      const row = circuitBoardView(state.values, slot)[Number(rowNumber) - 1];
       const slotNames: Record<string, string> = { upper: '上衣', lowerwear: '下衣', lowerwearAlternative: '強/排褲', gloves: '手套', shoes: '鞋子' };
       if (row) return (slotNames[slotId] ?? slotId) + '電路板第 ' + rowNumber + ' 列：' + row.attribute + ' ' + fmt((row.percentageValue ?? 0) * 100) + '%';
     }

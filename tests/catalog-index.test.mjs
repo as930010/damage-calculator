@@ -351,6 +351,31 @@ test('normalizing optional defaults leaves equipment catalogs unloaded', () => {
   assert.equal(normalizeOptionalEffectValues(values, cold), false);
 });
 
+test('單欄編輯與完整整理一致，非相關編輯不讀其他部位', async () => {
+  const { normalizeEquipmentEdit, normalizeNephronMagazineSelections } = await runtime.load('frontend/state.ts');
+  const { FIELD_ID_TO_CODE } = await runtime.load('frontend/field-ids.ts');
+  const base = upgradeCatalogState(complete).values;
+  normalizeNephronMagazineSelections(base, index);
+  normalizeOptionalEffectValues(base, index);
+  for (const fieldId of Object.keys(FIELD_ID_TO_CODE)) {
+    const edits = fieldId.endsWith('.Rows') ? ['[{"attribute":"無關傷害","percentageValue":0.15}]'] : ['', '無關傷害'];
+    for (const value of edits) {
+      const actual = { ...base, [fieldId]: value }, expected = { ...actual };
+      normalizeNephronMagazineSelections(expected, index);
+      normalizeOptionalEffectValues(expected, index);
+      normalizeEquipmentEdit(actual, index, fieldId);
+      assert.deepEqual(actual, expected, fieldId);
+    }
+  }
+  const values = new Proxy({ 'Weapon.ENHC': 'Lv.12' }, {
+    get(target, key) {
+      assert.equal(key, 'Weapon.ENHC');
+      return target[key];
+    },
+  });
+  normalizeEquipmentEdit(values, index, 'Weapon.ENHC');
+});
+
 test('cold query only materializes its requested candidates; warm lookups do not scan data', () => {
   const observed = monitorCatalogData(structuredClone(gameData));
   const cold = createCatalogIndex(observed.data);
@@ -414,7 +439,29 @@ test('equipment choices, transfers, appraisals and damage share one catalog pass
   assert.equal(reads, [...files].reduce((sum, file) => sum + data.catalogs[file].items.length, 0));
 });
 
+test('draft and profile conversion preserve the source document and preview emblem labels', async () => {
+  const { parseState, parseStateDocument } = await runtime.load('frontend/state.ts');
+  const { snapshot } = await runtime.load('frontend/loadout-profiles.ts');
+  for (const schemaVersion of [3, 4]) for (const label of ['有', '沒有']) {
+    const raw = JSON.stringify({ schemaVersion, Job: 'DaB', values: { 'Effect.Emblem': label } });
+    const original = parseStateDocument(raw);
+    const current = upgradeCatalogState(original);
+    assert.equal(current.schemaVersion, 4);
+    assert.equal(current.values['Effect.Emblem'], legacyCatalogId('Effect.Emblem', label));
+    assert.equal(upgradeCatalogState(current), current);
+    assert.deepEqual(parseState(raw), current);
+    assert.deepEqual(snapshot(original), current);
+    assert.equal(original.schemaVersion, schemaVersion);
+    assert.equal(original.values['Effect.Emblem'], label);
+  }
+});
+
 test('legacy labels cannot resolve inherited object properties as IDs', () => {
+  const source = JSON.parse('{"schemaVersion":3,"values":{"__proto__":"raw","Effect.Emblem":"有"}}');
+  const converted = upgradeCatalogState(source);
+  assert.equal(Object.hasOwn(converted.values, '__proto__'), true);
+  assert.equal(converted.values['__proto__'], 'raw');
+  assert.equal(source.values['Effect.Emblem'], '有');
   for (const label of ['constructor', '__proto__', 'toString']) {
     assert.throws(() => legacyCatalogId('Effect.Emblem', label), /無法辨識/);
     const current = { schemaVersion: 4, values: { 'Effect.Emblem': label } };
@@ -463,6 +510,22 @@ test('equipment label changes/removal remain local; ambiguous IDs/names remain i
   assert.equal(duplicate.resolveEquipmentCode(mapping, transfer.equipmentTransferCode(item.id)), null);
   assert.equal(duplicate.equipmentById(mapping, item.id), null);
   assert.ok(transfer.serializeLoadout({ ...state, values: { [mapping.selectionField]: item.id } }, data, duplicate).omittedFields.includes(mapping.selectionField));
+});
+
+test('同一目錄與部位共用選項，武器和防具的魔法石分開', () => {
+  const data = structuredClone(gameData);
+  const first = data.mapping.selections[0];
+  const second = { ...first, selectionField: 'test-only-second-field' };
+  data.mapping.selections.push(second);
+  const lookup = createCatalogIndex(data);
+  assert.equal(lookup.equipmentItems(first), lookup.equipmentItems(second));
+  const choices = application => data.mapping.magicStoneSelections.inputGroups
+    .filter(group => group.application === application)
+    .map(group => lookup.resolveFieldChoices(group.selectionField, {}));
+  const weapon = choices('weapon'), armor = choices('armor');
+  assert.ok(weapon.length && armor.length);
+  assert.notEqual(weapon[0], armor[0]);
+  for (const group of [weapon, armor]) for (const options of group) assert.equal(options, group[0]);
 });
 
 test('magic stone application labels and stats remain distinct; inactive items do not resolve', () => {

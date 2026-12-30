@@ -15,12 +15,23 @@ const aggregations = () => runtime.counts.aggregateCharacterAttributes ?? 0;
 const evaluations = () => runtime.counts.evaluateLoadout ?? 0;
 
 test('Beneficiary reads share one projection per data URL and draft without sharing mutable outputs', async () => {
-  const bridge = await createRuntime({ globals: { fetch: async () => ({ ok: true, json: async () => gameData }) } });
-  const { readBeneficiaryDefense, readBeneficiaryDamage } = await bridge.load('frontend/beneficiary-defense.ts');
   const draft = { ...sample, lowerwearAlternativeEnabled: false };
   const raw = JSON.stringify(draft);
+  let parses = 0;
+  const bridge = await createRuntime({ globals: {
+    fetch: async () => ({ ok: true, json: async () => gameData }),
+    JSON: { stringify: JSON.stringify, parse: value => {
+      if (value === raw) parses++;
+      return JSON.parse(value);
+    } },
+  } });
+  const { readBeneficiaryDefense, readBeneficiaryDamage } = await bridge.load('frontend/beneficiary-defense.ts');
+  const { catalogIdentity } = await bridge.load('frontend/catalog-identity.ts');
   const defense = await readBeneficiaryDefense('one', raw);
+  const equipment = catalogIdentity(gameData);
   const damage = await readBeneficiaryDamage('one', raw);
+  assert.equal(catalogIdentity(gameData), equipment, 'validation keeps the equipment index used for defense');
+  assert.equal(parses, 1);
   const expected = { rates: [...defense.rates], base: { ...damage } };
   defense.rates[0] = -1;
   damage.critDamagePct = -1;
@@ -29,6 +40,7 @@ test('Beneficiary reads share one projection per data URL and draft without shar
   assert.equal(bridge.counts.evaluateLoadout, 1);
   await Promise.all([readBeneficiaryDamage('two', raw), readBeneficiaryDefense('two', raw)]);
   assert.equal(bridge.counts.evaluateLoadout, 2);
+  assert.equal(parses, 2, 'concurrent damage and defense reads parse the new draft once');
   const partial = structuredClone(draft);
   delete partial.values['Weapon.ENHC'];
   const incomplete = JSON.stringify(partial);
@@ -41,6 +53,128 @@ test('Beneficiary reads share one projection per data URL and draft without shar
   await assert.rejects(readBeneficiaryDamage('two', invalid), /無效或已變更的選項/);
   assert.equal(bridge.counts.createCatalogIndex, 2, 'one validation index per data load');
   await assert.rejects(readBeneficiaryDamage('two', '{'), /格式無效/);
+});
+
+test('現有配裝只檢查一次選項，仍會驗證缺少父選項的調校等級', async () => {
+  const { parseState } = await runtime.load('frontend/state.ts');
+  const { createCatalogIndex } = await runtime.load('frontend/catalog-index.ts');
+  const { invalidLoadoutFields } = await runtime.load('frontend/loadout-transfer.ts');
+  const state = parseState(JSON.stringify(sample));
+  const original = JSON.stringify(state);
+  const catalog = createCatalogIndex(gameData);
+  const { attributeField, tuningField } = gameData.chipSlots.slots.find(slot => state.values[slot.tuningField]);
+  let checks = 0;
+  const index = { ...catalog, resolveFieldChoices(field, values) {
+    if (field === tuningField && values[attributeField]) checks++;
+    return catalog.resolveFieldChoices(field, values);
+  } };
+  assert.deepEqual([...invalidLoadoutFields(state, gameData, index)], []);
+  assert.equal(checks, 1);
+  assert.equal(JSON.stringify(state), original);
+  const invalid = { ...state, values: { ...state.values, [attributeField]: 'removed-chip' } };
+  const bad = invalidLoadoutFields(invalid, gameData, index);
+  assert.ok(bad.includes(attributeField) && bad.includes(tuningField));
+});
+
+test('評分讀取裝備無視防禦時保留未完成草稿結果，單一效果免算最終傷害', async () => {
+  const { readScoreDraft } = await runtime.load('features/transformation-score/loadout.ts');
+  for (const { id, state } of scenarios) {
+    runtime.resetCounts();
+    const draft = readScoreDraft(gameData, JSON.stringify(state));
+    const calls = runtime.counts.calculateFinalDamage ?? 0;
+    const totals = runtime.counts.aggregateStat;
+    const evaluation = projection.evaluateLoadout(gameData, draft.state, false);
+    assert.deepEqual(draft.rates, projection.equipmentDefenseRates(evaluation), id);
+    if (id === 'public-complete' || id === 'minimal-complete') {
+      assert.equal(calls, 0, id);
+      assert.equal(totals, 2, '只彙總攻擊力等級與裝備無視防禦');
+    }
+  }
+});
+
+test('只讀裝備無視防禦仍檢查其他屬性與武器，兩件下衣分別套用上限', async () => {
+  const { loadoutDefensePercent, prepareLoadoutAttributes } = await runtime.load('calculation/loadout-engine.ts');
+  const input = projection.resolveLoadoutSources(gameData, stateFor('minimal-complete'));
+  input.attributeRules.find(rule => rule.key === 'defenseIgnorePct').cap = { value: 50, scope: 'characterTotal' };
+  input.characterBaseStats = { defenseIgnorePct: 10 };
+  input.sources = {
+    shared: [], lowerwearAlternativeEnabled: true,
+    lowerwearA: [{ sourceId: 'a', stats: { defenseIgnorePct: 55 } }],
+    lowerwearB: [{ sourceId: 'b', stats: { defenseIgnorePct: 10 } }],
+  };
+  assert.equal(loadoutDefensePercent(input), 35);
+  assert.equal(loadoutDefensePercent(input), prepareLoadoutAttributes(input).attributes.stats.defenseIgnorePct.finalTotal);
+  assert.throws(() => loadoutDefensePercent({ ...input, characterBaseStats: { physicalAttack: NaN } }), /finite/);
+  assert.throws(() => loadoutDefensePercent({ ...input, weaponEnhancementLevel: 999 }), /999/);
+  assert.throws(() => loadoutDefensePercent({ ...input,
+    attributeRules: input.attributeRules.filter(rule => rule.key !== 'magicalAttack') }), /unknown stat magicalAttack/);
+});
+
+test('評分只改破防時沿用部位屬性，檔位、參考組合與完整重算一致', async () => {
+  const { readRatingLoadout, readArmorRatingLoadout } = await runtime.load('features/transformation-score/loadout.ts');
+  const { scoreConfiguration } = await runtime.load('features/transformation-score/scoring.ts');
+  const state = structuredClone(sample);
+  const slot = gameData.innerwear.slots.find(item => item.id === 'upper');
+  state.values[slot.typeField] = '內布隆';
+  state.values[slot.enhancementField] = 'Lv.11';
+  for (const read of [
+    (rate, extra) => readRatingLoadout(gameData, state, rate, extra),
+    (rate, extra) => readArmorRatingLoadout(gameData, state, slot.id, rate, extra),
+  ]) {
+    const initial = read(0, 0);
+    const lines = initial.upperSelection;
+    const original = scoreConfiguration(initial, lines);
+    assert.throws(() => initial.withDefense(null, 0), /戰鬥破防設定/);
+    for (const [rate, extra] of [[0.896, 0.05], [1, 0], [0, 0]]) {
+      const full = read(rate, extra);
+      runtime.resetCounts();
+      const next = { ...initial, ...initial.withDefense(rate, extra) };
+      assert.equal(runtime.counts.resolveLoadoutSources ?? 0, 0);
+      assert.equal(aggregations(), 0);
+      for (const key of ['comparisons', 'lowerSelection', 'upperSelection', 'lower', 'upper', 'gradingLower', 'baselineDamage']) {
+        assert.deepEqual(next[key], full[key], key);
+      }
+      assert.deepEqual(scoreConfiguration(next, lines), scoreConfiguration(full, lines));
+    }
+    assert.deepEqual(scoreConfiguration(initial, lines), original);
+  }
+});
+
+test('跨頁破防只傳遞單欄變更，換序、多欄與錯誤復原仍完整同步', async () => {
+  const { createBattleDefenseStore, BATTLE_DEFENSE_KEY } = await runtime.load('frontend/battle-defense-state.ts');
+  let raw = null;
+  const host = Object.assign(new EventTarget(), { localStorage: { getItem: () => raw } });
+  const store = createBattleDefenseStore(host);
+  const edits = [];
+  let calculations = 0;
+  store.subscribe(edit => edits.push(edit));
+  store.subscribeCalculation(() => calculations++);
+  const sources = ['a', 'b'].map(id => ({ kind: 'manual', name: id, percentage: '10', id }));
+  const draft = { ...store.value, mode: 'sources', sources };
+  const update = (value, type = 'storage') => {
+    raw = typeof value === 'string' ? value : JSON.stringify(value);
+    host.dispatchEvent(Object.assign(new Event(type), { key: BATTLE_DEFENSE_KEY }));
+    return edits.pop();
+  };
+  try {
+    assert.equal(update(draft), undefined);
+    sources[1].name = '改名';
+    assert.deepEqual({ ...update(draft, 'pageshow') }, { field: 'name', id: 'b', text: '改名' });
+    assert.equal(calculations, 1);
+    sources[0].percentage = '20';
+    assert.deepEqual({ ...update(draft) }, { field: 'percentage', id: 'a', text: '20' });
+    assert.equal(calculations, 2);
+    sources.reverse();
+    assert.equal(update(draft), undefined);
+    sources[0].percentage = '30';
+    sources[1].name = '新名稱';
+    assert.equal(update(draft), undefined);
+    update('{');
+    assert.equal(store.rate, null);
+    sources[1].name = '恢復';
+    assert.equal(update(draft), undefined);
+    assert.ok(Number.isFinite(store.rate));
+  } finally { store.dispose(); }
 });
 
 test('Startup and baseline normalize only illegal weapon rolls before creating history snapshots', async () => {
@@ -73,6 +207,48 @@ test('Startup and baseline normalize only illegal weapon rolls before creating h
     assert.match(page.dom.window.document.querySelector('#transfer-status').textContent,/第 1 條.*5.5%.*比較基準.*第 2 條.*6.5 級/);
     assert.ok(page.dom.window.document.querySelector('#undo').disabled);
   } finally { page.close(); }
+});
+
+test('重複魔法石依武器與防具分開驗證，各孔位保留來源，下一次計算重新讀值', async () => {
+  const { resolveSimulatorEquipmentContributions } = await runtime.load('calculation/equipment-catalog.ts');
+  let reads = 0, armorValue = 3;
+  const item = { id: 'stone', active: true, slotId: 'gem', targetApplications: {
+    armor: { stats: { get bonus() { reads++; return armorValue; } } },
+    weapon: { stats: { bonus: 7 } },
+  } };
+  const mapping = { selections: [], magicStoneSelections: { slotId: 'gem', catalogFile: 'stones', inputGroups: [
+    { selectionField: 'first', application: 'armor' },
+    { selectionField: 'weapon', application: 'weapon' },
+    { selectionField: 'second', application: 'armor', configuration: 'lowerwearA' },
+    { selectionField: 'disabled', application: 'armor', enabledBy: 'switch' },
+  ] } };
+  const resolve = () => resolveSimulatorEquipmentContributions(mapping, { stones: { items: [item] } },
+    { selectedItems: { first: 'stone', second: 'stone', weapon: 'stone', disabled: 'stone' } }, () => item);
+  const groups = resolve();
+  assert.equal(reads, 1);
+  assert.deepEqual([...groups.shared, ...groups.lowerwearA].map(row => [row.sourceId, row.stats.bonus]),
+    [['simulator:first', 3], ['simulator:weapon', 7], ['simulator:second', 3]]);
+  armorValue = NaN;
+  assert.throws(resolve, /bonus must be finite/);
+});
+
+test('屬性分組只讀自身欄位，保留基礎值、裝備順序與條件效果，拒絕無效來源', async () => {
+  const { prepareCharacterAttributeInput, aggregateCharacterAttributes } = await runtime.load('calculation/attribute-aggregation.ts');
+  const source = (sourceId, stats) => ({ sourceId, stats });
+  const inherited = Object.create({ invalid: NaN });
+  const rules = [{ key: 'bonus', aggregation: 'sum' }];
+  const groups = { shared: [source('empty', inherited), source('gear', { bonus: 2, multiplicativeDamagePct: 5 })],
+    lowerwearA: [source('pants', { bonus: 3 })], lowerwearB: [source('pants', { bonus: 7 })] };
+  const base = source('character-base', { bonus: 1, strongerPct: 4 });
+  const prepared = prepareCharacterAttributeInput(rules, groups, base);
+  const result = aggregateCharacterAttributes(prepared.attributeInput);
+  assert.deepEqual(Array.from(prepared.attributeInput.sharedSources, row => row.sourceId), ['character-base', 'gear']);
+  assert.equal(result.stats.bonus.finalTotal, 8);
+  assert.equal(result.conditionalDamage.strongerPct, 4);
+  assert.equal(prepared.generalMultiplicativeEffects[0].valuePct, 5);
+  for (const [stats, message] of [[{ bonus: Infinity }, /must be a finite number/], [{ other: 1 }, /unknown stat other/]]) {
+    assert.throws(() => aggregateCharacterAttributes({ ...prepared.attributeInput, lowerwearB: [source('bad', stats)] }), message);
+  }
 });
 
 test('public calculation API retains its complete output and original invalid-input errors', async () => {
@@ -256,7 +432,8 @@ test('actual main events: current changes reuse baseline; replacement/restore/un
     page.runtime.resetCounts(); enter(page, 'Boss防禦', '60');
     assert.equal(fixture.workload['page:unchanged-baseline-update'].aggregateCharacterAttributes, 8);
     assert.equal(page.runtime.counts.evaluateLoadout, 1);
-    assert.equal(page.runtime.counts.aggregateCharacterAttributes, 1);
+    assert.equal(page.runtime.counts.aggregateCharacterAttributes ?? 0, 0);
+    assert.equal(page.runtime.counts.resolveLoadoutSources ?? 0, 0);
     assert.notEqual(document.querySelector('#equipment-damage-summary').innerHTML, original);
     assert.equal(document.querySelector('#calculation-details details').open, true);
     const modified = document.querySelector('#equipment-damage-summary').innerHTML;

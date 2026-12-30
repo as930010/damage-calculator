@@ -7,6 +7,7 @@ import { mountProfileManager } from './loadout-profiles-ui.ts';
 import { equipmentProgress, equipmentProgressFields, equipmentProgressChoiceFields } from './equipment-progress.ts';
 import { beastSkillParticipates, beastSkills, beastSkillValueChoices, readBeastSkillSelection } from '../calculation/beast-armor-skill.ts';
 import { beastAccessoryStatus } from './beast-accessory-status.ts';
+import { beastFields } from './beast-accessory-fields.ts';
 import { mountCircuitBoardEditor } from './circuit-board-editor.ts';
 import { createSkillShareControl } from './skill-share-control.ts';
 import { mountAttributeBenefit } from './attribute-benefit-ui.ts';
@@ -17,7 +18,7 @@ import { attributeLabel } from './attribute-label.ts';
 import { normalizeTransformationValues, transformationRolls, UNRELATED_TRANSFORMATION } from '../calculation/transformation-selections.ts';
 import { availableWeaponEngravingEffects, clearInvalidWeaponEngravingFields, weaponEngravingEffect, weaponEngravingSlots, weaponEngravingValueLabel } from '../calculation/weapon-engravings.ts';
 import { abyssWeapon, defaultWeapon, selectedWeapon, selectedWeaponGrowth, weaponTypeField } from '../calculation/weapon-types.ts';
-import { createResultCardsView, renderDamageFormula, updateFormulaDefense, type StatCardContent } from './result-cards-view.ts';
+import { createResultCardsView, renderDamageFormula, updateBattleFormula, type StatCardContent } from './result-cards-view.ts';
 import { sourceLabel as resolveSourceLabel } from './source-labels.ts';
 import { renderEquipmentDamageSummary, renderFinalDamageNumber, renderDamageRatio, updateDamageNumber } from './damage-summary-view.ts';
 import { initializeSkillSelections } from '../features/buff-simulator/calculation/class-skill-definitions.ts';
@@ -26,9 +27,9 @@ import { type AccessoryEffectOption } from '../calculation/equipment-effects.ts'
 import { loadGameData, readJson, escapeHtml as h, formatNumber as fmt } from './data.ts';
 import { parseStateValue, readState, readBaseline, resolveBossDefenseInput, normalizePortraitAwakeningValues as normalizePortraitValues, normalizeTranscendenceSkillDamageShare, type LoadoutState } from './state.ts';
 import { upgradeCatalogState } from './legacy-catalog.ts';
-import { codeForFieldId } from './field-ids.ts';
+import { codeForFieldId } from './field-lookup.ts';
 import { createTransferLoader } from './loadout-transfer-loader.ts';
-import { normalizeOptionalEffectValues, isUnrelatedEffectValue, normalizeNephronMagazineSelections, normalizeBossHealthCondition, DEFAULT_BOSS_HEALTH_CONDITION } from './state.ts';
+import { normalizeOptionalEffectValues, normalizeEquipmentEdit, isUnrelatedEffectValue, normalizeNephronMagazineSelections, normalizeBossHealthCondition, DEFAULT_BOSS_HEALTH_CONDITION } from './state.ts';
 import { equipmentDefenseRates, evaluateLoadout as evaluateLoadoutBase, projectDamage as projectDamageBase } from './projection.ts';
 import { updateLoadoutDefense } from '../calculation/loadout-engine.ts';
 import { createBattleDefenseStore } from './battle-defense-state.ts';
@@ -39,7 +40,7 @@ import { createDisclosurePreferences } from './disclosure-preferences.ts';
 import { compareLoadoutResults } from './calculation-comparison.ts';
 import { renderCalculationComparisonHtml } from './calculation-comparison-view.ts';
 import { createPicker, updatePicker, replacePickerOptions, disposePickers, type PickerOption } from './picker.ts';
-import { circuitBoardRowsField, readCircuitBoardRows, serializeCircuitBoardRows, normalizeCircuitPercentage } from './circuit-board-rows.ts';
+import { circuitBoardRowsField, circuitBoardView, readCircuitBoardRows, serializeCircuitBoardRows, normalizeCircuitPercentage } from './circuit-board-rows.ts';
 import { renderSlotContent, updateSlotState, renderEquipmentHeading, createEditorSection, attributeValueGrid, statusLabels } from './equipment-workspace.ts';
 import { createCatalogIndexScope } from './catalog-index.ts';
 import { canonicalizeNumber, preventScientificNotation } from './numeric-input.ts';
@@ -55,7 +56,9 @@ const twoDecimalFormatter = new Intl.NumberFormat('zh-TW', { minimumFractionDigi
 async function start() {
   const data = await loadGameData();
   const battleDefense = createBattleDefenseStore(window);
-  const evaluateLoadout = (game: typeof data, loadout: LoadoutState, rates = true, input = false) => evaluateLoadoutBase(game, loadout, rates, input, battleDefense.rate, battleDefense.defenseIgnoreAdditive);
+  const evaluateLoadout = (game: typeof data, loadout: LoadoutState, rates = true, input = false, reuseEquipment = false) =>
+    evaluateLoadoutBase(game, loadout, rates, input, battleDefense.rate, battleDefense.defenseIgnoreAdditive,
+      reuseEquipment ? battleSource : undefined);
   const projectDamage = (game: typeof data, loadout: LoadoutState) => projectDamageBase(game, loadout, battleDefense.rate, battleDefense.defenseIgnoreAdditive);
   // This page loads GameData once. Controls/import/history change state, never this data.
   // A future in-session data/parameter refresh must replace this revision token.
@@ -74,7 +77,7 @@ async function start() {
     ? parseStateValue(await readJson<LoadoutState>(`examples/${sampleId}.json`))
     : readState(catalogIndex.activeClasses[0]?.id ?? 'DaB', savedLoadoutAtStartup);
   if (!initialState) throw Error('範例配裝格式無效。');
-  const state = sampleMode ? upgradeCatalogState(initialState) : initialState;
+  const state = sampleMode ? upgradeCatalogState(initialState, 'in-place') : initialState;
   const identity = catalogIdentity(data);
   const skillPreferencesKey = 'damage-calculator.class-skill-version-preferences.v1';
   const skillPreferences = (() => {
@@ -174,89 +177,36 @@ async function start() {
     }
   }
   let selected = data.layout.slots.find(slot => slot.weapon)!;
-  type BeastAccessorySlotId = 'headwear' | 'armor' | 'necklace' | 'ring-one' | 'ring-two';
-  type BeastManualCategory = keyof typeof data.masterBeast.customAttributeOptions;
-  let selectedBeastSlotId: BeastAccessorySlotId | null = null;
-  const beastAccessorySlots: readonly {
-    id: BeastAccessorySlotId; label: string; icon: string;
-    fixedFields?: readonly [string, string]; stoneFields?: readonly [string, string]; stoneCategory?: BeastManualCategory;
-    mirrorFields: readonly (readonly [string, string])[];
-  }[] = [
-    { id: 'headwear', label: '頭飾', icon: 'hair', fixedFields: ['MasterBeast.Head.Option1', 'MasterBeast.Head.Option2'], stoneFields: ['MasterBeast.Head.CustomAttribute', 'MasterBeast.Head.CustomValue'], stoneCategory: 'head', mirrorFields: [['MasterBeast.Head.Mirror.1.Attribute', 'MasterBeast.Head.Mirror.1.Value'], ['MasterBeast.Head.Mirror.2.Attribute', 'MasterBeast.Head.Mirror.2.Value'], ['MasterBeast.Head.Mirror.3.Attribute', 'MasterBeast.Head.Mirror.3.Value']] },
-    { id: 'armor', label: '盔甲', icon: 'upper', mirrorFields: [['MasterBeast.Armor.Mirror.1.Attribute', 'MasterBeast.Armor.Mirror.1.Value'], ['MasterBeast.Armor.Mirror.2.Attribute', 'MasterBeast.Armor.Mirror.2.Value'], ['MasterBeast.Armor.Mirror.3.Attribute', 'MasterBeast.Armor.Mirror.3.Value']] },
-    { id: 'necklace', label: '項鍊', icon: 'necklace', stoneFields: ['MasterBeast.Necklace.CustomAttribute', 'MasterBeast.Necklace.CustomValue'], stoneCategory: 'necklace', mirrorFields: [['MasterBeast.Necklace.Mirror.1.Attribute', 'MasterBeast.Necklace.Mirror.1.Value'], ['MasterBeast.Necklace.Mirror.2.Attribute', 'MasterBeast.Necklace.Mirror.2.Value'], ['MasterBeast.Necklace.Mirror.3.Attribute', 'MasterBeast.Necklace.Mirror.3.Value']] },
-    { id: 'ring-one', label: '指環 1', icon: 'ring', fixedFields: ['MasterBeast.Ring1.Option1', 'MasterBeast.Ring1.Option2'], stoneFields: ['MasterBeast.Ring1.CustomAttribute', 'MasterBeast.Ring1.CustomValue'], stoneCategory: 'ring', mirrorFields: [['MasterBeast.Ring1.Mirror.1.Attribute', 'MasterBeast.Ring1.Mirror.1.Value'], ['MasterBeast.Ring1.Mirror.2.Attribute', 'MasterBeast.Ring1.Mirror.2.Value'], ['MasterBeast.Ring1.Mirror.3.Attribute', 'MasterBeast.Ring1.Mirror.3.Value']] },
-    { id: 'ring-two', label: '指環 2', icon: 'ring', fixedFields: ['MasterBeast.Ring2.Option1', 'MasterBeast.Ring2.Option2'], stoneFields: ['MasterBeast.Ring2.CustomAttribute', 'MasterBeast.Ring2.CustomValue'], stoneCategory: 'ring', mirrorFields: [['MasterBeast.Ring2.Mirror.1.Attribute', 'MasterBeast.Ring2.Mirror.1.Value'], ['MasterBeast.Ring2.Mirror.2.Attribute', 'MasterBeast.Ring2.Mirror.2.Value'], ['MasterBeast.Ring2.Mirror.3.Attribute', 'MasterBeast.Ring2.Mirror.3.Value']] },
-  ];
+  const beastAccessorySlots = [
+    { id: 'headwear', label: '頭飾', icon: 'hair', ...beastFields.head },
+    { id: 'armor', label: '盔甲', icon: 'upper', ...beastFields.armor },
+    { id: 'necklace', label: '項鍊', icon: 'necklace', ...beastFields.necklace },
+    { id: 'ring-one', label: '指環 1', icon: 'ring', ...beastFields.ring1 },
+    { id: 'ring-two', label: '指環 2', icon: 'ring', ...beastFields.ring2 },
+  ] as const;
+  let selectedBeastSlotId: typeof beastAccessorySlots[number]['id'] | null = null;
   const app = document.querySelector<HTMLElement>('#app')!;
-  app.innerHTML = `<section class="workbench"><header class="workspace-heading"><div class="workspace-intro"><h1>裝備傷害比較</h1><a class="workspace-jump" href="#equipment-config-heading">前往裝備配置</a><p class="workspace-summary">比較配裝的理論最高傷害，不計冷卻與動作速度。</p></div></header>
-      <section class="battle-panel">
-        <div class="panel-heading"><h2>關卡設定</h2></div>
-        <div class="battle-inputs">
-          <div class="character-settings"><div id="class-picker"></div></div>
-          <div id="battle-settings" class="battle-fields"></div>
-        </div>
-        <span id="save-status" role="status"></span>
-        <span id="transfer-status" role="status" aria-live="polite"></span>
-      </section>
-      <div class="damage-toolbar">
-        <div id="equipment-damage-summary" class="equipment-damage-summary" aria-live="polite"></div>
-        <div class="toolbar-actions">
-          <div class="history-actions" role="group" aria-label="操作歷史"></div>
-          <div class="baseline-buttons" role="group" aria-label="比較基準">
-            <button id="restore-baseline" type="button" aria-label="還原至比較基準配置" disabled>還原至<span>比較基準</span></button>
-            <button id="baseline" type="button" title="保存目前完整配置作為比較基準；不會改動操作歷史">設為<span>比較基準</span></button>
-          </div>
-          <div class="mobile-transfer-actions" role="group" aria-label="配置匯入與匯出" hidden></div>
-        </div>
-      </div>
-      <div class="equipment-workspace"><section class="equipment-panel"><div class="panel-heading"><h2 id="equipment-config-heading" class="site-inpage-target" tabindex="-1">裝備配置</h2><a class="site-inpage-link" href="#damage-detail-heading">查看傷害明細</a></div><div class="canvas-scroll"><div class="equipment-canvas"><span class="group-label costume-label">連身時裝</span><span class="group-label left-label">左冰</span><span class="group-label inner-label">內裝左四</span><span class="group-label weapon-label">冰武 / 武器</span><span class="group-label right-label">右冰</span><span class="group-label accessory-label">飾品</span><span class="group-label beast-label">聖獸飾品</span><div id="title-input" data-equipment-fields class="canvas-title-input"></div><div id="slots"></div><div id="beast-accessory-fields" class="gear-beast-slots" aria-label="聖獸飾品配置"></div></div></div><section class="right-ice-set-area"><div class="beast-accessories-heading"><h3>右冰套效</h3><span>最多選擇 ${data.rightIceSets.maxSelectedSets} 套</span></div><div id="right-ice-set-selectors" data-equipment-fields class="right-ice-set-selectors"></div></section><div class="beast-accessories-area"><div class="beast-accessories-heading"><h3>聖獸效果設定</h3></div><div id="master-beast-controls" data-equipment-fields class="master-beast-controls"></div></div></section><div id="inspector-backdrop" class="inspector-backdrop" aria-hidden="true"></div><aside id="inspector" data-equipment-fields class="inspector" aria-label="部位設定"></aside></div><details class="global-source-panel weapon-magic-stone-panel"><summary>武器魔力石</summary><div id="weapon-magic-stone-fields" data-equipment-fields></div></details><details id="global-source-settings" class="global-source-panel"><summary>其他效果來源設定</summary><p class="panel-note">未列在此處的特殊條件或 Buff／Debuff 尚未納入計算。</p><div id="global-source-fields"></div></details><section class="results-panel"><div class="panel-heading"><h2>目前填寫的屬性</h2><span id="comparison-label"></span></div><p class="panel-note">包含裝備、冰裝、飾品、聖獸、關卡、效果設定等所有已填入的屬性加總</p><div id="results" aria-live="polite"></div><section class="damage-panel"><div class="panel-heading"><h2 id="damage-detail-heading" class="site-inpage-target" tabindex="-1">攻擊與最終傷害</h2><a class="site-inpage-link" href="#equipment-config-heading">返回裝備配置</a></div><div id="damage-result" aria-live="polite"></div><details class="calculation-inspection-panel"><summary>計算結果驗算</summary><div class="calculation-inspection-content"><div id="calculation-comparison" class="calculation-comparison" aria-live="polite"><p>先點選「設為比較基準」保存目前配置，表格就會比較基準與目前配裝。</p></div><div id="calculation-details"></div></div></details></section></section></section>`;
+  const workbench = document.querySelector<HTMLTemplateElement>('#workbench-template')!.content;
+  workbench.getElementById('right-ice-limit')!.textContent = `最多選擇 ${data.rightIceSets.maxSelectedSets} 套`;
+  app.replaceChildren(workbench);
   const disclosurePreferences = createDisclosurePreferences(document);
-  const resultsPanel = app.querySelector<HTMLElement>('.results-panel')!;
-  const resultsDisclosure = document.createElement('details');
-  resultsDisclosure.className = resultsPanel.className;
-  resultsDisclosure.dataset.disclosureKey = 'filled-attributes';
-  resultsDisclosure.open = true;
-  const resultsSummary = document.createElement('summary');
-  resultsSummary.textContent = '目前填寫的屬性';
-  const resultsHeading = resultsPanel.querySelector<HTMLElement>(':scope > .panel-heading')!;
-  const comparisonLabel = resultsHeading.querySelector<HTMLElement>('#comparison-label')!;
-  resultsPanel.querySelector<HTMLElement>(':scope > .panel-note')!.append(' ', comparisonLabel);
-  resultsHeading.remove();
-  resultsDisclosure.append(resultsSummary, ...resultsPanel.childNodes);
-  resultsPanel.replaceWith(resultsDisclosure);
-  for (const [selector, key] of [
-    ['.weapon-magic-stone-panel', 'weapon-magic-stone'],
-    ['#global-source-settings', 'global-sources'],
-    ['.calculation-inspection-panel', 'calculation-inspection'],
-    ['.site-credits-notes', 'site-credits'],
-  ] as const) document.querySelector<HTMLDetailsElement>(selector)!.dataset.disclosureKey = key;
-  const defenseEditor = createBattleDefenseEditor(battleDefense, new URL(app.querySelector<HTMLAnchorElement>('a[href*="buff-simulator"]')?.href ?? new URL('./buff-simulator/', location.href).href));
+  const comparisonLabel = document.getElementById('comparison-label')!;
+  const defenseEditor = createBattleDefenseEditor(battleDefense, new URL('./buff-simulator/', document.baseURI));
   defenseEditor.root.id = 'battle-defense-context';
   const battlePanel = app.querySelector<HTMLElement>('.battle-panel')!;
   battlePanel.after(defenseEditor.root);
   const saveStatus = battlePanel.querySelector<HTMLElement>('#save-status')!;
   const transferStatus = battlePanel.querySelector<HTMLElement>('#transfer-status')!;
   defenseEditor.root.open = disclosurePreferences.preferredOpen('battle-defense-context', false);
-  battleDefense.subscribeCalculation(() => renderResults(true));
+  battleDefense.subscribeCalculation(() => renderResults('defense'));
   const attributeEquivalence = createAttributeEquivalencePanel(data.attributes.attributes);
-  app.querySelector<HTMLElement>('.results-panel')!.after(attributeEquivalence.root);
-  const benefitShortcut = document.createElement('button');
-  benefitShortcut.type = 'button';
-  benefitShortcut.className = 'benefit-shortcut';
-  benefitShortcut.textContent = '屬性效益排行';
-  benefitShortcut.setAttribute('aria-controls', 'benefit-panel');
-  app.querySelector('#equipment-config-heading')!.after(benefitShortcut);
+  const resultsDisclosure = app.querySelector<HTMLDetailsElement>('.results-panel')!;
+  resultsDisclosure.after(attributeEquivalence.root);
+  const benefitShortcut = app.querySelector<HTMLButtonElement>('.benefit-shortcut')!;
   const benefit = mountAttributeBenefit(data.attributes.attributes, benefitShortcut,
     () => JSON.stringify([state, battleDefense.rate, battleDefense.defenseIgnoreAdditive]));
   const canvasScroll = app.querySelector<HTMLElement>('.canvas-scroll')!;
-  const canvasNav = document.createElement('div');
-  canvasNav.className = 'canvas-navigation';
-  canvasNav.innerHTML = `<div role="group" aria-label="切換裝備檢視區域">
-    <button type="button" data-position="0"><span aria-hidden="true">‹</span> 左冰・內裝</button>
-    <button type="button" data-position="0.5">聖獸</button>
-    <button type="button" data-position="1">右冰・飾品・武器 <span aria-hidden="true">›</span></button>
-  </div>`;
+  const canvasNav = app.querySelector<HTMLElement>('.canvas-navigation')!;
   for (const button of canvasNav.querySelectorAll('button')) {
     button.addEventListener('click', () => {
       const travel = canvasScroll.scrollWidth - canvasScroll.clientWidth;
@@ -264,11 +214,10 @@ async function start() {
         behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     });
   }
-  canvasScroll.before(canvasNav);
   const skillShareControl = createSkillShareControl(
     () => state.transcendenceSkillDamageSharePct,
     value => { state.transcendenceSkillDamageSharePct = value; },
-    () => update(),
+    () => update('battle'),
   );
   battlePanel.querySelector('.character-settings')!.append(skillShareControl.root);
   const renderSkillDamageShare = skillShareControl.render;
@@ -370,7 +319,7 @@ async function start() {
     }
   };
   mobileInspectorQuery.addEventListener('change', placeActions);
-  placeActions();
+  if (mobileInspectorQuery.matches) placeActions();
 
   if (sampleMode) {
     app.querySelector('.workspace-heading')!.insertAdjacentHTML('afterend', '<p class="sample-banner">已載入驗算範例。這個分頁的調整不會覆蓋你原本儲存在瀏覽器的配裝。</p>');
@@ -423,9 +372,9 @@ async function start() {
     const alternative = data.circuits.inputs.find(slot => slot.slot === "lowerwearAlternative");
     if (!lowerwear || !alternative) return null;
     const conditionalAttributes = new Set(["強者%", "排熱%"]);
-    const lowerwearAttributes = new Set(readCircuitBoardRows(state.values, lowerwear.attributeField, lowerwear.valueField)
+    const lowerwearAttributes = new Set(circuitBoardView(state.values, lowerwear)
       .map(row => row.attribute).filter(attribute => conditionalAttributes.has(attribute)));
-    return readCircuitBoardRows(state.values, alternative.attributeField, alternative.valueField)
+    return circuitBoardView(state.values, alternative)
       .find(row => lowerwearAttributes.has(row.attribute))?.attribute ?? null;
   };
   const circuitAttributeOptions = (slot: (typeof data.circuits.inputs)[number], rows: ReturnType<typeof readCircuitBoardRows>, rowIndex: number) => {
@@ -434,7 +383,7 @@ async function start() {
     const peer = data.circuits.inputs.find(entry => entry.slot === peerSlot);
     const conditionalAttributes = new Set(["強者%", "排熱%"]);
     const peerAttributes = new Set(peer
-      ? readCircuitBoardRows(state.values, peer.attributeField, peer.valueField).map(row => row.attribute)
+      ? circuitBoardView(state.values, peer).map(row => row.attribute)
       : []);
     const currentAttribute = rows[rowIndex]?.attribute;
     const names = slot.attributeOptions.filter(name =>
@@ -464,11 +413,11 @@ async function start() {
     if (renderedHtml.get(target) === html) return;
     const detailKey = (detail: HTMLDetailsElement) => detail.dataset.disclosureKey
       ?? detail.querySelector('summary span')?.textContent ?? detail.querySelector('summary')?.textContent ?? '';
-    const prior = preserveDetails ? new Map([...target.querySelectorAll<HTMLDetailsElement>('details')]
+    const prior = preserveDetails && target.firstElementChild ? new Map([...target.querySelectorAll<HTMLDetailsElement>('details')]
       .map(detail => [detailKey(detail), detail.open] as const)) : null;
     target.innerHTML = html; renderedHtml.set(target, html);
     if (html.includes('<details')) disclosurePreferences.restore(target);
-    if (prior) target.querySelectorAll<HTMLDetailsElement>('details').forEach(detail => {
+    if (prior?.size) target.querySelectorAll<HTMLDetailsElement>('details').forEach(detail => {
       const key = detailKey(detail);
       if (prior.has(key)) detail.open = prior.get(key)!;
     });
@@ -484,7 +433,7 @@ async function start() {
   // Both pants can affect each other's progress. A set selection changes the
   // badge on every matching right-ice slot, even when its item stays the same.
   const pants = data.layout.slots.filter(slot => slot.innerwearId === 'lowerwear' || slot.innerwearId === 'lowerwearAlternative');
-  const pantsFields = pants.flatMap(slot => equipmentProgressFields(slot, catalogIndex));
+  const pantsFields = [...new Set(pants.flatMap(slot => equipmentProgressFields(slot, catalogIndex)))];
   const slotViews = data.layout.slots.map(slot => {
     const isPants = pants.includes(slot);
     const dependencies = isPants ? pantsFields : equipmentProgressFields(slot, catalogIndex);
@@ -493,7 +442,7 @@ async function start() {
       button: null as HTMLButtonElement | null, displayed: new Array<string | number | undefined>(dependencies.length) };
   });
   let displayedAveraging: boolean, displayedAlternate: boolean;
-  function refreshSlots() {
+  function refreshSlots(candidates = slotViews) {
     const averaging = isLowerwearAveraging(), alternate = alternateLowerwearAvailable();
     const modeChanged = displayedAveraging !== averaging || displayedAlternate !== alternate;
     const badgeChange = data.rightIceSets.selectionFields.some((field, i) => val(field) !== selectedEffects[i]);
@@ -504,7 +453,7 @@ async function start() {
         if (id && !rightIceSetEffectIndexes.has(id)) rightIceSetEffectIndexes.set(id, i + 1);
       });
     }
-    const changed = slotViews.filter(({ slot, fields, button, isPants, displayed, hasBadge, badge }) => !button
+    const changed = candidates.filter(({ slot, fields, button, isPants, displayed, hasBadge, badge }) => !button
       || (modeChanged && (isPants || slot.enabledBy))
       || fields.some((id, i) => displayed[i] !== state.values[id])
       || (badgeChange && hasBadge && slot.selectionField && badge !== rightIceSetEffectIndexes.get(
@@ -520,7 +469,41 @@ async function start() {
   });
   let displayedColor: LoadoutState['masterBeastSpiritStoneColor'];
   let displayedPotential: string;
-  const refreshEquipmentUi = () => {
+  // 沿用各格的完成度欄位。共用左冰及互相影響的下衣都可能對應多格。
+  function equipmentViewsByField() {
+    const slots = new Map<string, typeof slotViews>();
+    for (const view of slotViews) {
+      const single = [view];
+      for (const id of view.fields) {
+        const prior = slots.get(id);
+        slots.set(id, prior ? [...prior, view] : single);
+      }
+    }
+    const badges = slotViews.filter(view => view.hasBadge);
+    for (const id of data.rightIceSets.selectionFields) slots.set(id, badges);
+    // 切換防具或彈匣可能清除其他部位的重複彈匣。
+    const armor = slotViews.filter(view => view.slot.innerwearId);
+    for (const part of data.nephronArmor.fields) {
+      const slot = catalogIndex.innerwearById(part.slotId);
+      if (slot) slots.set(slot.typeField, armor);
+      slots.set(part.magazineField, armor);
+      slots.set(part.magazineLevelField, armor);
+    }
+    const beasts = new Map<string, typeof beastViews[number]>();
+    for (const view of beastViews) for (const id of view.fields) beasts.set(id, view);
+    return { slots, beasts };
+  }
+  let equipmentViews: ReturnType<typeof equipmentViewsByField> | undefined;
+  const refreshEquipmentUi = (fieldId?: string) => {
+    if (fieldId !== undefined) {
+      equipmentViews ??= equipmentViewsByField();
+      const slots = equipmentViews.slots.get(fieldId);
+      if (slots) refreshSlots(slots);
+      const beast = equipmentViews.beasts.get(fieldId);
+      if (beast) renderBeastAccessories([beast]);
+      if (fieldId === 'MasterBeast.OverallPotential') renderMasterBeastColorSelector();
+      return;
+    }
     refreshSlots();
     const changed = beastViews.filter(({ fields, displayed }) => fields.some((id, i) => displayed[i] !== state.values[id]));
     if (changed.length) renderBeastAccessories(changed);
@@ -573,20 +556,29 @@ async function start() {
   const refreshRightIceSelectors = () => {
     if (rightIceInputs.some((id, i) => displayedIceInputs[i] !== val(id))) renderRightIceSetSelectors();
   };
-  const update = (force = false, persistedImport = false) => {
-    if (!persistedImport) {
-      normalizeNephronMagazineSelections(state.values, catalogIndex);
-      normalizeOptionalEffectValues(state.values, catalogIndex);
+  // Imports are already persisted. Preserve the first edit's normalization even
+  // if the user edits a stage field before opening any equipment controls.
+  let importedEquipment = false;
+  const update = (change: 'equipment' | 'effects' | 'battle' | 'restore' | { fieldId: string } = 'equipment', persistedImport = false) => {
+    const editedField = typeof change === 'object' && !importedEquipment ? change.fieldId : undefined;
+    if (editedField !== undefined) {
+      normalizeEquipmentEdit(state.values, catalogIndex, editedField);
+    } else if (!persistedImport && (importedEquipment || change === 'equipment' || change === 'restore')) {
+      const magazines = normalizeNephronMagazineSelections(state.values, catalogIndex);
+      const effects = normalizeOptionalEffectValues(state.values, catalogIndex);
+      if (change !== 'restore' && (magazines.changed || effects)) change = 'equipment';
     }
+    importedEquipment = persistedImport;
     const changed = history.record(state);
-    if (!changed && !force) {
+    if (!changed && change !== 'restore') {
       refreshHistoryControls();
       return;
     }
     // Imports report completion (including dropped fields) in the profile manager.
     saveStatus.textContent = persistedImport ? '' : sampleMode ? '驗算範例模式：本頁調整不儲存'
       : saveState(state) ? '已儲存於此裝置' : '此瀏覽器無法儲存設定';
-    refreshEquipmentUi(); renderResults();
+    if (change !== 'battle' && change !== 'effects') refreshEquipmentUi(editedField);
+    renderResults(change === 'battle' ? 'battle' : 'full');
     refreshHistoryControls();
   };
   const sourceLabel = (sourceId: string) => resolveSourceLabel(sourceId, data, state);
@@ -602,7 +594,7 @@ async function start() {
     return message;
   }
   const inspectorPickers = new Map<string, HTMLElement>();
-  function setFieldDisabled(picker: HTMLElement, disabled: boolean, hint: string) {
+  function setFieldDisabled(picker: HTMLElement, disabled: boolean, hint: string, placeholder = '搜尋或選擇…') {
     toggleClass(picker, 'field-disabled', disabled);
     if (disabled) {
       picker.setAttribute('aria-disabled', 'true');
@@ -613,7 +605,7 @@ async function start() {
     }
     const input = picker.querySelector('input')!;
     input.disabled = disabled;
-    input.placeholder = disabled ? hint : '搜尋或選擇…';
+    input.placeholder = disabled ? hint : placeholder;
   }
   const field = (parent: HTMLElement, label: string, fieldId: string, choices: readonly PickerOption[], redraw: boolean | (() => void) = false, disabled = false, disabledHint = '請先選擇屬性') => {
     const picker = createPicker(label, choices, val(fieldId), value => {
@@ -637,7 +629,7 @@ async function start() {
       if (fieldId === 'MasterBeast.Head.CustomAttribute' && val(fieldId) !== value
         && (val(fieldId) === headCooldownStoneAttribute || value === headCooldownStoneAttribute)) {
         const rollField = 'MasterBeast.Head.CustomValue';
-        const validRolls = catalogIndex.resolveFieldChoices(rollField, { ...state.values, [fieldId]: value });
+        const validRolls = catalogIndex.resolveFieldChoices(rollField, { [fieldId]: value });
         if (!validRolls?.some(roll => String(roll) === val(rollField))) delete state.values[rollField];
       }
       state.values[fieldId] = value;
@@ -651,13 +643,16 @@ async function start() {
         if (transform) delete state.values[transform.valueField];
         if (armor.magazineField === fieldId) delete state.values[armor.magazineLevelField];
       }
-      if (data.accessoryEffects.groups.some(group => group.selectionField === fieldId)) {
+      const accessory = data.accessoryEffects.groups.find(group => group.selectionField === fieldId);
+      let clearedOtherSlot = false;
+      if (accessory) {
         const cleared = clearInvalidAccessoryAppraisals(state);
         if (cleared.length) {
+          clearedOtherSlot = cleared.some(id => !accessory.inputFields.includes(id));
           transferStatus.textContent = `已清除不符合目前裝備的鑑定選項（${cleared.length} 個欄位）。`;
         }
       }
-      update();
+      update(clearedOtherSlot ? 'equipment' : { fieldId });
       if (rightIceFields.has(fieldId)) refreshRightIceSelectors();
       if (typeof redraw === 'function') redraw();
       else if (redraw) {
@@ -726,7 +721,7 @@ async function start() {
         picker = createPicker(`套效選擇 ${index + 1}`, choices, selected, value => {
           if (val(fieldId) === value) return;
           state.values[fieldId] = value;
-          update();
+          update({ fieldId });
           renderRightIceSetSelectors();
         });
         picker.dataset.fieldId = fieldId;
@@ -819,7 +814,7 @@ async function start() {
                 if (input.value === '') return;
                 lastValidValue = input.value;
                 state.values[fieldId] = Number(input.value);
-                update();
+                update({ fieldId });
               });
               input.addEventListener('blur', () => {
                 if (input.value === '') input.value = lastValidValue;
@@ -828,10 +823,10 @@ async function start() {
             } else if (editableDecimal) {
               const isDecimalDraft = (value: string) => /^\d*(?:\.\d*)?$/.test(value);
               const isCompleteDecimal = (value: string) => /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value);
-              const minimum = constraints?.min;
-              const maximum = constraints?.max;
-              const step = typeof constraints?.step === 'number' ? constraints.step : undefined;
               const isAllowedNumber = (value: number) => {
+                const minimum = constraints?.min;
+                const maximum = constraints?.max;
+                const step = typeof constraints?.step === 'number' ? constraints.step : undefined;
                 if (!Number.isFinite(value) || (minimum !== undefined && value < minimum - 1e-9) || (maximum !== undefined && value > maximum + 1e-9)) return false;
                 if (step === undefined) return true;
                 const stepIndex = (value - (minimum ?? 0)) / step;
@@ -839,7 +834,13 @@ async function start() {
               };
               const formatEditableDecimal = (value: number) => String(canonicalizeNumber(value));
               const storeEditableDecimal = (value: number) => canonicalizeNumber(percentage ? value / 100 : value);
-              let lastValidValue = input.value;
+              const savedDecimal = () => val(fieldId) === '' ? '' : formatEditableDecimal(Number(val(fieldId)) * (percentage ? 100 : 1));
+              const saveDecimal = (value: number | '') => {
+                const stored = value === '' ? '' : storeEditableDecimal(value);
+                if (state.values[fieldId] === stored) return;
+                state.values[fieldId] = stored;
+                update({ fieldId });
+              };
               const isValidInsertion = (inserted: string) => {
                 const start = input.selectionStart ?? input.value.length;
                 const end = input.selectionEnd ?? start;
@@ -848,22 +849,19 @@ async function start() {
               const commitDecimal = () => {
                 const raw = input.value;
                 if (raw === '') {
-                  lastValidValue = '';
                   input.setAttribute('aria-invalid', 'false');
                   return;
                 }
                 const normalized = raw.startsWith('.') ? `0${raw}` : raw;
                 const parsed = Number(normalized);
                 if (!isCompleteDecimal(normalized) || normalized.endsWith('.') || !isAllowedNumber(parsed)) {
-                  input.value = lastValidValue;
+                  input.value = savedDecimal();
                   input.setAttribute('aria-invalid', 'true');
                   return;
                 }
                 input.value = formatEditableDecimal(parsed);
-                lastValidValue = input.value;
-                state.values[fieldId] = storeEditableDecimal(parsed);
                 input.setAttribute('aria-invalid', 'false');
-                update();
+                saveDecimal(parsed);
               };
               input.addEventListener('beforeinput', event => {
                 const inputEvent = event as InputEvent;
@@ -887,9 +885,7 @@ async function start() {
                 }
                 input.setAttribute('aria-invalid', 'false');
                 if (raw === '') {
-                  lastValidValue = '';
-                  state.values[fieldId] = '';
-                  update();
+                  saveDecimal('');
                   return;
                 }
                 if (!isCompleteDecimal(raw) || raw.endsWith('.')) return;
@@ -898,9 +894,7 @@ async function start() {
                   input.setAttribute('aria-invalid', 'true');
                   return;
                 }
-                lastValidValue = formatEditableDecimal(parsed);
-                state.values[fieldId] = storeEditableDecimal(parsed);
-                update();
+                saveDecimal(parsed);
               });
               input.addEventListener('keydown', event => {
                 if (event.key === 'Enter') {
@@ -916,7 +910,7 @@ async function start() {
                   const value = normalizeCircuitPercentage(Number(input.value) / 100);
                   state.values[fieldId] = canonicalizeNumber(value);
                   if (input.value === '' || Number(input.value) !== canonicalizeNumber(value * 100)) input.value = String(canonicalizeNumber(value * 100));
-                  update();
+                  update({ fieldId });
                   return;
                 }
                 if (input.value !== '' && constraints?.min !== undefined && Number(input.value) < constraints.min) {
@@ -925,7 +919,7 @@ async function start() {
                 }
                 if (!input.validity.valid) return;
                 state.values[fieldId] = input.value === '' ? '' : Number(input.value) / (percentage ? 100 : 1);
-                update();
+                update({ fieldId });
               });
             }
     wrapper.append(input); parent.append(wrapper);
@@ -945,7 +939,7 @@ async function start() {
     input.checked = checked;
     input.addEventListener('change', () => {
       state.values[fieldId] = Number(input.checked);
-      update();
+      update({ fieldId });
     });
     toggle.append(input, caption);
     parent.append(toggle);
@@ -955,7 +949,7 @@ async function start() {
     label.className = 'pet-skill-toggle';
     const input = document.createElement('input');
     input.type = 'checkbox';
-    input.addEventListener('change', () => { state[key] = input.checked; update(); });
+    input.addEventListener('change', () => { state[key] = input.checked; update('effects'); });
     const text = document.createElement('span');
     text.textContent = caption;
     label.append(input, text);
@@ -1086,7 +1080,7 @@ async function start() {
             fieldError.hidden = true;
           }
         }
-        update();
+        update('effects');
       });
       const restorePortrait = () => {
         input.value = String(state.values[entry.fieldId] ?? 0);
@@ -1131,7 +1125,7 @@ async function start() {
         syncDuplicates();
         if (val(fieldId) === value) return;
         state.values[fieldId] = value;
-        update();
+        update({ fieldId });
       }, {
         ...spiritClassInput,
         resolve: catalogIndex.resolveSpiritClassCode,
@@ -1229,15 +1223,14 @@ async function start() {
     }
     openInspector();
   }
-  function renderBeastAccessories(views = beastViews) {
-    const root = document.querySelector<HTMLElement>('#beast-accessory-fields')!;
+  function positionBeastAccessories(root: HTMLElement) {
     const rightIceEarring = data.layout.slots.find(slot => slot.selectionField === 'Right.Ice.Earring');
     const rightIceNecklace = data.layout.slots.find(slot => slot.selectionField === 'Right.Ice.Necklace');
     const rightIceSupport = data.layout.slots.find(slot => slot.selectionField === 'Right.Ice.Support');
     const accessoryWeapon = data.layout.slots.find(slot => slot.selectionField === 'Accessory.WeaponAccessory');
     const accessoryRingOne = data.layout.slots.find(slot => slot.selectionField === 'Accessory.Ring1');
     const accessoryRingTwo = data.layout.slots.find(slot => slot.selectionField === 'Accessory.Ring2');
-    if (!beastButtons.size && rightIceEarring && rightIceNecklace && rightIceSupport && accessoryWeapon && accessoryRingOne && accessoryRingTwo) {
+    if (rightIceEarring && rightIceNecklace && rightIceSupport && accessoryWeapon && accessoryRingOne && accessoryRingTwo) {
       const rightIceToAccessoryGap = accessoryWeapon.x - rightIceSupport.x;
       const beastCenterX = rightIceEarring.x - rightIceToAccessoryGap;
       const beastRingStep = accessoryRingTwo.x - accessoryRingOne.x;
@@ -1247,6 +1240,10 @@ async function start() {
       canvas.style.setProperty('--beast-ring-one-x', `${ringOneX}%`);
       canvas.style.setProperty('--beast-ring-two-x', `${beastCenterX}%`);
     }
+  }
+  function renderBeastAccessories(views = beastViews) {
+    const root = document.getElementById('beast-accessory-fields')!;
+    if (!beastButtons.size) positionBeastAccessories(root);
     for (const { slot, fields, displayed } of views) {
       fields.forEach((field, i) => { displayed[i] = state.values[field]; });
       let button = beastButtons.get(slot.id);
@@ -1281,37 +1278,39 @@ async function start() {
     if (slot.stoneFields && slot.stoneCategory) {
       const [attributeField, valueField] = slot.stoneFields;
       const stoneGrid = attributeValueGrid(stone);
-      field(stoneGrid, '精靈石屬性', attributeField, options(data.masterBeast.customAttributeOptions[slot.stoneCategory]), true);
-      const attribute = val(attributeField);
-      const rolls = slot.stoneCategory === 'head' && attribute === headCooldownStoneAttribute
+      const rolls = () => slot.stoneCategory === 'head' && val(attributeField) === headCooldownStoneAttribute
         ? headCooldownStoneChoices : validationChoices(valueField, true);
-      field(stoneGrid, '精靈石數值（%）', valueField, rolls, false, attribute === '' || attribute === '無關傷害');
+      const disabled = () => !val(attributeField) || val(attributeField) === '無關傷害';
+      field(stoneGrid, '精靈石屬性', attributeField, options(data.masterBeast.customAttributeOptions[slot.stoneCategory]), () => {
+        replacePickerOptions(roll, rolls(), val(valueField));
+        setFieldDisabled(roll, disabled(), '請先選擇屬性');
+      });
+      const roll = field(stoneGrid, '精靈石數值（%）', valueField, rolls(), false, disabled());
     } else {
       stone.insertAdjacentHTML('beforeend', `<p class="panel-note">盔甲精靈石的個別屬性不影響傷害，無需設定。精靈石套裝增幅 ${fmt(data.masterBeast.armorSpiritStoneSetEffect.multiplicativeDamagePct)}% 已預設套用。</p>`);
     }
 
     const mirrorArea = section(panel, '迷鏡變換', true, '迷鏡效果');
     const mirrorGrid = attributeValueGrid(mirrorArea, 'beast-mirror-grid');
+    const mirrorOptions = options(data.masterBeast.customAttributeOptions.mirror);
+    const rules = data.masterBeast.mirrorValueRules;
     slot.mirrorFields.forEach(([attributeField, valueField], index) => {
-      const attribute = val(attributeField);
-      field(mirrorGrid, '迷鏡變換屬性', attributeField, options(data.masterBeast.customAttributeOptions.mirror), true);
-      const unrelated = attribute === '無關傷害';
-      const valueRule = data.masterBeast.mirrorValueRules.byAttribute[attribute] ?? data.masterBeast.mirrorValueRules.default;
-      const input = numeric(
-        mirrorGrid,
-        '數值(%)',
-        valueField,
-        true,
-        { min: 0, max: valueRule.maxPct, step: valueRule.stepPct },
-        unrelated,
-        true,
-      );
+      const limits = { min: 0, max: rules.default.maxPct, step: rules.default.stepPct };
+      field(mirrorGrid, '迷鏡變換屬性', attributeField, mirrorOptions, syncMirror);
+      const input = numeric(mirrorGrid, '數值(%)', valueField, true, limits, false, true);
       input.setAttribute('aria-label', `迷鏡變換 ${index + 1} 數值(%)`);
-      if (unrelated) {
-        input.value = '0';
-        input.placeholder = '此屬性無需數值';
-        input.parentElement!.title = '此屬性無需數值';
+      function syncMirror() {
+        const attribute = val(attributeField);
+        const rule = rules.byAttribute[attribute] ?? rules.default;
+        limits.max = rule.maxPct;
+        limits.step = rule.stepPct;
+        input.max = String(limits.max);
+        input.step = String(limits.step);
+        input.value = val(valueField) === '' ? '' : String(canonicalizeNumber(Number(val(valueField)) * 100));
+        input.removeAttribute('aria-invalid');
+        setFieldDisabled(input.parentElement!, attribute === '無關傷害', '此屬性無需數值', '請填寫數值');
       }
+      syncMirror();
     });
 
     const skill = beastSkills.find(candidate => candidate.slotId === slot.id);
@@ -1335,7 +1334,7 @@ async function start() {
     }
   }
   function renderSlots(slots: typeof slotViews) {
-    const container = document.querySelector('#slots')!;
+    const container = document.getElementById('slots')!;
     for (const view of slots) {
       const { slot, fields, displayed } = view;
       fields.forEach((id, i) => { displayed[i] = state.values[id]; });
@@ -1401,7 +1400,7 @@ async function start() {
     if (innerwearSlot) panel.querySelectorAll<HTMLButtonElement>("[data-innerwear-type]").forEach(button => button.addEventListener("click", () => {
       if (innerwearType === button.dataset.innerwearType) return;
       state.values[innerwearSlot.typeField] = button.dataset.innerwearType!;
-      update(); renderInspector();
+      update({ fieldId: innerwearSlot.typeField }); renderInspector();
     }));
     if (selected.weapon) panel.querySelectorAll<HTMLButtonElement>("[data-weapon-type]").forEach(button => button.addEventListener("click", () => {
       const choice = button.dataset.weaponType;
@@ -1585,7 +1584,7 @@ async function start() {
         state.values[circuit.attributeField] = rows[0].attribute;
         state.values[circuit.valueField] = normalizeCircuitPercentage(rows[0].percentageValue);
       };
-      circuitEditor = mountCircuitBoardEditor(board, circuit.attributeOptions, readRows, rows => { storeRows(rows); update(); },
+      circuitEditor = mountCircuitBoardEditor(board, circuit.attributeOptions, readRows, rows => { storeRows(rows); update({ fieldId: circuit.attributeField }); },
         (rows, index) => circuitAttributeOptions(circuit, rows, index));
       const conditionalCircuitConflict = lowerwearConditionalCircuitConflict();
       if (conditionalCircuitConflict && (circuit.slot === "lowerwear" || circuit.slot === "lowerwearAlternative")) {
@@ -1645,7 +1644,7 @@ async function start() {
           const picker = createPicker(`變換 ${i + 1} 數值`, choices, unrelated ? '0' : chosen?.value ?? '', value => {
             if (value === '') delete state.values[slot.valueField];
             else state.values[slot.valueField] = Number(value);
-            update();
+            update({ fieldId: slot.valueField });
           });
           picker.dataset.fieldId = slot.valueField;
           picker.querySelector('label')!.textContent = '數值';
@@ -1713,23 +1712,50 @@ async function start() {
   const equipmentDamageSummary = document.getElementById('equipment-damage-summary')!;
   const damageTarget = document.getElementById('damage-result')!;
   const calculationDetailsTarget = document.getElementById('calculation-details')!;
+  // 沒有比較配置時，兩處傷害數字與攻擊範圍共用固定的畫面結構。
+  let damageNumbers: { summary: Element; final: Element; lower: Element; upper: Element } | undefined;
   const cardContents = new Map<string, StatCardContent>();
-  function syncCardDetails(card: HTMLDetailsElement, content: StatCardContent) {
-    const body = card.querySelector('.stat-details')!;
+  const cardList = { layout: [] as string[] };
+  type CardView = { card: HTMLDetailsElement; summary: Element; body: Element };
+  const cardViews = new Map<string, CardView>();
+  function syncCardDetails({ card, body }: CardView, content: StatCardContent) {
     if (card.open) writeHtml(body, content.body());
     else if (body.hasChildNodes()) writeHtml(body, '');
   }
+  function syncCard(key: string, view: CardView) {
+    const content = cardContents.get(key)!;
+    writeHtml(view.summary, content.summary);
+    if (view.card.open) syncCardDetails(view, content);
+  }
+  function syncCards(html: string) {
+    // 選項改變時沿用已掛載的卡片。待補輸入與可計算狀態切換後才需要重新定位。
+    if (!html) {
+      for (const [key, view] of cardViews) syncCard(key, view);
+      return;
+    }
+    cardViews.clear();
+    writeHtml(statsTarget, html, true);
+    renderedHtml.delete(statsTarget);
+    for (const card of statsTarget.querySelectorAll<HTMLDetailsElement>('details[data-disclosure-key]')) {
+      const key = card.dataset.disclosureKey!;
+      const content = cardContents.get(key)!;
+      const view = { card, summary: card.firstElementChild!, body: card.lastElementChild! };
+      cardViews.set(key, view);
+      renderedHtml.set(view.summary, content.summary);
+      if (card.open) syncCardDetails(view, content);
+    }
+  }
   statsTarget.addEventListener('toggle', event => {
     if (!(event.target instanceof HTMLDetailsElement)) return;
-    const content = cardContents.get(event.target.dataset.disclosureKey ?? '');
-    if (content) syncCardDetails(event.target, content);
+    const key = event.target.dataset.disclosureKey ?? '';
+    const view = cardViews.get(key);
+    if (view?.card === event.target) syncCardDetails(view, cardContents.get(key)!);
   }, true);
-  // The defense editor cannot change equipment, stat sources or the selected class.
-  // Reuse the last successful result only for notifications from that editor.
-  let defenseSource: ReturnType<typeof evaluateLoadout> | undefined;
+  // Only the stage, skill weighting and external defense controls can reuse equipment.
+  let battleSource: ReturnType<typeof evaluateLoadoutBase> | undefined;
   let hadBaselineDamage = false;
   function updateDefense() {
-    const previous = defenseSource;
+    const previous = battleSource;
     if (!previous?.damage || !previous.comparisonInput
       || battleDefense.rate === null || battleDefense.defenseIgnoreAdditive === null) return;
     try {
@@ -1741,13 +1767,15 @@ async function start() {
       return;
     }
   }
-  function renderResults(defenseOnly = false) {
+  function renderResults(change: 'full' | 'defense' | 'battle' = 'full') {
     const target = statsTarget;
-    const hadContext = !!defenseSource?.damage?.result.finalDamage.defenseContext;
-    const updated = defenseOnly ? updateDefense() : undefined;
-    const currentEvaluation = updated ?? evaluateLoadout(data, state, true, true);
-    defenseSource = undefined;
+    const previous = battleSource?.damage?.result;
+    const hadContext = !!previous?.finalDamage.defenseContext;
+    const currentEvaluation = (change === 'defense' ? updateDefense() : undefined)
+      ?? evaluateLoadout(data, state, true, true, change === 'battle');
+    battleSource = undefined;
     const currentDamage = currentEvaluation.damage;
+    const updated = currentDamage && previous && currentDamage.result.attributes === previous.attributes ? currentDamage : null;
     const comparisonInput = 'comparisonInput' in currentEvaluation ? currentEvaluation.comparisonInput : undefined;
     benefit.update(comparisonInput, currentDamage?.result);
     attributeEquivalence.update(comparisonInput, currentDamage?.result);
@@ -1758,11 +1786,13 @@ async function start() {
     const baselineAttributes = baselineEvaluation?.attributes ?? null;
     baselineIsValid = baselineAttributes !== null;
     if (!currentDamage) renderCalculationComparison(undefined, baselineDamage?.result);
-    // Without a baseline only the current number changes in both summaries.
-    const summaryNumber = updated && !baseline && equipmentDamageSummary.querySelector('.damage-integer');
-    const finalNumber = updated && !baseline && damageTarget.querySelector('.final-damage .damage-integer');
-    if (summaryNumber && finalNumber) {
-      updateDamageNumber(updated.damage.result.finalDamage.finalDamage, visibleNumberFormatter, summaryNumber, finalNumber);
+    if (baseline || !currentDamage) damageNumbers = undefined;
+    if (damageNumbers && currentDamage) {
+      const { summary, final, lower, upper } = damageNumbers;
+      const { attack, finalDamage } = currentDamage.result;
+      updateDamageNumber(finalDamage.finalDamage, visibleNumberFormatter, summary, final);
+      if (previous?.attack.lowerDamage !== attack.lowerDamage) lower.textContent = fmt(attack.lowerDamage);
+      if (previous?.attack.upperDamage !== attack.upperDamage) upper.textContent = fmt(attack.upperDamage);
       renderedHtml.delete(equipmentDamageSummary);
       renderedHtml.delete(damageTarget);
     } else {
@@ -1772,37 +1802,48 @@ async function start() {
       if (!currentEvaluation.attributes) throw currentEvaluation.attributeError;
       const before = baselineAttributes;
       if (!updated || hadBaselineDamage !== !!baselineDamage) {
-        document.querySelector('#comparison-label')!.textContent = before ? '' : baseline ? '比較基準已不適用目前資料，請重新設定' : '可儲存目前配置作為比較基準';
+        const label = before ? '' : baseline ? '比較基準已不適用目前資料，請重新設定' : '可儲存目前配置作為比較基準';
+        if (comparisonLabel.textContent !== label) comparisonLabel.textContent = label;
         cardContents.clear();
-        writeHtml(target, renderResultCards(state, baseline, currentEvaluation, baselineEvaluation, cardContents), true);
-        for (const card of target.querySelectorAll<HTMLDetailsElement>('details[data-disclosure-key]')) {
-          const content = cardContents.get(card.dataset.disclosureKey!)!;
-          writeHtml(card.querySelector('summary')!, content.summary);
-          if (card.open) syncCardDetails(card, content);
-        }
+        syncCards(renderResultCards(state, baseline, currentEvaluation, baselineEvaluation, cardContents, cardList));
+      } else if (updated.result.combatRates !== previous?.combatRates) {
+        const key = 'combat:critRate';
+        renderResultCards(state, baseline, currentEvaluation, baselineEvaluation, cardContents, { only: key });
+        syncCard(key, cardViews.get(key)!);
       }
       hadBaselineDamage = !!baselineDamage;
       try {
         if (!currentDamage) throw damageCalculationError;
         const { result } = currentDamage;
         renderCalculationComparison(result, baselineDamage?.result);
-        if (!summaryNumber || !finalNumber) {
+        if (!damageNumbers) {
           const damageRatioHtml = baseline && before ? renderDamageRatio(result.finalDamage.finalDamage, baselineDamage?.result.finalDamage.finalDamage, visibleNumberFormatter) : '';
           writeHtml(damageTarget, `<div class="damage-summary"><div><span>最小攻擊力</span><strong>${fmt(result.attack.lowerDamage)}</strong></div><div><span>最大攻擊力</span><strong>${fmt(result.attack.upperDamage)}</strong></div><div class="final-damage"><span>最終傷害</span><strong>${renderFinalDamageNumber(result.finalDamage.finalDamage, visibleNumberFormatter)}</strong></div></div>${damageRatioHtml}`);
+          if (!baseline) {
+            const [lower, upper] = damageTarget.querySelectorAll('.damage-summary strong');
+            damageNumbers = { lower, upper, summary: equipmentDamageSummary.querySelector('.damage-integer')!,
+              final: damageTarget.querySelector('.final-damage .damage-integer')! };
+          }
         }
         const formula = calculationDetailsTarget.querySelector<HTMLDetailsElement>('.formula-detail');
-        if (updated && formula && updateFormulaDefense(formula, result, visibleNumberFormatter, hadContext)) {
+        const shareChanged = result.finalDamage.skillDamageWeighting.transcendenceSharePct
+          !== previous?.finalDamage.skillDamageWeighting.transcendenceSharePct;
+        if (updated && formula && updateBattleFormula(formula, result, visibleNumberFormatter, hadContext, shareChanged)) {
           renderedHtml.delete(calculationDetailsTarget);
         } else {
           writeHtml(calculationDetailsTarget, renderDamageFormula(result, sourceLabel, formula?.open ?? false, visibleNumberFormatter), true);
         }
-        defenseSource = { ...currentEvaluation, comparisonPreparation: undefined };
+        battleSource = { ...currentEvaluation, comparisonPreparation: undefined };
       } catch (error) {
+        damageNumbers = undefined;
         writeHtml(damageTarget, `<p class="input-warning">尚未計算：${h(calculationIssue(error))}請完成後再試。</p>`, true);
         renderedHtml.delete(calculationDetailsTarget); calculationDetailsTarget.replaceChildren();
       }
     } catch (error) {
+      damageNumbers = undefined;
       cardContents.clear();
+      cardList.layout = [];
+      cardViews.clear();
       const message = h(calculationIssue(error));
       writeHtml(target, `<p class="input-warning" role="status">${message}</p>`, true);
       writeHtml(damageTarget, `<p class="input-warning">尚未計算：${message}</p>`);
@@ -1825,7 +1866,7 @@ async function start() {
         input.addEventListener('change', () => {
           state.classSkillVersions = { ...state.classSkillVersions, [option.id]: input.checked };
           skillPreferences[option.id] = input.checked;
-          update();
+          update('effects');
           if (!sampleMode) {
             try { localStorage.setItem(skillPreferencesKey, JSON.stringify(skillPreferences)); }
             catch { saveStatus.textContent = '技能轉換偏好僅保留於此頁，無法儲存。'; }
@@ -1856,7 +1897,7 @@ async function start() {
       state.Job = value;
       const selections = initializeSkillSelections(getClassSkillVersionOptions(value), skillPreferences, state.classSkillVersions);
       if (selections) state.classSkillVersions = selections;
-      error.textContent = ''; error.hidden = true; renderClassSkillVersions(); update();
+      error.textContent = ''; error.hidden = true; renderClassSkillVersions(); update('effects');
     }, {
       ...classCodeInput(classPickerChoices.map(option => option.value)),
       resolve: catalogIndex.resolveActiveClassCode,
@@ -1883,7 +1924,7 @@ async function start() {
   const suppressionTitleToggle = document.createElement('input');
   suppressionTitleToggle.type = 'checkbox';
   suppressionTitleToggle.checked = state.suppressionTitleEnabled === true;
-  suppressionTitleToggle.addEventListener('change', () => { state.suppressionTitleEnabled = suppressionTitleToggle.checked; update(); });
+  suppressionTitleToggle.addEventListener('change', () => { state.suppressionTitleEnabled = suppressionTitleToggle.checked; update('effects'); });
   suppressionTitleLabel.append(suppressionTitleToggle, document.createTextNode('擁有『制壓』稱號'));
   const nephronRaidLabel = document.createElement('label');
   nephronRaidLabel.className = 'toggle';
@@ -1891,7 +1932,7 @@ async function start() {
   nephronRaidToggle.id = 'nephron-raid-enabled';
   nephronRaidToggle.type = 'checkbox';
   nephronRaidToggle.checked = state.nephronRaidEnabled;
-  nephronRaidToggle.addEventListener('change', () => { state.nephronRaidEnabled = nephronRaidToggle.checked; update(); });
+  nephronRaidToggle.addEventListener('change', () => { state.nephronRaidEnabled = nephronRaidToggle.checked; update('effects'); });
   nephronRaidLabel.append(nephronRaidToggle, document.createTextNode('內布隆襲擊戰'));
   const battleHeaderControls = document.createElement('div'); battleHeaderControls.className = 'battle-header-controls';
   const bossHealthControls = document.createElement('div'); bossHealthControls.className = 'boss-health-controls';
@@ -1931,7 +1972,12 @@ async function start() {
       error.className = 'input-hint class-picker-error';
       error.hidden = true;
       error.setAttribute('role', 'alert');
-      const picker = createPicker(label, options((catalog?.options ?? []).map(option => String(option.value))), val(fieldId), value => { state.values[fieldId] = value; error.textContent = ''; error.hidden = true; update(); }, {
+      const picker = createPicker(label, options((catalog?.options ?? []).map(option => String(option.value))), val(fieldId), value => {
+        error.textContent = ''; error.hidden = true;
+        if (state.values[fieldId] === value) return;
+        state.values[fieldId] = value;
+        update('battle');
+      }, {
         sanitize: bossDefense ? value => value : sanitizeUnsignedInteger,
         resolve: bossDefense ? resolveBossDefenseInput : resolveUnsignedInteger,
         onInvalid: () => {
@@ -1995,7 +2041,7 @@ async function start() {
     syncBossHealthControls();
     renderBattleSettings();
     renderSkillDamageShare();
-    update(true, persistedImport);
+    update('restore', persistedImport);
     const refreshInspector = restoreEditorFields(values, state.values);
     if (refreshInspector || averaging !== isLowerwearAveraging() || alternateAvailable !== alternateLowerwearAvailable()) {
       renderInspector();
@@ -2029,7 +2075,7 @@ async function start() {
     };
   const profilesUi = mountProfileManager({root: battlePanel, draft: profileDraft, readOnly: sampleMode,
     mobileTransferActions, working: () => ({loadout: state, baseline}), validate: validateProfile,
-    exportDraft: async snapshot => (await loadTransfer()).exportWorkingLoadout(snapshot),
+    loadTransfer,
     readLoadout: async archive => {
       const {readLoadoutArchive} = await loadTransfer();
       const imported = readLoadoutArchive(archive, state, data, catalogIndex);

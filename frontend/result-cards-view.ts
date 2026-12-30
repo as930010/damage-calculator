@@ -15,6 +15,8 @@ import { sourceLabel as resolveSourceLabel, renderSourceRows } from './source-la
 
 type Evaluation = ReturnType<typeof evaluateLoadout>;
 export interface StatCardContent {
+  key: string;
+  classes: string;
   summary: string;
   body: () => string;
 }
@@ -22,12 +24,20 @@ export interface StatCardContent {
 /** Scope static metadata to the already loaded game data; read selections per render. */
 export function createResultCardsView(data: GameData, visibleNumberFormatter: Intl.NumberFormat, classById: (id: string) => GameData['classes']['classes'][number] | undefined, calculationIssue: (error: unknown) => string) {
   const innerwearOrder = new Map(data.innerwear.slots.map((slot, index) => [`innerwear:${slot.id}`, index]));
-  return (state: Readonly<LoadoutState>, baseline: Readonly<LoadoutState> | null, currentEvaluation: Evaluation, baselineEvaluation: Evaluation | null, contents?: Map<string, StatCardContent>): string => {
+  const metadata = new Map(data.attributes.attributes.map(entry => [entry.key, entry]));
+  // 只保留上次標題使用的數字與文字。總值相同時來源仍可能不同，明細永遠讀本次結果。
+  const summaries = new Map<string, {
+    total: number; delta: number | null; cap?: number; rawA?: number; rawB?: number;
+    deltaText: string; summary: string;
+  }>();
+  return (state: Readonly<LoadoutState>, baseline: Readonly<LoadoutState> | null, currentEvaluation: Evaluation, baselineEvaluation: Evaluation | null, contents?: Map<string, StatCardContent>, update?: { only: 'combat:critRate' } | { layout: string[] }): string => {
     const card = (key: string, summary: string, body: () => string, classes = 'stat') => {
-      // In the interactive view only a change of card structure replaces the list.
-      contents?.set(key, { summary, body });
-      return `<details class="${classes}" data-disclosure-key="${h(key)}"><summary>${contents ? '' : summary}</summary><div class="stat-details">${contents ? '' : body()}</div></details>`;
+      const content = { key, classes, summary, body };
+      contents?.set(key, content);
+      return content;
     };
+    const cardHtml = ({ key, classes, summary, body }: StatCardContent) =>
+      `<details class="${classes}" data-disclosure-key="${h(key)}"><summary>${summary}</summary><div class="stat-details">${contents ? '' : body()}</div></details>`;
     const current = currentEvaluation.attributes!;
     const before = baselineEvaluation?.attributes ?? null;
     const currentDamage = currentEvaluation.damage;
@@ -45,13 +55,6 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
       : 0;
     const attackKey = currentClass?.attackType === 'physical' ? 'physicalAttack' : 'magicalAttack';
     const baselineAttackKey = baselineClass?.attackType === 'physical' ? 'physicalAttack' : 'magicalAttack';
-    const visibleStats = Object.entries(current.stats)
-      .filter(([key]) => !['physicalAttack', 'magicalAttack', 'critRatePct', 'extremizationPct', 'strongerPct', 'heatPct'].includes(key))
-      .map(([key, stat]) => ({ key, stat, previousStat: before?.stats[key] }));
-    const attackStat = current.stats[attackKey];
-    if (attackStat) {
-      visibleStats.unshift({ key: 'attackPower', stat: attackStat, previousStat: before?.stats[baselineAttackKey] });
-    }
     const percentFormat = (value: number) => visibleNumberFormatter.format(value);
     const signedDelta = (value: number, format: (value: number) => string, suffix = '') => { const magnitude = format(Math.abs(value)); return magnitude === format(0) ? '' : (value > 0 ? '+' : '−') + magnitude + suffix; };
     const overflowAmount = (raw: number, cap: number, unit: string) => {
@@ -93,7 +96,8 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
           return `<p class="stat-detail-heading">角色屬性來源</p>${baseRows || '<p class="stat-source-empty">目前沒有額外屬性來源</p>'}<p class="stat-average">角色屬性合計 ${fmt(rate.baseRawStatPct)}%</p>${classRows ? `<p class="stat-detail-heading">遞減來源</p>${classRows}` : ''}<p class="stat-average">遞減前 ${fmt(rate.rawStatPct)}% → 遞減後 ${fmt(rate.tierRate * 100)}%</p>${multiplierRows ? `<p class="stat-detail-heading">乘算來源</p>${multiplierRows}<p class="stat-average">乘算合計 ×${fmt(rate.multiplierProduct)}</p>` : ''}${nonDiminishingRows ? `<p class="stat-detail-heading">非遞減來源</p>${nonDiminishingRows}` : ''}${finalAdjustment}<p class="stat-average">上限前 ${fmt(rate.valueBeforeUpperCap * 100)}% → 實戰 ${fmt(rate.finalRate * 100)}%</p>`;
         });
     };
-    const combatRateCards = `<div class="combat-rate-pair">${combatRateCard('實戰致命一擊機率', 'critRate', 'critRatePct')}${combatRateCard('實戰極大化', 'extremization', 'extremizationPct')}</div>`;
+    const critRateCard = combatRateCard('實戰致命一擊機率', 'critRate', 'critRatePct');
+    if (update && 'only' in update) return contents ? '' : cardHtml(critRateCard);
     const conditionalDamageCard = (label: string, valuePct: number, sources: readonly { sourceId: string; valuePct: number }[], previousValuePct: number | undefined) => {
       const delta = previousValuePct === undefined ? null : valuePct - previousValuePct;
       const deltaText = delta === null ? '' : signedDelta(delta, percentFormat, '%');
@@ -105,7 +109,6 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
         'stat conditional-stat');
     };
     const baselineConditionalDamage = baselineDamage?.result.attributes.conditionalDamage;
-    const conditionalDamageCards = '<div class="conditional-damage-pair">' + conditionalDamageCard('強者（Boss 體力 > 50%）', current.conditionalDamage.strongerPct, current.conditionalDamage.strongerSources, baselineConditionalDamage?.strongerPct) + conditionalDamageCard('排熱（Boss 體力 ≤ 50%）', current.conditionalDamage.heatPct, current.conditionalDamage.heatSources, baselineConditionalDamage?.heatPct) + '</div>';
     const multiplicativeDeltaValue = currentDamage && baselineDamage
       ? currentDamage.result.generalMultiplicativeDamage.value - baselineDamage.result.generalMultiplicativeDamage.value
       : null;
@@ -134,8 +137,9 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
         ? productSourceRows('generalMultiplicativeDamage')
         : '<p class="stat-source-empty">目前沒有額外乘算來源</p>'}<p class="stat-average">乘算效果總倍率${productAverageLabel} ×${fmt(currentDamage.result.generalMultiplicativeDamage.value)}</p>`)
       : `<div class="stat"><p>乘算效果</p><strong>待補輸入</strong><small class="input-hint">${h(calculationIssue(damageCalculationError))}</small></div>`;
-    const renderStatCard = ({ key, stat, previousStat }: (typeof visibleStats)[number]) => {
-      const meta = data.attributes.attributes.find(entry => entry.key === key);
+    type Stat = typeof current.stats[string];
+    const renderStatCard = (key: string, stat: Stat, previousStat?: Stat) => {
+      const meta = metadata.get(key);
       const isPercent = meta?.unit === 'percent';
       const isCritDamage = key === 'critDamagePct';
       const currentSupplement = isCritDamage ? critDamageSupplement(currentDamage) : 0;
@@ -143,26 +147,35 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
       const displayTotal = stat.finalTotal + currentSupplement;
       const previous = (previousStat?.finalTotal ?? 0) + previousSupplement;
       const delta = before && (!isCritDamage || (currentDamage && baselineDamage)) ? displayTotal - previous : null;
-      const deltaText = delta === null ? '' : signedDelta(delta, isPercent ? percentFormat : fmt, isPercent ? '%' : '');
-      const deltaBadge = deltaText ? '<small class="' + (delta !== null && delta > 0 ? 'positive' : 'negative') + '">' + deltaText + '</small>' : '';
-      const shownName = key === 'attackPower' ? '攻擊力' : meta?.name ?? key;
       const capDetails = stat.cap !== undefined && isLowerwearAveraging() ? capLowerwearTotals(stat, stat.cap) : null;
       const unit = isPercent ? '%' : '';
-      let attributeCapWarning = '';
-      if (capDetails) {
-        const overflowA = overflowAmount(capDetails.rawA, capDetails.effectiveA, unit);
-        const overflowB = overflowAmount(capDetails.rawB, capDetails.effectiveB, unit);
-        if (overflowA || overflowB) {
-          const message = overflowA && overflowB ? '兩件皆超出上限'
-            : overflowA ? '下衣超出上限' : '強/排褲超出上限';
-          const amounts = [overflowA, overflowB].filter(Boolean);
-          attributeCapWarning = `<small class="cap-overflow" role="status">${message} ${[...new Set(amounts)].join('／')}</small>`;
+      const rawA = capDetails?.rawA ?? (stat.cap === undefined ? undefined : stat.totalBeforeCap);
+      const rawB = capDetails?.rawB;
+      let cached = summaries.get(key);
+      if (!cached || !Object.is(cached.total, displayTotal) || cached.delta !== delta
+          || cached.cap !== stat.cap || cached.rawA !== rawA || cached.rawB !== rawB) {
+        const deltaText = delta === null ? '' : signedDelta(delta, isPercent ? percentFormat : fmt, unit);
+        const deltaBadge = deltaText ? '<small class="' + (delta !== null && delta > 0 ? 'positive' : 'negative') + '">' + deltaText + '</small>' : '';
+        const shownName = key === 'attackPower' ? '攻擊力' : meta?.name ?? key;
+        let attributeCapWarning = '';
+        if (capDetails) {
+          const overflowA = overflowAmount(capDetails.rawA, capDetails.effectiveA, unit);
+          const overflowB = overflowAmount(capDetails.rawB, capDetails.effectiveB, unit);
+          if (overflowA || overflowB) {
+            const message = overflowA && overflowB ? '兩件皆超出上限'
+              : overflowA ? '下衣超出上限' : '強/排褲超出上限';
+            const amounts = [overflowA, overflowB].filter(Boolean);
+            attributeCapWarning = `<small class="cap-overflow" role="status">${message} ${[...new Set(amounts)].join('／')}</small>`;
+          }
+        } else if (stat.cap !== undefined) {
+          attributeCapWarning = capWarning(stat.totalBeforeCap, stat.cap, unit);
         }
-      } else if (stat.cap !== undefined) {
-        attributeCapWarning = capWarning(stat.totalBeforeCap, stat.cap, unit);
+        const summary = `<span>${h(shownName)}</span><strong>${fmt(displayTotal)}${unit}</strong>${summaryIndicators(attributeCapWarning, deltaBadge)}`;
+        cached = { total: displayTotal, delta, cap: stat.cap, rawA, rawB, deltaText, summary };
+        summaries.set(key, cached);
       }
-      return card(`stat:${key}`,
-        `<span>${h(shownName)}</span><strong>${fmt(displayTotal)}${isPercent ? '%' : ''}</strong>${summaryIndicators(attributeCapWarning, deltaBadge)}`,
+      const { summary, deltaText } = cached;
+      return card(`stat:${key}`, summary,
         () => {
           const relativeDeltaText = delta === null || previous === 0 ? '' : signedDelta(delta / previous * 100, percentFormat, '%');
           const comparison = delta === null ? '' : !deltaText ? '<p>與基準配置相同。</p>' : '<p>基準 ' + fmt(previous) + (isPercent ? '%' : '') + ' → 目前 ' + fmt(displayTotal) + (isPercent ? '%' : '') + '；差異 ' + deltaText + (relativeDeltaText ? '；相對變化 ' + relativeDeltaText : '') + '</p>';
@@ -239,17 +252,29 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
       <p class="input-hint">右冰裝備、生效套效、共鳴、聖獸頭飾及賦靈錄的冷卻減少詞條加總，上限 ${cooldownCap}%，不計入傷害。</p>
       ${rows || '<p class="stat-source-empty">目前沒有額外屬性來源</p>'}${capBreakdown}${comparison}`;
         });
-    const cards = new Map(visibleStats.map(entry => [entry.key, renderStatCard(entry)]));
+    const stat = (key: string, source = key, previous = key) =>
+      current.stats[source] ? renderStatCard(key, current.stats[source], before?.stats[previous]) : '';
     const ordered = [
-      cards.get('attackPower'), cards.get('attackLevel'), cards.get('doubleAttackPct'),
-      cards.get('strongSkillDamagePct'), cards.get('transcendenceSkillDamagePct'), cards.get('allSkillDamagePct'),
-      cards.get('critDamagePct'), cards.get('bossDamagePct'), cards.get('defenseIgnorePct'),
-      cards.get('polarizationPct'), cards.get('bleedDamagePct'), cards.get('skillTypeAttackPct'),
-      conditionalDamageCards, cards.get('fullHealthKillDamagePct'),
-      cards.get('adaptabilityPct'), cards.get('superAdaptabilityPct'), multiplicativeEffectCard,
-      cards.get('cooldownResetPct'), reductionCard, combatRateCards,
+      stat('attackPower', attackKey, baselineAttackKey), stat('attackLevel'), stat('doubleAttackPct'),
+      stat('strongSkillDamagePct'), stat('transcendenceSkillDamagePct'), stat('allSkillDamagePct'),
+      stat('critDamagePct'), stat('bossDamagePct'), stat('defenseIgnorePct'),
+      stat('polarizationPct'), stat('bleedDamagePct'), stat('skillTypeAttackPct'),
+      '<div class="conditional-damage-pair">',
+      conditionalDamageCard('強者（Boss 體力 > 50%）', current.conditionalDamage.strongerPct, current.conditionalDamage.strongerSources, baselineConditionalDamage?.strongerPct),
+      conditionalDamageCard('排熱（Boss 體力 ≤ 50%）', current.conditionalDamage.heatPct, current.conditionalDamage.heatSources, baselineConditionalDamage?.heatPct),
+      '</div>', stat('fullHealthKillDamagePct'),
+      stat('adaptabilityPct'), stat('superAdaptabilityPct'), multiplicativeEffectCard,
+      stat('cooldownResetPct'), reductionCard,
+      '<div class="combat-rate-pair">', critRateCard, combatRateCard('實戰極大化', 'extremization', 'extremizationPct'), '</div>',
     ];
-    return `<div class="stat-list">${ordered.join('')}</div>`;
+    // 卡片順序與待補輸入訊息都相同時，沿用原節點，省去整份清單的 HTML。
+    if (update) {
+      const { layout } = update;
+      const parts = ordered.map(item => typeof item === 'string' ? item : item.key);
+      if (layout.length === parts.length && parts.every((part, i) => part === layout[i])) return '';
+      update.layout = parts;
+    }
+    return `<div class="stat-list">${ordered.map(item => typeof item === 'string' ? item : cardHtml(item)).join('')}</div>`;
   };
 }
 
@@ -273,12 +298,15 @@ export function renderDamageFormula(result: NonNullable<ReturnType<typeof projec
   const configurationDetails = result.lowerwearConfigurations
     ? result.lowerwearConfigurations.map(({ configuration, result: variant }) => `<p>${configuration === 'lowerwearA' ? '下衣配置' : '強/排褲配置'}：乘算傷害 ×${fmt(variant.generalMultiplicativeDamage.value)}，最終傷害 ${finalDamageFormat(variant.finalDamage.finalDamage)}</p>`).join('')
       + '<p>兩套配置分別套用勳章加成後，最終傷害取平均。</p>' : '';
-  const skillWeighting = result.finalDamage.skillDamageWeighting;
-  const skillWeightingText = `超越 ${fmt(skillWeighting.transcendenceSharePct)}% ×${fmt(skillWeighting.transcendenceFactor)} + 強烈 ${fmt(skillWeighting.strongSharePct)}% ×${fmt(skillWeighting.strongFactor)} = ×${fmt(skillWeighting.combinedFactor)}`;
+  const skillWeightingText = weightingText(result);
   return `<details class="formula-detail" data-disclosure-key="formula-detail"${formulaWasOpen ? ' open' : ''}><summary>展開傷害計算明細</summary><p>強烈／超越技傷加權：${h(skillWeightingText)}</p><p>致命傷害被動：${fmt(result.classCritDamagePassivePct)}%　乘算暴傷增幅${productAverageLabel}：+${fmt(result.multiplicativeCritDamage.value * 100)}%</p><p>乘算暴傷計算：${h(critDamageCalculation)}</p><p>乘算暴傷來源：${h(critDamageMultiplier)}</p><p>爆擊乘算來源：${h(rateSources(result.combatRates.critRate.multipliers))}</p><p>極大乘算來源：${h(rateSources(result.combatRates.extremization.multipliers))}</p><p>乘算傷害${productAverageLabel}：${fmt(result.generalMultiplicativeDamage.value)} 倍　強者／排熱因子：${fmt(result.finalDamage.conditionalFactor)}</p>${configurationDetails}${defenseLines(result).map(line => `<p>${line}</p>`).join('')}</details>`;
 }
 
 type DamageResult = ReturnType<typeof projectDamage>['result'];
+
+function weightingText({ finalDamage: { skillDamageWeighting: share } }: DamageResult) {
+  return `超越 ${fmt(share.transcendenceSharePct)}% ×${fmt(share.transcendenceFactor)} + 強烈 ${fmt(share.strongSharePct)}% ×${fmt(share.strongFactor)} = ×${fmt(share.combinedFactor)}`;
+}
 
 function defenseLines({ finalDamage }: DamageResult) {
   const context = finalDamage.defenseContext;
@@ -292,8 +320,9 @@ function defenseLines({ finalDamage }: DamageResult) {
   return lines;
 }
 
-/** Only the configuration damage numbers and the final defense paragraphs can change. */
-export function updateFormulaDefense(details: HTMLDetailsElement, result: DamageResult, formatter: Intl.NumberFormat, hadContext: boolean) {
+/** Keep the open formula and all equipment source descriptions intact. */
+export function updateBattleFormula(details: HTMLDetailsElement, result: DamageResult, formatter: Intl.NumberFormat, hadContext: boolean, shareChanged: boolean) {
+  if (shareChanged) details.querySelector('p')!.textContent = '強烈／超越技傷加權：' + weightingText(result);
   const variants = result.lowerwearConfigurations;
   if (variants) {
     const numbers = details.querySelectorAll('.damage-integer');

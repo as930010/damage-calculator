@@ -36,6 +36,7 @@ async function productionPage({ reader, search = '' } = {}) {
   const manifest = JSON.parse(await readFile(join(root, 'site-dist/asset-manifest.json'), 'utf8'));
   const html = await readFile(join(root, 'site-dist/index.html'), 'utf8');
   const dom = new JSDOM(html, { url: 'https://production.test/damage-calculator/' + search, pretendToBeVisual: true });
+  const workbench = dom.window.document.getElementById('workbench-template').content.querySelector('.workbench');
   dom.window.localStorage.setItem('dab-loadout-v1', JSON.stringify(sample));
   dom.window.localStorage.setItem('dab-baseline-v1', JSON.stringify(sample));
   const blobs = [], requests = [];
@@ -58,7 +59,7 @@ async function productionPage({ reader, search = '' } = {}) {
   await runtime.load('site-dist/' + manifest.entry);
   await waitFor(() => dom.window.document.querySelector('#damage-result')?.textContent.trim(), 'production main initializes');
   assert.equal(dom.window.document.querySelector('.error-card'), null);
-  const page = { dom, runtime, requests, manifest, blobs, close: () => dom.window.close(),
+  const page = { dom, runtime, requests, manifest, blobs, workbench, close: () => dom.window.close(),
     readState: () => JSON.parse(dom.window.localStorage.getItem('dab-loadout-v1')) };
   page.exportJson = async (doubleClick = false) => {
     const before = blobs.length;
@@ -93,6 +94,10 @@ test('production result shortcuts address unique focusable destinations', async 
   ];
   const staticWindows = [];
   try {
+    const document = page.dom.window.document;
+    assert.equal(document.querySelector('#app > .workbench'), page.workbench);
+    assert.equal(document.querySelector('#workbench-template, .loading-card'), null);
+    assert.match(document.getElementById('right-ice-limit').textContent, /^最多選擇 \d+ 套$/);
     for (const [route, target, label] of [
       ['ice-optimizer', '#optimizer-result-region', '查看搜尋結果'],
       ['transformation-score', '#configuration-rating', '查看評分'],
@@ -275,6 +280,47 @@ test('Buff production skill failure is retryable and does not disable core calcu
   } finally { page.close(); }
 });
 
+test('score without a draft keeps defense totals live and mounts the controls only when opened', async () => {
+  const html = await readFile(join(root, 'site-dist/transformation-score/index.html'), 'utf8');
+  const base = 'https://production.test/damage-calculator/';
+  for (const open of [false, true]) {
+    const dom = new JSDOM(html, { url: base + 'transformation-score/' });
+    const { document, localStorage, StorageEvent, Event } = dom.window;
+    try {
+      localStorage.setItem('damage-calculator.disclosures.v1', JSON.stringify({ 'battle-defense-context': open }));
+      const runtime = await createRuntime({ dom, instrument: false, globals: { Option: dom.window.Option } });
+      await runtime.load('site-dist/' + document.querySelector('script[type="module"][src]').src.slice(base.length));
+      const panel = document.querySelector('.battle-defense');
+      const summary = panel.querySelector('summary');
+      assert.equal(panel.open, open);
+      assert.equal(!!panel.querySelector('.defense-body'), open);
+      const key = 'damage-calculator.battle-defense.v1';
+      localStorage.setItem(key, JSON.stringify({ schemaVersion: 2, mode: 'manual', manualPercentage: '32', sources: [] }));
+      dom.window.dispatchEvent(new StorageEvent('storage', { key }));
+      assert.equal(summary.querySelectorAll('strong')[1].textContent, '32%');
+      if (!open) {
+        assert.equal(panel.querySelector('input'), null);
+        summary.focus();
+        summary.click();
+        await waitFor(() => panel.querySelector('[data-defense-manual]'), 'open defense controls');
+        assert.equal(document.activeElement, summary);
+      }
+      const input = panel.querySelector('[data-defense-manual]');
+      assert.equal(input.value, '32');
+      assert.equal(panel.querySelectorAll('.defense-totals dd')[1].textContent, '32%');
+      input.value = '45';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      assert.equal(summary.querySelectorAll('strong')[1].textContent, '45%');
+      panel.open = false;
+      panel.open = true;
+      panel.dispatchEvent(new Event('toggle'));
+      assert.equal(panel.querySelector('[data-defense-manual]'), input);
+      assert.equal(panel.querySelectorAll('.defense-body').length, 1);
+      assert.equal(localStorage.getItem('dab-loadout-v1'), null);
+    } finally { dom.window.close(); }
+  }
+});
+
 test('production transformation score follows the active loadout and keeps simulations read-only', async () => {
   const dir = join(root, 'site-dist');
   const html = await readFile(join(dir, 'transformation-score/index.html'), 'utf8');
@@ -296,7 +342,7 @@ test('production transformation score follows the active loadout and keeps simul
         return { ok: true, json: async () => JSON.parse(await readFile(join(dir, asset.href.slice(base.length)), 'utf8')) };
       },
     } });
-    const entry = document.querySelector('script[type="module"]').src.slice(base.length);
+    const entry = document.querySelector('script[type="module"][src]').src.slice(base.length);
     await runtime.load('site-dist/' + entry);
     await waitFor(() => workspace.hidden, 'a saved comparison baseline alone cannot be scored');
     assert.equal(requests, 0);

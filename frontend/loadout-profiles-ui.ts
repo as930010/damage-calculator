@@ -1,7 +1,7 @@
 import { bossDefenseCutoff, migrateBossDefense } from '../features/buff-simulator/frontend/boss-defense-migration.ts';
-import { LoadoutProfiles, exportProfileBackup, exportNamedProfile, readProfileArchive, profileBackupLimit, profilesKey,
-  type ProfileResult, type SavedLoadoutProfile } from './loadout-profiles.ts';
-import { parseArchiveJson } from './loadout-archive.ts';
+import { LoadoutProfiles, exportProfileBackup, exportNamedProfile, profileBackupLimit, profilesKey,
+  type ProfileResult, type SavedLoadoutProfile } from './profile-store.ts';
+import { parseArchiveJson } from './loadout-archive-format.ts';
 import { ProfileDraft, affectsProfileDraft } from './profile-draft.ts';
 import type { ImportedLoadout } from './loadout-transfer.ts';
 import type { LoadoutState } from './state.ts';
@@ -9,7 +9,7 @@ import type { LoadoutState } from './state.ts';
 type Working = {loadout: LoadoutState; baseline: LoadoutState | null};
 type Options = {root: HTMLElement; mobileTransferActions: HTMLElement; draft: ProfileDraft; readOnly: boolean; working: () => Working;
   readLoadout: (archive: Record<string, unknown>) => Promise<ImportedLoadout>;
-  exportDraft: (snapshot: LoadoutState) => Promise<string>;
+  loadTransfer: () => Promise<typeof import('./loadout-transfer.ts')>;
   applyImport: (loadout: LoadoutState, baseline: LoadoutState | null) => void;
   validate: (profile: Pick<SavedLoadoutProfile, 'loadout' | 'baseline'>) => void | Promise<void>; apply: (profile: SavedLoadoutProfile) => void};
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
@@ -97,38 +97,67 @@ export function mountProfileManager(options: Options) {
     panel.setAttribute('aria-busy', String(value));
     updateControls(draft.profileId ?? '');
   }
-  let listKey = '';
   let managedId = '';
   const targetActions: HTMLButtonElement[] = [];
   function updateControls(activeId: string) {
     const disabled = busy || readOnly || !loaded;
-    panel.querySelectorAll('button').forEach(button => { button.disabled = disabled; });
+    panel.querySelectorAll('button').forEach(button => {
+      if (button.disabled !== disabled) button.disabled = disabled;
+    });
     importButton.disabled = (busy && !pendingImport) || (!readOnly && !loaded);
     mobileImport.disabled = importButton.disabled;
     mobileExport.disabled = busy;
     rescue.disabled = busy || !!rescue.hidden;
     for (const button of targetActions) button.disabled = disabled || !managedId;
-    for (const button of chips.querySelectorAll('button')) {
-      button.setAttribute('aria-pressed', String(button.dataset.profileId === activeId));
-    }
-    for (const button of targets.querySelectorAll('button')) {
-      button.setAttribute('aria-pressed', String(button.dataset.manageId === managedId));
-    }
+    markSelected(chips, 'profileId', activeId);
+    if (!controls.hidden) markSelected(targets, 'manageId', managedId);
   }
 
-  function findChip(list: HTMLElement, key: 'profileId' | 'manageId', id: string | undefined) {
-    return Array.from(list.querySelectorAll('button')).find(button => button.dataset[key] === id);
+  type ChipKey = 'profileId' | 'manageId';
+  function markSelected(list: HTMLElement, key: ChipKey, id: string) {
+    for (const button of list.querySelectorAll('button')) {
+      const pressed = String(button.dataset[key] === id);
+      if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
+    }
+  }
+  function findChip(list: HTMLElement, key: ChipKey, id: string | undefined) {
+    for (const button of list.querySelectorAll('button')) if (button.dataset[key] === id) return button;
   }
 
   type ProfileLabel = Pick<SavedLoadoutProfile, 'id' | 'name'>;
-  function makeChip(profile: ProfileLabel) {
-    const chip = element('button', undefined, 'profile-chip');
-    chip.type = 'button';
-    chip.title = profile.name;
-    chip.append(element('span', profile.name, 'profile-chip-label'));
-    return chip;
-  }
   let listed: ProfileLabel[] = [];
+  // 配置名稱可以改，按鈕以永久 ID 對應，讓沒有變動的按鈕保留焦點。
+  function syncChips(list: HTMLElement, key: ChipKey) {
+    const existing = new Map<string, HTMLButtonElement>();
+    if (list.childElementCount) {
+      const ids = new Set(listed.map(entry => entry.id));
+      for (const chip of list.querySelectorAll('button')) {
+        const id = chip.dataset[key]!;
+        if (ids.has(id)) existing.set(id, chip);
+        else chip.remove();
+      }
+    }
+    let next = list.firstElementChild;
+    for (const { id, name } of listed) {
+      let chip = existing.get(id);
+      if (!chip) {
+        chip = element('button', undefined, 'profile-chip');
+        chip.type = 'button';
+        chip.dataset[key] = id;
+        chip.append(element('span', name, 'profile-chip-label'));
+        chip.title = name;
+        chip.addEventListener('click', key === 'profileId' ? run(() => switchTo(id)) : () => {
+          managedId = id;
+          markSelected(targets, 'manageId', id);
+        });
+      } else if (chip.title !== name) {
+        chip.title = name;
+        chip.firstElementChild!.textContent = name;
+      }
+      if (chip === next) next = chip.nextElementSibling;
+      else list.insertBefore(chip, next);
+    }
+  }
   const active = (source = library) => {
     if (!draft.profileId) return undefined;
     const result = source.getProfile(draft.profileId);
@@ -155,34 +184,18 @@ export function mountProfileManager(options: Options) {
   }
 
   // Only library operations can change the choices. Editing the draft just refreshes its badge.
-  function syncList() {
-    listed = unwrap(library.listProfiles());
-    const key = JSON.stringify(listed);
+  function syncList(entries = unwrap(library.listProfiles())) {
     const focused = document.activeElement as HTMLElement | null;
-    if (key !== listKey) {
-      chips.replaceChildren();
-      targets.replaceChildren();
-      for (const entry of listed) {
-        const chip = makeChip(entry);
-        chip.dataset.profileId = entry.id;
-        chip.addEventListener('click', run(() => switchTo(entry.id)));
-        chips.append(chip);
-
-        const target = makeChip(entry);
-        target.dataset.manageId = entry.id;
-        target.addEventListener('click', () => {
-          managedId = entry.id;
-          updateControls(draft.profileId ?? '');
-        });
-        targets.append(target);
-      }
-      listKey = key;
+    if (entries.length !== listed.length || entries.some(({ id, name }, i) => listed[i].id !== id || listed[i].name !== name)) {
+      listed = entries;
+      syncChips(chips, 'profileId');
+      if (!controls.hidden) syncChips(targets, 'manageId');
     }
     if (!listed.some(entry => entry.id === managedId)) managedId = draft.profileId ?? listed[0]?.id ?? '';
     empty.hidden = listed.length > 0;
     targetHeading.hidden = !listed.length;
     updateControls(draft.profileId ?? '');
-    if (focused && !focused.isConnected) restoreFocus(focused);
+    if (focused && focused !== document.activeElement && focused !== document.body) restoreFocus(focused);
   }
 
   function restoreFocus(previous: HTMLElement) {
@@ -291,9 +304,10 @@ export function mountProfileManager(options: Options) {
     manageToggle.setAttribute('aria-expanded', String(!controls.hidden));
     if (!controls.hidden) {
       managedId = draft.profileId ?? managedId;
+      syncChips(targets, 'manageId');
       updateControls(draft.profileId ?? '');
       (findChip(targets, 'manageId', managedId) ?? manageToggle).focus();
-    }
+    } else targets.replaceChildren();
   });
   controls.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || busy) return;
@@ -327,8 +341,9 @@ export function mountProfileManager(options: Options) {
   rescue.hidden = true;
   async function exportCurrent(name: string, report: (text: string) => void) {
     try {
-      const json = await options.exportDraft(structuredClone(working().loadout));
-      download(json, name);
+      const snapshot = structuredClone(working().loadout);
+      const { exportWorkingLoadout } = await options.loadTransfer();
+      download(exportWorkingLoadout(snapshot), name);
       report(`已匯出${name}，不含比較基準。`);
     } catch (error) {
       report('匯出失敗：' + (error instanceof Error ? error.message : '請重試。'));
@@ -461,6 +476,8 @@ export function mountProfileManager(options: Options) {
     const single = archive.format === 'damage-calculator-profile';
     if (!single && archive.format !== 'damage-calculator-profiles') throw Error('不支援的配置檔案格式。');
     if (readOnly && !single) throw Error('範例模式無法匯入整個配置庫。');
+    const { readProfileArchive } = await options.loadTransfer();
+    if (signal.aborted) return;
     const store = readProfileArchive(archive);
     for (const profile of store.profiles) {
       try { await options.validate(profile); }
@@ -530,11 +547,19 @@ export function mountProfileManager(options: Options) {
       }
     }
   });
-  const initial=library.load();
-  if(initial.ok){loaded=true;
-    if(!readOnly&&draft.profileId&&!active()){const w=working();draft.write(w.loadout,w.baseline,null);draft.profileId=null;notify('原關聯配置已不存在；已保留草稿，顯示為未命名配置。');}
-    else notify(readOnly?'驗算範例模式：可套用至當前配裝，不會保存。':draft.notice||'草稿自動保存；命名配置需手動儲存。');
-    syncList();
+  const initial = library.load();
+  if (initial.ok) {
+    loaded = true;
+    const entries = unwrap(library.listProfiles());
+    if (!readOnly && draft.profileId && !entries.some(entry => entry.id === draft.profileId)) {
+      const w = working();
+      draft.write(w.loadout, w.baseline, null);
+      draft.profileId = null;
+      notify('原關聯配置已不存在；已保留草稿，顯示為未命名配置。');
+    } else {
+      notify(readOnly ? '驗算範例模式：可套用至當前配裝，不會保存。' : draft.notice || '草稿自動保存；命名配置需手動儲存。');
+    }
+    syncList(entries);
     refresh();
   } else {
     enableRescue();

@@ -1,7 +1,12 @@
-(() => {
+(function mountThemePicker() {
   const preferences = document.siteThemePreferences;
+  const pending = document.querySelector('link[data-theme-style][media="not all"]');
+  if (pending && !preferences?.styleFailed) {
+    pending.addEventListener('load', mountThemePicker, { once: true });
+    return;
+  }
   delete document.siteThemePreferences;
-  if (!preferences) return;
+  if (!preferences || preferences.styleFailed) return;
   const { themes } = preferences;
   const header = document.querySelector('.site-header');
   if (!header) return;

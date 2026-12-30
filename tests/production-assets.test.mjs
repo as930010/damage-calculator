@@ -1,7 +1,7 @@
 import { readSitePage } from '../scripts/site-shell.mjs';
 import { loadThemes } from '../scripts/theme-resources.mjs';
 import { JSDOM } from 'jsdom';
-import { shareSimulatorCss, integrateThemes } from '../scripts/site-resources.mjs';
+import { preparePageResources, shareSimulatorCss, integrateThemes } from '../scripts/site-resources.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir, mkdtemp, rmdir } from 'node:fs/promises';
@@ -92,8 +92,14 @@ test('pages share one projection engine while search runs the engine only inside
     .filter(([, output]) => output.inputs['dist/features/ice-optimizer/frontend/search.js']?.bytesInOutput > 0)
     .map(([path]) => path.replace(/^site-dist\//, ''));
   assert.equal(search.length, 1);
-  const profiles = scriptsFor('loadout-profiles');
-  assert.ok(profiles.length);
+  const profiles = scriptsFor('profile-store');
+  const archive = scriptsFor('loadout-archive-format');
+  assert.ok(profiles.length && archive.length);
+  const startup = staticScripts(manifest.js, entries.main);
+  for (const path of [...profiles, ...archive]) assert.ok(startup.has(path), 'saved backups work offline');
+  for (const name of ['loadout-archive', 'loadout-profiles']) {
+    assert.deepEqual(scriptsFor(name), [manifest.transfer], name + ' loads only on demand');
+  }
   for (const [name, entry] of Object.entries(entries)) {
     const scripts = staticScripts(manifest.js, entry);
     assert.equal(scripts.has(engine[0]), name !== 'transformation-score' && name !== 'ice-optimizer', name);
@@ -254,6 +260,277 @@ test('production minification preserves complete raw calculation outputs for fix
   for (const input of [state, changed]) assert.deepEqual(optimized.projectDamage(data, input), original.projectDamage(data, input));
 });
 
+test('page styles keep their position; shared, conditional and URL-dependent CSS stay external', () => {
+  const sheets = {
+    shell: 'body{color:red}', small: '.panel{color:green}', external: 'b{background:url(./b.png)}',
+    print: 'body{color:black}', large: ' '.repeat(8193), unsafe: '/* </style> */',
+  };
+  const files = new Map(Object.entries(sheets).map(([id, css]) => [id + '.css', Buffer.from(css)]));
+  const manifest = { files: Object.fromEntries(files), css: [...files.keys()].map(path => ({ path })) };
+  const sheet = id => `<link rel="stylesheet" href="./${id}.css"${id === 'print' ? ' media="print"' : ''} />`;
+  files.set('index.html', Buffer.from('<head>' + Object.keys(sheets).map(sheet).join('') + '</head>'));
+  for (const page of ['ice-optimizer', 'transformation-score', 'buff-simulator']) {
+    files.set(page + '/index.html', Buffer.from('<head><link rel="stylesheet" href="../shell.css" /></head>'));
+  }
+  preparePageResources({ files, manifest });
+  const html = files.get('index.html').toString();
+  assert.ok(html.includes(sheet('shell') + '<style data-page-style>' + sheets.small + '</style>' + sheet('external')));
+  for (const id of Object.keys(sheets)) {
+    const path = id + '.css';
+    assert.equal(files.has(path), id !== 'small');
+    assert.equal(Object.hasOwn(manifest.files, path), id !== 'small');
+    assert.equal(manifest.css.some(item => item.path === path), id !== 'small');
+    assert.equal(html.includes(sheet(id)), id !== 'small');
+  }
+  assert.ok(!files.get('buff-simulator/index.html').toString().includes('small.css'));
+});
+
+test('tab prefetch warms documents on early idle, prioritizes the intended tab and fills missing resources once', async () => {
+  const base = 'https://example.test/damage-calculator/';
+  const pages = new Map();
+  for (const route of ['', 'ice-optimizer/', 'transformation-score/', 'buff-simulator/']) {
+    const html = await readFile(join(root, 'site-dist', route, 'index.html'), 'utf8');
+    const dom = new JSDOM(html, { url: base + route });
+    const doc = dom.window.document;
+    const scripts = [...doc.scripts];
+    const firstStyle = doc.querySelector('link[rel=stylesheet]');
+    const before = (first, second) => !!(first.compareDocumentPosition(second) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
+    const hints = doc.querySelectorAll('link[rel=modulepreload],link[rel=preload][as=fetch]');
+    const header = doc.querySelector('header.site-header');
+    assert.match(doc.head.querySelector('style[data-header-style]').textContent, /\.site-tabs/);
+    assert.ok(before(header, firstStyle));
+    const styleHints = [...doc.head.querySelectorAll('link[rel=preload][as=style]')];
+    const sheets = [...doc.querySelectorAll('link[rel=stylesheet]:not([disabled])')];
+    assert.deepEqual(styleHints.map(link => link.href), sheets.map(link => link.href));
+    for (const hint of hints) assert.ok(before(styleHints[0], hint) && before(hint, header));
+    for (const sheet of sheets) assert.ok(before(sheet, doc.querySelector('main')));
+    for (const style of doc.querySelectorAll('style[data-page-style]')) {
+      for (const hint of hints) assert.ok(before(hint, style));
+      for (const theme of doc.querySelectorAll('link[data-theme-sheet], link[rel=stylesheet][href*="/themes-"]')) assert.ok(before(style, theme));
+    }
+    const picker = doc.querySelector('script[defer][src*="themes-"]');
+    const entry = doc.querySelector('script[type="module"][src]');
+    const prefetch = doc.getElementById('tab-prefetch');
+    assert.ok(prefetch.hasAttribute('async') && before(prefetch, entry));
+    for (const hint of hints) assert.ok(before(hint, prefetch));
+    if (doc.querySelector('link[data-theme-sheet]')) assert.ok(before(scripts.find(script => script.textContent.includes('siteThemePreferences')), entry));
+    if (picker) assert.ok(before(entry, picker));
+    for (const script of scripts) {
+      if (before(styleHints[0], script)) {
+        assert.ok(script.defer || script.type === 'module' || script.type === 'speculationrules',
+          'scripts after CSS must allow HTML parsing to continue');
+      }
+    }
+    const links = doc.querySelectorAll('link[rel=modulepreload],link[rel=preload][as=fetch],link[rel=stylesheet]:not([disabled])');
+    pages.set(base + route, { html, required: new Set([...links].map(link => link.href)) });
+    dom.window.close();
+  }
+  for (const [url, { html, required }] of pages) {
+    const expected = new Set([...pages.keys()].filter(path => path !== url));
+    for (const page of pages.values()) for (const path of page.required) if (!required.has(path)) expected.add(path);
+    for (const mode of ['ordinary', 'draft', 'pointer', 'keyboard', 'saveData', '3g', 'hidden', 'slowTheme', 'earlyEntry']) {
+      const { window } = new JSDOM(html, { url, runScripts: 'outside-only', pretendToBeVisual: mode !== 'hidden' });
+      try {
+        const doc = window.document;
+        const links = () => [...doc.querySelectorAll('link[rel=prefetch]')].map(link => link.href);
+        let idle;
+        const runIdle = () => {
+          const callback = idle;
+          idle = undefined;
+          callback();
+        };
+        window.requestIdleCallback = fn => { assert.equal(idle, undefined); idle = fn; };
+        let ready = mode === 'draft' ? 'loading' : 'interactive';
+        Object.defineProperty(doc, 'readyState', { get: () => ready });
+        Object.defineProperty(window.navigator, 'connection', { value: { saveData: mode === 'saveData', effectiveType: mode } });
+        if (mode === 'draft') {
+          window.localStorage.setItem('dab-loadout-v1', '{}');
+          const startup = doc.querySelector('#loadout-preloads + script');
+          if (startup) window.eval(startup.textContent);
+        }
+        window.eval(doc.getElementById('tab-prefetch').textContent);
+        assert.deepEqual(links(), []);
+        const early = new Set();
+        // The first idle period can occur during parsing or while CSS is in flight.
+        const entry = doc.querySelector('script[type="module"][src]');
+        if (mode === 'earlyEntry') entry.dispatchEvent(new window.Event('load'));
+        if (!['ordinary', 'pointer', 'earlyEntry'].includes(mode)) {
+          runIdle();
+          if (mode === 'keyboard' || mode === 'draft' || mode === 'slowTheme') {
+            for (const page of pages.keys()) if (page !== url) early.add(page);
+          }
+          assert.deepEqual(links().sort(), [...early].sort(), mode);
+        }
+        if (mode === 'slowTheme' || mode === 'earlyEntry') {
+          if (mode === 'slowTheme') {
+            doc.querySelector('link[rel=stylesheet]').dispatchEvent(new window.Event('load'));
+            assert.equal(idle, undefined, 'styles alone must not start the full prefetch');
+            entry.dispatchEvent(new window.Event('load'));
+            assert.deepEqual(new Set(links()), early, 'wait for the next idle period');
+          }
+          runIdle();
+          assert.deepEqual(new Set(links()), expected, 'other tabs are ready to download before the theme picker');
+          assert.equal(links().length, expected.size);
+          ready = 'complete';
+          window.dispatchEvent(new window.Event('load'));
+          assert.equal(idle, undefined, 'page load must not schedule the same assets again');
+          continue;
+        }
+        if (mode !== 'ordinary' && mode !== 'draft') {
+          const hover = node => node.dispatchEvent(new window.Event('pointerover', { bubbles: true }));
+          hover(doc.querySelector('.site-tabs a[aria-current]'));
+          assert.deepEqual(new Set(links()), early);
+          const target = doc.querySelector('.site-tabs a:not([aria-current])');
+          if (mode === 'keyboard') target.focus();
+          else hover(target.querySelector('span'));
+          if (mode === 'pointer' || mode === 'keyboard') {
+            early.add(target.href);
+            for (const path of pages.get(target.href).required) if (!required.has(path)) early.add(path);
+          }
+          assert.deepEqual(new Set(links()), early, mode);
+          assert.equal(links().length, early.size, 'targeting a warm document must not queue it again');
+          doc.querySelectorAll('link[rel=prefetch]').forEach(link => link.dispatchEvent(new window.Event('load')));
+          hover(target);
+          assert.deepEqual(links(), [], 're-entering the same tab cannot queue it again');
+        }
+        const beforeLoad = links();
+        ready = 'complete';
+        window.dispatchEvent(new window.Event('load'));
+        assert.deepEqual(links(), beforeLoad);
+        if (mode === 'draft') doc.querySelectorAll('link[rel=prefetch]').forEach(link => link.dispatchEvent(new window.Event('load')));
+        if (mode === 'hidden') {
+          assert.deepEqual(links(), []);
+          Object.defineProperty(doc, 'visibilityState', { value: 'visible' });
+          doc.dispatchEvent(new window.Event('visibilitychange'));
+          assert.deepEqual(links(), []);
+        }
+        runIdle();
+        const paths = [...early, ...links()];
+        assert.equal(new Set(paths).size, paths.length);
+        if (mode === 'saveData' || mode === '3g') assert.deepEqual(paths, []);
+        else if (mode === 'draft') {
+          assert.equal(paths.some(path => path.includes('/ice-loadout-')), !doc.querySelector('#loadout-preloads'));
+          assert.ok(paths.every(path => expected.has(path) || path.includes('/ice-loadout-')));
+        } else assert.deepEqual(new Set(paths), expected, url);
+        doc.querySelectorAll('link[rel=prefetch]').forEach((link, i) => {
+          link.dispatchEvent(new window.Event(i % 2 ? 'error' : 'load'));
+        });
+        assert.deepEqual(links(), [], 'finished and failed hints are released');
+      } finally { window.close(); }
+    }
+  }
+});
+
+test('切頁只略過近期成功的預取，失敗、新檔、逾時及無法儲存時仍能下載', async t => {
+  const base = 'https://example.test/damage-calculator/';
+  const open = async (route, saved, elapsed = 0) => {
+    const html = await readFile(join(root, 'site-dist', route, 'index.html'), 'utf8');
+    const { window } = new JSDOM(html, { url: base + route, runScripts: 'outside-only', pretendToBeVisual: true });
+    t.after(() => window.close());
+    const doc = window.document;
+    Object.defineProperty(doc, 'readyState', { value: 'complete' });
+    window.requestIdleCallback = callback => callback();
+    window.Date.now = () => 1000000 + elapsed;
+    if (saved === false) Object.defineProperty(window, 'sessionStorage', { get() { throw Error('禁止讀取'); } });
+    else if (saved) for (const [name, value] of Object.entries(saved)) window.sessionStorage.setItem(name, value);
+    const preloaded = [...doc.querySelectorAll('link[rel=modulepreload], link[rel=preload]')];
+    window.performance.getEntriesByType = () => preloaded.map(link => ({ name: link.href, responseStatus: 200 }));
+    window.eval(doc.getElementById('tab-prefetch').textContent);
+    const hints = [...doc.querySelectorAll('link[rel=prefetch]')];
+    return { hints: hints.map(link => link.href), finish(failed) {
+      for (const link of hints) link.dispatchEvent(new window.Event(link.href === failed ? 'error' : 'load'));
+      assert.equal(doc.querySelectorAll('link[rel=prefetch]').length, 0);
+      assert.equal(window.localStorage.length, 0);
+      if (saved !== false) return { ...window.sessionStorage };
+    } };
+  };
+  const home = await open('');
+  const missed = home.hints.find(url => url.includes('/assets/transformation-score-') && url.endsWith('.js'));
+  assert.ok(missed);
+  const first = home.finish(missed);
+  const team = await open('buff-simulator/', first);
+  assert.deepEqual(team.hints, [missed]);
+  const complete = team.finish();
+  const again = await open('', complete);
+  assert.deepEqual(again.hints, []);
+  const changed = JSON.parse(JSON.stringify(complete).replace(new URL(missed).pathname, '/previous.js'));
+  assert.deepEqual((await open('', changed)).hints, [missed]);
+  assert.deepEqual((await open('', complete, 120001)).hints, home.hints);
+  const unavailable = await open('', false);
+  assert.deepEqual(unavailable.hints, home.hints);
+  unavailable.finish();
+});
+
+test('首次配裝在預取後才存入，指向評分頁時只補抓缺少的模組一次', async () => {
+  const home = await readFile(join(root, 'site-dist/index.html'), 'utf8');
+  for (const event of ['pointerenter', 'focus']) {
+    const { window } = new JSDOM(home, {
+      url: 'https://example.test/damage-calculator/', runScripts: 'outside-only', pretendToBeVisual: true,
+    });
+    try {
+      const doc = window.document;
+      const connection = { saveData: false };
+      Object.defineProperty(window.navigator, 'connection', { value: connection });
+      Object.defineProperty(doc, 'readyState', { value: 'complete' });
+      window.requestIdleCallback = callback => callback();
+      window.eval(doc.getElementById('tab-prefetch').textContent);
+      const hints = () => [...doc.querySelectorAll('link[rel=prefetch]')];
+      const score = doc.querySelector('.site-tabs a[href="./transformation-score/"]');
+      const visit = () => score.dispatchEvent(new window.Event(event));
+      assert.ok(hints().some(link => link.href === score.href));
+      assert.ok(!hints().some(link => link.href.includes('/ice-loadout-')));
+      for (const link of hints()) link.dispatchEvent(new window.Event('load'));
+      visit();
+      assert.equal(hints().length, 0);
+      window.localStorage.setItem('dab-loadout-v1', '{}');
+      connection.saveData = true;
+      visit();
+      assert.equal(hints().length, 0);
+      connection.saveData = false;
+      visit();
+      assert.equal(hints().length, 1);
+      assert.match(hints()[0].href, /\/ice-loadout-/);
+      hints()[0].dispatchEvent(new window.Event('load'));
+      visit();
+      assert.equal(hints().length, 0);
+    } finally { window.close(); }
+  }
+});
+
+test('只有上次展開技能參考時，才在直接開啟和切頁時提前讀取技能資料', async () => {
+  const base = 'https://example.test/damage-calculator/';
+  const key = 'buff-team-simulator.disclosures.v1';
+  const team = await readFile(join(root, 'site-dist/buff-simulator/index.html'), 'utf8');
+  const home = await readFile(join(root, 'site-dist/index.html'), 'utf8');
+  const source = JSDOM.fragment(team).querySelector('meta[name="skill-reference-url"]').content;
+  const target = new URL(source, base + 'buff-simulator/').href;
+  for (const direct of [true, false]) {
+    for (const raw of ['{"skillReferenceOpen":true}', '{"skillReferenceOpen":false}', '{"skillReferenceOpen":"true"}', '{', null]) {
+      const { window } = new JSDOM(direct ? team : home, {
+        url: direct ? base + 'buff-simulator/' : base, runScripts: 'outside-only', pretendToBeVisual: true,
+      });
+      try {
+        const doc = window.document;
+        if (raw === null) Object.defineProperty(window, 'localStorage', { get() { throw Error('禁止讀取'); } });
+        else window.localStorage.setItem(key, raw);
+        if (direct) {
+          const script = doc.querySelector('#skill-preloads + script');
+          window.eval(script.textContent);
+          window.eval(script.textContent);
+        } else {
+          window.requestIdleCallback = () => {};
+          window.eval(doc.getElementById('tab-prefetch').textContent);
+          doc.querySelector('.site-tabs a[href="./buff-simulator/"]').focus();
+        }
+        const links = [...doc.head.querySelectorAll(direct ? 'link[rel=preload][as=fetch][crossorigin]' : 'link[rel=prefetch]')];
+        const matches = links.filter(link => link.href === target);
+        assert.equal(matches.length, raw === '{"skillReferenceOpen":true}' ? 1 : 0);
+        if (direct && matches.length) assert.equal(matches[0].getAttribute('fetchpriority'), 'low');
+      } finally { window.close(); }
+    }
+  }
+});
+
 test('production manifest covers exact emitted files, both pages, and GitHub Pages subpath imports', async () => {
   const deployment = resolve(root, 'site-dist');
   const all = new Map();
@@ -384,6 +661,45 @@ async function integratedFixture(seasonal) {
   return main;
 }
 
+test('only the selected effect starts before base CSS and a later tab change wins when styles attach', async () => {
+  const site = await integratedFixture(true);
+  const key = 'damage-calculator-preview-theme';
+  shareSimulatorCss(site);
+  await integrateThemes(root, site, site.catalog);
+  for (const page of ['index.html', 'ice-optimizer/index.html', 'transformation-score/index.html', 'buff-simulator/index.html']) {
+    const html = site.files.get(page).toString();
+    const bootstrap = html.match(/<!-- theme-bootstrap:start --><script>([\s\S]*?)<\/script>/);
+    assert.ok(bootstrap.index < html.indexOf('rel="stylesheet"'));
+    for (const selected of ['original', 'seasonal']) {
+      const { window } = new JSDOM(html, { url: 'https://example.test/damage-calculator/' + page, runScripts: 'outside-only' });
+      try {
+        const doc = window.document;
+        const effect = doc.querySelector('link[data-theme-sheet]');
+        const next = effect.nextElementSibling;
+        assert.equal(doc.querySelector('script[blocking=render]'), null);
+        effect.remove(); // The parser has not reached this link yet.
+        window.localStorage.setItem(key, selected);
+        window.eval(bootstrap[1]);
+        assert.equal(doc.documentElement.hasAttribute('data-wait-theme'), selected === 'seasonal');
+        const urls = [...doc.querySelectorAll('link[rel=preload][as=style]')].map(link => link.href);
+        assert.deepEqual(urls, selected === 'seasonal' ? [effect.href] : []);
+        assert.ok(effect.href.startsWith('https://example.test/damage-calculator/assets/'));
+        if (selected === 'original') {
+          window.dispatchEvent(new window.StorageEvent('storage', { key, newValue: 'seasonal', storageArea: window.localStorage }));
+        }
+        next.before(effect);
+        doc.dispatchEvent(new window.Event('readystatechange'));
+        assert.equal(effect.media, 'all');
+        assert.equal(effect.getAttribute('blocking'), 'render');
+        assert.ok(!effect.hasAttribute('disabled'));
+        effect.dispatchEvent(new window.Event('error'));
+        assert.equal(doc.documentElement.hasAttribute('data-wait-theme'), false);
+        assert.equal(window.localStorage.getItem(key), selected);
+      } finally { window.close(); }
+    }
+  }
+});
+
 test('integrated themes survive optional seasonal resources and preserve shared URLs', async t => {
   for (const seasonal of [true, false]) await t.test(seasonal ? 'five themes' : 'four themes without seasonal CSS', async () => {
     const integrated = await integratedFixture(seasonal);
@@ -434,6 +750,43 @@ test('integrated themes survive optional seasonal resources and preserve shared 
   });
 });
 
+test('主題樣式未到時預設頁可用，自訂配色在成功或失敗後都會顯示', async t => {
+  const html = await readFile(join(root, 'site-dist/index.html'), 'utf8');
+  const script = html.match(/<script defer src="\.\/(assets\/themes-[^"]+\.js)"/)?.[1];
+  if (!script) return t.skip('未啟用主題');
+  const controller = await readFile(join(root, 'site-dist', script), 'utf8');
+  const catalog = await loadThemes(root);
+  for (const { id, group, effects } of catalog) {
+    for (const order of ['cached', 'late', 'failed']) {
+      const { window } = new JSDOM(html, { url: 'https://example.test/?preview-theme=' + id, runScripts: 'outside-only' });
+      try {
+        const doc = window.document;
+        const waiting = () => doc.documentElement.hasAttribute('data-wait-theme');
+        const hint = doc.querySelector('link[rel=preload][data-theme-style]');
+        const sheet = doc.querySelector('link[rel=stylesheet][data-theme-style]');
+        assert.equal(hint.href, sheet.href);
+        assert.equal(hint.media, '');
+        assert.equal(sheet.media, 'not all');
+        window.eval(html.match(/<!-- theme-bootstrap:start --><script>([\s\S]*?)<\/script>/)[1]);
+        hint.dispatchEvent(new window.Event('load'));
+        assert.equal(sheet.media, 'not all');
+        if (order === 'cached') sheet.dispatchEvent(new window.Event('load'));
+        doc.dispatchEvent(new window.Event('readystatechange'));
+        if (effects) doc.querySelector(`link[data-theme-sheet="${id}"]`).dispatchEvent(new window.Event('load'));
+        window.eval(controller);
+        if (order !== 'cached') {
+          assert.equal(waiting(), group === 'palette');
+          assert.equal(doc.querySelector('.theme-trigger'), null);
+          sheet.dispatchEvent(new window.Event(order === 'failed' ? 'error' : 'load'));
+        }
+        assert.equal(waiting(), false);
+        assert.equal(doc.querySelectorAll('.theme-trigger').length, order === 'failed' ? 0 : 1);
+        if (order !== 'failed') assert.equal(sheet.media, 'all');
+      } finally { window.close(); }
+    }
+  }
+});
+
 test('production pages load the installed themes only and keep base styling without scripts', async () => {
   const catalog = await loadThemes(root);
   const manifest = JSON.parse(await readFile(join(root, 'site-dist/asset-manifest.json')));
@@ -456,6 +809,7 @@ test('production pages load the installed themes only and keep base styling with
       dom.window.eval(html.match(/<!-- theme-bootstrap:start --><script>([\s\S]*?)<\/script>/)[1]);
       assert.equal(document.documentElement.dataset.siteTheme, catalog[0].id);
       assert.ok(sheets.every(sheet => sheet.media === (sheet.dataset.themeSheet === catalog[0].id ? 'all' : 'not all')));
+      document.querySelector('link[rel=stylesheet][data-theme-style]').dispatchEvent(new dom.window.Event('load'));
       dom.window.eval(await readFile(join(root, 'site-dist', script), 'utf8'));
       toggleThemeMenu(dom.window, 'open');
       assert.deepEqual([...document.querySelectorAll('.theme-card-name')].map(a => a.textContent), ['basic', 'palette'].flatMap(group => catalog.filter(t => t.group === group).map(t => t.name)));

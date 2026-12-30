@@ -16,8 +16,15 @@ function requireFinite(value: number, label: string): void {
   }
 }
 
-function validateRules(rules: readonly AttributeRule[]): Map<string, AttributeRule> {
-  const byKey = new Map<string, AttributeRule>();
+type StatSources = {
+  sharedSources?: EffectValueDetail[];
+  lowerwearA?: EffectValueDetail[];
+  lowerwearB?: EffectValueDetail[];
+};
+
+// 同一張表負責檢查屬性名稱與收集三組來源。沒有數值的部位不必建立清單。
+function indexRules(rules: readonly AttributeRule[], selected?: ReadonlySet<string>) {
+  const byKey = new Map<string, StatSources | null>();
   for (const rule of rules) {
     if (!rule.key.trim()) {
       throw new TypeError("Attribute rule keys must be non-empty strings.");
@@ -37,7 +44,8 @@ function validateRules(rules: readonly AttributeRule[]): Map<string, AttributeRu
         throw new TypeError(`${rule.key} cap must apply to characterTotal.`);
       }
     }
-    byKey.set(rule.key, rule);
+    // null 代表欄位合法，仍檢查每個來源，但這次不需要它的明細。
+    byKey.set(rule.key, selected && !selected.has(rule.key) ? null : {});
   }
   return byKey;
 }
@@ -45,34 +53,39 @@ function validateRules(rules: readonly AttributeRule[]): Map<string, AttributeRu
 // Append in source order while validating, so each stat needs only its own entries.
 function collectSources(
   sources: readonly StatContribution[],
-  rules: ReadonlyMap<string, AttributeRule>,
-  label: string,
-  onlyKey?: string,
-): Map<string, EffectValueDetail[]> {
-  const byKey = new Map<string, EffectValueDetail[]>();
+  byKey: ReadonlyMap<string, StatSources | null>,
+  label: keyof StatSources,
+): void {
   for (const source of sources) {
     if (!source.sourceId.trim()) {
       throw new TypeError(`${label} sourceId must be a non-empty string.`);
     }
     for (const key in source.stats) {
       if (!Object.hasOwn(source.stats, key)) continue;
-      if (!rules.has(key)) {
+      const bucket = byKey.get(key);
+      if (bucket === undefined) {
         throw new Error(`${label} source ${source.sourceId} uses unknown stat ${key}.`);
       }
       const valuePct = source.stats[key];
       if (!Number.isFinite(valuePct)) throw new TypeError(`${label}.${source.sourceId}.${key} must be a finite number.`);
-      if (onlyKey !== undefined && key !== onlyKey) continue;
+      if (bucket === null) continue;
       const detail = { sourceId: source.sourceId, valuePct };
-      const details = byKey.get(key);
+      const details = bucket[label];
       if (details) details.push(detail);
-      else byKey.set(key, [detail]);
+      else bucket[label] = [detail];
     }
   }
-  return byKey;
 }
 
 function sumDetails(details: readonly EffectValueDetail[]): number {
-  return details.reduce((sum, detail) => sum + detail.valuePct, 0);
+  let total = 0;
+  for (let i = 0; i < details.length; i++) total += details[i].valuePct;
+  return total;
+}
+
+function hasStats(stats: StatContribution['stats']) {
+  for (const key in stats) if (Object.hasOwn(stats, key)) return true;
+  return false;
 }
 
 /**
@@ -89,20 +102,26 @@ export interface PreparedCharacterAttributeInput {
 export function prepareCharacterAttributeInput(
   rules: readonly AttributeRule[],
   groups: SimulatorEquipmentContributionGroups,
+  characterBase?: StatContribution,
 ): PreparedCharacterAttributeInput {
   const stronger: EffectValueDetail[] = [];
   const heat: EffectValueDetail[] = [];
   const generalMultiplicativeEffects: ProductStatEffect[] = [];
   const multiplicativeCritDamageEffects: ProductStatEffect[] = [];
-  const removeConditionalStats = (sources: readonly StatContribution[]): StatContribution[] => {
+  const removeConditionalStats = (sources: readonly StatContribution[], base?: StatContribution): StatContribution[] => {
     const ordinary: StatContribution[] = [];
-    for (const source of sources) {
+    // 基礎屬性永遠排在裝備之前，與裝備使用相同的條件屬性分流規則。
+    if (base) append(base);
+    for (const source of sources) append(source);
+    return ordinary;
+
+    function append(source: StatContribution) {
       // Ordinary gear already has exactly the read-only stats needed by aggregation.
       const values = source.stats;
       if (!('strongerPct' in values || 'heatPct' in values ||
         'multiplicativeDamagePct' in values || 'multiplicativeCritDamagePct' in values)) {
-        if (Object.keys(values).length) ordinary.push(source);
-        continue;
+        if (hasStats(values)) ordinary.push(source);
+        return;
       }
       const {
         strongerPct,
@@ -119,15 +138,14 @@ export function prepareCharacterAttributeInput(
       if (multiplicativeCritDamagePct !== undefined) {
         multiplicativeCritDamageEffects.push({ sourceId: source.sourceId, valuePct: multiplicativeCritDamagePct });
       }
-      if (Object.keys(stats).length > 0) ordinary.push({ sourceId: source.sourceId, stats });
+      if (hasStats(stats)) ordinary.push({ sourceId: source.sourceId, stats });
     }
-    return ordinary;
   };
 
   return {
     attributeInput: {
       rules,
-      sharedSources: removeConditionalStats(groups.shared),
+      sharedSources: removeConditionalStats(groups.shared, characterBase),
       lowerwearA: removeConditionalStats(groups.lowerwearA),
       lowerwearB: removeConditionalStats(groups.lowerwearAlternativeEnabled === false ? [] : groups.lowerwearB),
       lowerwearAlternativeEnabled: groups.lowerwearAlternativeEnabled,
@@ -163,20 +181,19 @@ export function aggregateConditionalSources(
  */
 export function aggregateCharacterAttributes(
   input: CharacterAttributeInput,
+  selected?: ReadonlySet<string>,
 ): CharacterAttributeResult {
-  return aggregate(input);
-}
-
-function aggregate(input: CharacterAttributeInput, onlyKey?: string): CharacterAttributeResult {
-  const rules = validateRules(input.rules);
-  const shared = collectSources(input.sharedSources, rules, "sharedSources", onlyKey);
-  const a = collectSources(input.lowerwearA, rules, "lowerwearA", onlyKey);
-  const b = collectSources(input.lowerwearB, rules, "lowerwearB", onlyKey);
+  const byKey = indexRules(input.rules, selected);
+  collectSources(input.sharedSources, byKey, "sharedSources");
+  collectSources(input.lowerwearA, byKey, "lowerwearA");
+  collectSources(input.lowerwearB, byKey, "lowerwearB");
   const dual = input.lowerwearAlternativeEnabled !== false;
   const stats: Record<string, AggregatedAttributeDetail> = {};
-  for (const [key, rule] of rules) {
-    if (onlyKey !== undefined && key !== onlyKey) continue;
-    stats[key] = aggregateStat(rule, dual, shared.get(key) ?? [], a.get(key) ?? [], dual ? b.get(key) ?? [] : []);
+  for (const rule of input.rules) {
+    const key = rule.key;
+    const sources = byKey.get(key);
+    if (!sources) continue;
+    stats[key] = aggregateStat(rule, dual, sources.sharedSources ?? [], sources.lowerwearA ?? [], dual ? sources.lowerwearB ?? [] : []);
   }
 
   const stronger = aggregateConditionalSources(
@@ -240,5 +257,5 @@ export function aggregateStat(rule: AttributeRule, dual: boolean, sharedSources:
 
 /** Validate the ordinary inputs, then resolve only the preliminary stat required by weapon-base attack. */
 export function aggregatePreliminaryAttackLevel(input: CharacterAttributeInput): number {
-  return aggregate(input, "attackLevel").stats.attackLevel?.finalTotal ?? 0;
+  return aggregateCharacterAttributes(input, new Set(['attackLevel'])).stats.attackLevel?.finalTotal ?? 0;
 }

@@ -50,7 +50,6 @@ export function mountAttributeBenefit(metadata: readonly AttributeMetadata[],
   const workArea = document.querySelector<HTMLElement>('.workbench .battle-panel')!;
   let view: View = 'closed';
   let automatic = true;
-  const attributes = benefitAttributes(metadata);
   const panel = document.createElement('section');
   panel.id = 'benefit-panel';
   panel.setAttribute('aria-labelledby', 'benefit-title');
@@ -68,9 +67,7 @@ export function mountAttributeBenefit(metadata: readonly AttributeMetadata[],
         <label><input type="text" inputmode="decimal" autocomplete="off" aria-label="試算百分點" aria-describedby="benefit-status"><span>%</span></label>
       </div>
       <p id="benefit-status" role="status"></p>
-      <div class="benefit-scroll" tabindex="0" aria-label="排行明細">
-        <table><thead><tr><th scope="col">屬性名稱</th><th scope="col">傷害增幅</th></tr></thead><tbody></tbody></table>
-      </div>
+      <div class="benefit-scroll" tabindex="0" aria-label="排行明細"></div>
     </div>`;
   shortcut.parentElement!.after(panel);
   const body = panel.querySelector<HTMLElement>('#benefit-body')!;
@@ -80,43 +77,58 @@ export function mountAttributeBenefit(metadata: readonly AttributeMetadata[],
   const mode = panel.querySelector('select')!;
   const field = panel.querySelector('input')!;
   const status = panel.querySelector<HTMLElement>('#benefit-status')!;
-  const table = panel.querySelector('tbody')!;
-  const rows = new Map(attributes.map(({ key, name }) => {
-    const row = table.insertRow();
-    row.dataset.benefitKey = key;
-    const label = document.createElement('th');
-    label.scope = 'row';
-    label.textContent = name;
-    row.append(label);
-    const cell = row.insertCell();
-    return [key, { row, cell }];
-  }));
+  const scroll = panel.querySelector<HTMLElement>('.benefit-scroll')!;
+  // 窄螢幕和未完成配裝的首頁通常不會展開排行。
+  function createRankingTable() {
+    scroll.innerHTML = '<table><thead><tr><th scope="col">屬性名稱</th><th scope="col">傷害增幅</th></tr></thead><tbody></tbody></table>';
+    const table = scroll.querySelector('tbody')!;
+    const attributes = benefitAttributes(metadata);
+    const rows = new Map(attributes.map(({ key, name }) => {
+      const row = document.createElement('tr');
+      row.dataset.benefitKey = key;
+      const label = document.createElement('th');
+      label.scope = 'row';
+      label.textContent = name;
+      row.append(label);
+      return [key, { row, cell: row.insertCell() }];
+    }));
+    return { table, attributes, rows };
+  }
+  let rankingTable: ReturnType<typeof createRankingTable> | undefined;
   field.value = preferences.value;
   mode.value = preferences.mode;
   let input: LoadoutCalculationInput | undefined;
   let result: LoadoutCalculationResult | undefined;
-  let lastKey = '';
+  let lastConfiguration: string | undefined;
+  let lastMode: BenefitMode | undefined;
+  let lastPoints: number | undefined;
   const hasDamage = () => !!result && result.finalDamage.finalDamage > 0 && Number.isFinite(result.finalDamage.finalDamage);
 
-  function render() {
+  function render(newEvaluation = false) {
     if (view !== 'open') return;
     const points = readPoints(field.value);
-    const key = preferences.mode + ':' + points + ':' + configurationKey();
-    if (key === lastKey) return;
-    lastKey = key;
+    // 改試算百分點或排行模式時，主配裝沒有改變，不需重新序列化。
+    const configuration = newEvaluation || lastConfiguration === undefined ? configurationKey() : lastConfiguration;
+    if (configuration === lastConfiguration && preferences.mode === lastMode && points === lastPoints) return;
+    lastConfiguration = configuration;
+    lastMode = preferences.mode;
+    lastPoints = points;
     const valid = hasDamage();
     field.setAttribute('aria-invalid', String(!points));
     status.textContent = !points ? '請輸入 0 至 1,000 的數值'
       : !valid ? '請先完成可計算傷害的配裝。'
       : preferences.mode === 'current' ? '當前數值相對於增加前的增幅' : `當前屬性+${points}%後的增幅`;
+    const { table, attributes, rows } = rankingTable ??= createRankingTable();
     const ranking = rankAttributeBenefits(attributes, input, result, preferences.mode, points);
     for (const [index, { key, gainPct }] of ranking.entries()) {
       const { row, cell } = rows.get(key)!;
       const shown = gainPct?.toFixed(4);
       const text = shown === undefined ? '—' : (shown === '-0.0000' ? '0.0000' : shown) + '%';
       if (cell.textContent !== text) cell.textContent = text;
-      cell.className = !Number(shown) ? '' : Number(shown) > 0 ? 'positive' : 'negative';
-      if (table.rows[index] !== row) table.insertBefore(row, table.rows[index]);
+      const tone = !Number(shown) ? '' : Number(shown) > 0 ? 'positive' : 'negative';
+      if (cell.className !== tone) cell.className = tone;
+      if (!row.parentNode) table.append(row);
+      else if (table.rows[index] !== row) table.insertBefore(row, table.rows[index]);
     }
   }
 
@@ -169,9 +181,14 @@ export function mountAttributeBenefit(metadata: readonly AttributeMetadata[],
   }
   function setView(next: View, auto = false) {
     automatic = auto;
+    if (next === 'closed' && view === 'closed') return;
     const wasOpen = view === 'open';
     view = next;
-    if (view !== 'open') lastKey = '';
+    if (view !== 'open') lastConfiguration = undefined;
+    if (view === 'closed' && rankingTable) {
+      scroll.replaceChildren();
+      rankingTable = undefined;
+    }
     layout();
     if (!wasOpen && view === 'open') render();
   }
@@ -236,7 +253,7 @@ export function mountAttributeBenefit(metadata: readonly AttributeMetadata[],
       input = nextInput;
       result = nextResult;
       if (automatic && wasValid !== hasDamage()) fitToWorkspace();
-      else render();
+      else render(true);
     },
   };
 }

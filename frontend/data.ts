@@ -142,5 +142,9 @@ export function loadGameData(onHeaders?: (headers: Headers) => void): Promise<Ga
 }
 export const escapeHtml = (value: unknown): string => String(value ?? "").replace(/[&<>"']/g, (character) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
-const numberFormatter = new Intl.NumberFormat("zh-TW", { maximumFractionDigits: 5 });
-export const formatNumber = (value: number): string => numberFormatter.format(value);
+// 共用資料模組也會載入到不顯示這些數值的頁面。
+let numberFormatter: Intl.NumberFormat | undefined;
+export function formatNumber(value: number): string {
+  numberFormatter ??= new Intl.NumberFormat("zh-TW", { maximumFractionDigits: 5 });
+  return numberFormatter.format(value);
+}

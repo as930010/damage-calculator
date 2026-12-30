@@ -4,7 +4,7 @@ import type { CatalogIndex } from './catalog-index.ts';
 import { configurationProgress } from './configuration-progress.ts';
 import { abyssWeapon, selectedWeapon, selectedWeaponGrowth, weaponTypeField } from '../calculation/weapon-types.ts';
 import { UNRELATED_TRANSFORMATION, validTransformationValue } from '../calculation/transformation-selections.ts';
-import { circuitBoardRowsField, readCircuitBoardRows, validateCircuitBoardRows } from './circuit-board-rows.ts';
+import { circuitBoardRowsField, circuitBoardView, validateCircuitBoardRows } from './circuit-board-rows.ts';
 
 const dependencyCache = new WeakMap<CatalogIndex, Map<string, readonly string[]>>();
 /** All possible mode-dependent fields, calculated once per catalog and slot. */
@@ -58,10 +58,7 @@ export function equipmentProgress(slot: LayoutSlot, state: LoadoutState, index: 
     let boardAttributes: string[] = [];
     try {
       const savedRows = values[circuitBoardRowsField(circuit.attributeField)];
-      const rows = present(circuitBoardRowsField(circuit.attributeField)) ? JSON.parse(String(savedRows))
-        : readCircuitBoardRows(values,circuit.attributeField,circuit.valueField);
-      if (!Array.isArray(rows)) throw new TypeError('Invalid circuit rows');
-      // Validate stored rows before the editor's clamping can conceal an invalid value.
+      const rows = circuitBoardView(values,circuit,'validateStored');
       validateCircuitBoardRows(rows,circuit.attributeOptions);
       const legacyValue = values[circuit.valueField];
       if (!savedRows && present(circuit.valueField) && values[circuit.attributeField] !== '無關傷害'
@@ -79,7 +76,7 @@ export function equipmentProgress(slot: LayoutSlot, state: LoadoutState, index: 
       if ((attribute==='chip-strongerPct' || attribute==='chip-heatPct') && attribute===values[peerChip.attributeField]) checks.push(false);
       const peerBoard=data.circuits.inputs.find(s=>s.slot===peerId)!;
       try {
-        const peers=readCircuitBoardRows(values,peerBoard.attributeField,peerBoard.valueField);
+        const peers=circuitBoardView(values,peerBoard);
         if (boardAttributes.some(name=>(name==='強者%' || name==='排熱%') && peers.some(row=>row.attribute===name))) checks.push(false);
       } catch { /* Invalid peer data cannot complete this slot's own optional board. */ }
     }

@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { JSDOM } from "jsdom";
 import { isPublishableDataFile, publicGameData } from './public-game-data.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -130,8 +131,12 @@ test("stylesheet cache keys cover exactly the CSS linked by the selected theme",
   const linkedCss = [];
   for (const page of pages) {
     const html = await readFile(join(root, "site-dist", page), "utf8");
-    const files = [...html.matchAll(/href="([^"?]+\.css)"/g)].map(match => join(dirname(page), match[1]));
-    assert.ok(files.length > 0); assert.equal(new Set(files).size, files.length);
+    const doc = new JSDOM(html).window.document;
+    const paths = selector => [...doc.querySelectorAll(selector)].map(link => join(dirname(page), link.getAttribute("href")));
+    const files = paths('link[rel="stylesheet"]');
+    assert.ok(files.length > 0, page);
+    assert.equal(new Set(files).size, files.length, page);
+    assert.deepEqual(paths('link[rel="preload"][as="style"]'), paths('link[rel="stylesheet"]:not([disabled])'), page);
     linkedCss.push(...files);
     assert.doesNotMatch(html, /__STYLESHEET_REVISION__/u);
   }

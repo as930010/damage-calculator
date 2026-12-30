@@ -95,10 +95,14 @@ export function parseBattleDefense(raw: string | null): BattleDefenseEnvironment
       ...(sources.length ? { legacyManualSources: sources } : {}) };
   }
   if (value.schemaVersion !== 2 || !['manual', 'sources'].includes(value.mode)) invalidEnvironment();
+  const ids = new Set<string>();
+  let teams = 0;
   const sources = value.sources.map((source): DefenseSource => {
     if (!source || typeof source.id !== 'string') invalidEnvironment();
+    ids.add(source.id);
     if (source.kind === 'manual') return parseManualSource(source);
     if (source.kind === 'team') {
+      teams++;
       if (source.name !== undefined && typeof source.name !== 'string') invalidEnvironment();
       return { kind: 'team', id: source.id, snapshot: validateSnapshot(source.snapshot),
         ...(source.name !== undefined ? { name: source.name } : {}) };
@@ -107,9 +111,12 @@ export function parseBattleDefense(raw: string | null): BattleDefenseEnvironment
   });
   const legacy = value.legacyManualSources ?? [];
   if (!Array.isArray(legacy) || legacy.some(source => source?.kind !== 'manual')) invalidEnvironment();
-  const legacyManualSources = legacy.map(parseManualSource);
-  const ids = [...sources, ...legacyManualSources].map(source => source.id);
-  if (new Set(ids).size !== ids.length || sources.filter(source => source.kind === 'team').length > 1) invalidEnvironment();
+  const legacyManualSources = legacy.map(source => {
+    const manual = parseManualSource(source);
+    ids.add(manual.id);
+    return manual;
+  });
+  if (ids.size !== sources.length + legacyManualSources.length || teams > 1) invalidEnvironment();
   return { schemaVersion: 2, mode: value.mode, manualPercentage, sources,
     ...(legacyManualSources.length ? { legacyManualSources } : {}) };
 }
@@ -142,6 +149,31 @@ export function teamDefenseIgnoreAdditive(value: BattleDefenseEnvironment): numb
 type FieldEdit = { field: 'manualPercentage'; text: string }
   | { field: 'name' | 'percentage'; id: string; text: string };
 type Listener = (edit?: FieldEdit) => void;
+
+// 跨分頁的單欄編輯沿用本頁更新方式。切換模式、移動來源或重新引用隊伍時仍完整同步。
+function singleFieldEdit(previous: BattleDefenseEnvironment, next: BattleDefenseEnvironment): FieldEdit | undefined {
+  if (previous.mode !== next.mode || previous.sources.length !== next.sources.length
+    || previous.legacyManualSources || next.legacyManualSources) return;
+  let edit: FieldEdit | undefined;
+  if (previous.manualPercentage !== next.manualPercentage) {
+    edit = { field: 'manualPercentage', text: next.manualPercentage };
+  }
+  for (let i = 0; i < next.sources.length; i++) {
+    const before = previous.sources[i], after = next.sources[i];
+    if (before.id !== after.id || before.kind !== after.kind) return;
+    if (before.kind === 'team' && after.kind === 'team'
+      && JSON.stringify(before.snapshot) !== JSON.stringify(after.snapshot)) return;
+    if (before.name !== after.name) {
+      if (edit || after.name === undefined) return;
+      edit = { field: 'name', id: after.id, text: after.name };
+    }
+    if (before.kind === 'manual' && after.kind === 'manual' && before.percentage !== after.percentage) {
+      if (edit) return;
+      edit = { field: 'percentage', id: after.id, text: after.percentage };
+    }
+  }
+  return edit;
+}
 
 /** One page store, with explicit same-document notifications and cross-document storage sync. */
 export function createBattleDefenseStore(host: Window) {
@@ -189,9 +221,14 @@ export function createBattleDefenseStore(host: Window) {
     catch { storageError = '此瀏覽器無法保存戰鬥破防設定；目前只在本頁生效。'; }
     notify(edit);
   };
-  const synchronize = (event: StorageEvent) => { if ((event.key === BATTLE_DEFENSE_KEY || event.key === null) && read()) notify(); };
+  const readChanges = (onResume = false) => {
+    const previous = value;
+    const retry = readError || storageError;
+    if (read(onResume)) notify(retry || readError ? undefined : singleFieldEdit(previous, value));
+  };
+  const synchronize = (event: StorageEvent) => { if (event.key === BATTLE_DEFENSE_KEY || event.key === null) readChanges(); };
   host.addEventListener('storage', synchronize);
-  const resume = () => { if (read(true)) notify(); };
+  const resume = () => readChanges(true);
   host.addEventListener('pageshow', resume);
   return {
     get value() { return value; },
@@ -215,14 +252,11 @@ export function createBattleDefenseStore(host: Window) {
       const index = value.sources.findIndex(source => source.id === edit.id);
       const source = value.sources[index];
       if (!source) return;
-      const sources = value.sources.slice();
       if (edit.field === 'name') {
         if (!retry && source.name === edit.text) return;
-        sources[index] = { ...source, name: edit.text };
-      } else {
-        if (source.kind !== 'manual' || (!retry && source.percentage === edit.text)) return;
-        sources[index] = { ...source, percentage: edit.text };
-      }
+      } else if (source.kind !== 'manual' || (!retry && source.percentage === edit.text)) return;
+      const sources = value.sources.slice();
+      sources[index] = { ...source, [edit.field]: edit.text };
       save({ ...value, sources }, readError ? undefined : edit);
     },
     subscribe(listener: Listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },

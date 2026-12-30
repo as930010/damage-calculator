@@ -11,7 +11,7 @@ import { catalogLabel } from '../../frontend/catalog-identity.ts';
 import { upgradeCatalogState } from '../../frontend/legacy-catalog.ts';
 import { weaponTypeField, abyssWeapon, selectedWeapon } from '../../calculation/weapon-types.ts';
 import type { GameData } from '../../frontend/data.ts';
-import { equipmentDefenseRates, evaluateLoadout } from '../../frontend/projection.ts';
+import { battleDefenseSettings, projectEquipmentDefenseRates, evaluateLoadout } from '../../frontend/projection.ts';
 import { parseState, type LoadoutState } from '../../frontend/state.ts';
 import { compareRolls, ratingRule, type RatingRule, type Selection } from './scoring.ts';
 import { normalizeTransformationSelections, normalizeTransformationValues, UNRELATED_TRANSFORMATION } from '../../calculation/transformation-selections.ts';
@@ -24,10 +24,12 @@ export { scoreConfiguration } from './scoring.ts';
 export function readScoreDraft(data: GameData, raw: string) {
   const state = parseState(raw);
   if (!state) return;
-  return { state, rates: equipmentDefenseRates(evaluateLoadout(data, state, false)) };
+  return { state, rates: projectEquipmentDefenseRates(data, state) };
 }
 
 type WearSet = 'shared' | 'lowerwearA' | 'lowerwearB';
+type ResolveLines = (lines: readonly Selection[]) => readonly StatContribution[];
+type Defense = ReturnType<typeof battleDefenseSettings>;
 type SourceLists = Pick<AggregatedAttributeDetail, 'sharedSources' | 'lowerwearASources' | 'lowerwearBSources'>;
 
 // The engine appends rolls after each group's existing sources. Their raw sum
@@ -44,7 +46,7 @@ function trialSources(detail: AggregatedAttributeDetail, replaceWeapon: boolean)
 // Compile only the channels that a roll can change. Keep the original source
 // order for repeated stats (e.g. ordinary and enhancement-scaled attack).
 function prepareTrial(data: GameData, input: LoadoutCalculationInput, result: LoadoutCalculationResult,
-  resolved: ResolvedAttackParameters, wearSet: WearSet, rules: readonly RatingRule[]) {
+  resolved: ResolvedAttackParameters, wearSet: WearSet, rules: readonly RatingRule[], resolve: ResolveLines) {
   const dual = input.sources.lowerwearAlternativeEnabled !== false;
   const variants = result.lowerwearConfigurations;
   const first = finalDamageInputs(input, variants?.[0].result ?? result);
@@ -84,7 +86,7 @@ function prepareTrial(data: GameData, input: LoadoutCalculationInput, result: Lo
     baseCritRatePct: stats.critRatePct.finalTotal, baseExtremizationPct: stats.extremizationPct.finalTotal,
   };
 
-  return (sources: readonly StatContribution[]) => {
+  const changesFor = (sources: readonly StatContribution[]) => {
     const changes: Record<string, AggregatedAttributeDetail> = {};
     const overrides: Record<string, number> = {};
     for (const source of sources) {
@@ -124,8 +126,35 @@ function prepareTrial(data: GameData, input: LoadoutCalculationInput, result: Lo
       overrides.critRate = combat.critRate.finalRate;
       overrides.extremizationRate = combat.extremization.finalRate;
     }
-    const damage = calculateFinalDamage({ ...first, ...overrides }).finalDamage;
-    return second ? (damage + calculateFinalDamage({ ...second, ...overrides }).finalDamage) / 2 : damage;
+    return overrides;
+  };
+
+  // 只保留目前部位各檔位改變的屬性。手動試算的任意組合不進入快取。
+  const tiers = new Map<string, Map<number, Record<string, number>>>();
+  return (defense: Defense, baseline?: number) => {
+    const a = { ...first, ...defense };
+    const b = second && { ...second, ...defense };
+    const damage = (changes: Record<string, number>) => {
+      const value = calculateFinalDamage({ ...a, ...changes }).finalDamage;
+      return b ? (value + calculateFinalDamage({ ...b, ...changes }).finalDamage) / 2 : value;
+    };
+    const baselineDamage = baseline ?? damage({});
+    const trial = (lines: readonly Selection[], catalog: boolean) => {
+      if (catalog && lines.length === 1 && lines[0].roll !== null) {
+        const { choice, roll } = lines[0];
+        let rolls = tiers.get(choice);
+        if (!rolls) tiers.set(choice, rolls = new Map());
+        let changes = rolls.get(roll);
+        if (!changes) {
+          changes = changesFor(resolve(lines));
+          rolls.set(roll, changes);
+        }
+        return damage(changes);
+      }
+      const sources = resolve(lines);
+      return sources.length ? damage(changesFor(sources)) : baselineDamage;
+    };
+    return { baselineDamage, trial };
   };
 }
 
@@ -135,22 +164,12 @@ function fullTrial(input: LoadoutCalculationInput, wearSet: WearSet) {
     calculateLoadout({ ...input, sources: { ...input.sources, [wearSet]: [...input.sources[wearSet], ...sources] } }).finalDamage.finalDamage;
 }
 
-function rateTransformations(data: GameData, evaluation: ReturnType<typeof evaluateLoadout>,
-  wearSet: WearSet, rules: RatingRule[], lineCount: number,
-  resolve: (lines: readonly Selection[]) => readonly StatContribution[]) {
-  if (!evaluation.damage || !evaluation.comparisonInput || !evaluation.comparisonPreparation) {
-    throw evaluation.damageError ?? new Error('目前配裝無法計算。');
-  }
-  const { comparisonInput: input, comparisonPreparation: { resolvedAttack } } = evaluation;
-  const { result } = evaluation.damage;
-  const baselineDamage = result.finalDamage.finalDamage;
+function rateTrials(rules: RatingRule[], lineCount: number, baselineDamage: number,
+  trial: (lines: readonly Selection[], catalog: boolean) => number) {
   if (!(baselineDamage > 0) || !Number.isFinite(baselineDamage)) throw new Error('目前配裝的基準傷害必須大於零。');
-  const damageFor = (resolvedAttack && prepareTrial(data, input, result, resolvedAttack, wearSet, rules)) ?? fullTrial(input, wearSet);
-  const simulate = (lines: readonly Selection[]) => {
-    const sources = resolve(lines);
-    if (!sources.length) return baselineDamage;
+  const simulate = (lines: readonly Selection[], catalog: boolean) => {
     try {
-      const damage = damageFor(sources);
+      const damage = trial(lines, catalog);
       return Number.isFinite(damage) && damage > 0 ? damage : null;
     } catch (error) {
       if (error instanceof DefenseRateError || (error instanceof RangeError && error.message === 'Defense factor denominator is zero.')) return null;
@@ -159,11 +178,35 @@ function rateTransformations(data: GameData, evaluation: ReturnType<typeof evalu
   };
   // Each comparison already contains distinct rules. Only user-supplied lines
   // need duplicate and unrelated choices cleared before resolving the sources.
-  const ratings = compareRolls(baselineDamage, rules, simulate, lineCount);
-  const simulatedDamage = (lines: readonly Selection[]) => simulate(normalizeTransformationSelections(lines));
-  return { attackLevel: result.attributes.stats.attackLevel?.finalTotal ?? 0,
-    weighting: result.finalDamage.skillDamageWeighting, bossDefense: input.enemyDefensePct,
-    baselineDamage, simulatedDamage, ...ratings };
+  const ratings = compareRolls(baselineDamage, rules, lines => simulate(lines, true), lineCount);
+  const simulatedDamage = (lines: readonly Selection[]) => simulate(normalizeTransformationSelections(lines), false);
+  return { baselineDamage, simulatedDamage, ...ratings };
+}
+
+function rateTransformations(data: GameData, evaluation: ReturnType<typeof evaluateLoadout>,
+  wearSet: WearSet, rules: RatingRule[], lineCount: number, resolve: ResolveLines) {
+  if (!evaluation.damage || !evaluation.comparisonInput || !evaluation.comparisonPreparation) {
+    throw evaluation.damageError ?? new Error('目前配裝無法計算。');
+  }
+  const { comparisonInput: input, comparisonPreparation: { resolvedAttack } } = evaluation;
+  const { result } = evaluation.damage;
+  const baseline = result.finalDamage.finalDamage;
+  const fixed = { attackLevel: result.attributes.stats.attackLevel?.finalTotal ?? 0,
+    weighting: result.finalDamage.skillDamageWeighting, bossDefense: input.enemyDefensePct };
+  const prepared = resolvedAttack && prepareTrial(data, input, result, resolvedAttack, wearSet, rules, resolve);
+  if (prepared) {
+    const withDefense = (rate: number | null, additive: number | null) => {
+      const { baselineDamage, trial } = prepared(battleDefenseSettings(rate, additive));
+      return rateTrials(rules, lineCount, baselineDamage, trial);
+    };
+    const { trial } = prepared(battleDefenseSettings(input.externalDefenseBreakRate, input.defenseIgnoreAdditive), baseline);
+    return { ...fixed, withDefense, ...rateTrials(rules, lineCount, baseline, trial) };
+  }
+  const damageFor = fullTrial(input, wearSet);
+  return { ...fixed, withDefense: undefined, ...rateTrials(rules, lineCount, baseline, lines => {
+    const sources = resolve(lines);
+    return sources.length ? damageFor(sources) : baseline;
+  }) };
 }
 
 function weaponResolver(transforms: GameData['transformations'], enhancementText: string) {

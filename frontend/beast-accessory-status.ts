@@ -1,6 +1,6 @@
 import { configurationProgress, type ConfigurationProgress } from './configuration-progress.ts';
 import type { CatalogIndex } from './catalog-index.ts';
-import { resolveMasterBeastEffects } from '../calculation/equipment-effects.ts';
+import { mirrorStatKey } from '../calculation/equipment-effects.ts';
 
 export interface BeastAccessoryFields {
   fixedFields?: readonly string[];
@@ -25,7 +25,7 @@ export function beastAccessoryStatus(slot: BeastAccessoryFields, values: Readonl
     if (raw === undefined || String(raw).trim() === '' || !Number.isFinite(Number(raw))) return false;
     if (!mirror) return Boolean(index.resolveFieldChoices(field, values)?.some(choice => Number(choice) === Number(raw)));
     try {
-      resolveMasterBeastEffects(index.data.masterBeast, { mirrorManual: [{ attribute: String(values[attribute]), value: Number(raw), fractionToPercentagePoints: true }] });
+      mirrorStatKey(index.data.masterBeast, String(values[attribute]), Number(raw));
       return true;
     } catch { return false; }
   };

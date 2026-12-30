@@ -49,29 +49,78 @@ function createThemePreferences(themes) {
   const preferred = valid(requested) ? requested : local;
   const fallback = valid(preferred) ? preferred : read('sessionStorage');
   const selected = valid(fallback) ? fallback : themes[0].id;
-  const sheets = document.querySelectorAll('link[data-theme-sheet]');
-  function apply(value, initial = false) {
+  function applyPalette(value) {
+    const theme = themes.find(theme => theme.id === value);
     const data = document.documentElement.dataset;
     data.siteTheme = value;
-    if (themes.find(theme => theme.id === value).group === 'palette') data.previewTheme = value;
+    if (theme.group === 'palette') data.previewTheme = value;
     else delete data.previewTheme;
+    return theme;
+  }
+  function applySheets(value, initial = false) {
+    const sheets = document.querySelectorAll('link[data-theme-sheet]');
+    let selectedSheet;
     for (const sheet of sheets) {
       const active = sheet.dataset.themeSheet === value;
-      if (initial && active) sheet.setAttribute('blocking', 'render');
+      if (initial && active) {
+        selectedSheet = sheet;
+        sheet.setAttribute('blocking', 'render');
+      }
       const media = active ? 'all' : 'not all';
       if (sheet.media !== media) sheet.media = media;
       if (active) sheet.removeAttribute('disabled');
     }
+    return selectedSheet;
   }
   // Listen immediately so a change in another tab during page load is preserved.
   const state = { themes, selected, persistence: save(selected, local), select };
+  const reveal = () => document.documentElement.removeAttribute('data-wait-theme');
+  // 監聽實際樣式表，略過 head 裡同網址的預載提示。快取命中時也可能先於選單程式完成。
+  function themeStyleReady(event) {
+    const link = event.target;
+    if (!link.matches?.('link[rel="stylesheet"][data-theme-style]')) return;
+    document.removeEventListener('load', themeStyleReady, true);
+    document.removeEventListener('error', themeStyleReady, true);
+    if (event.type === 'load') link.media = 'all';
+    else state.styleFailed = true;
+    state.onStyleReady?.();
+    delete state.onStyleReady;
+  }
   function select(value, persist = true) {
-    apply(value);
+    reveal();
+    applyPalette(value);
+    applySheets(value);
     state.selected = value;
     state.persistence = persist ? save(value) : 'local';
     state.onChange?.();
   }
-  apply(selected, true);
+  // On parser startup the optional sheets follow the base styles. Start only
+  // the selected download now, without changing its position in the cascade.
+  const href = applyPalette(selected).sheet;
+  // 自訂配色與特效等樣式到齊再顯示，避免先閃過預設配色。
+  if (document.readyState === 'loading') {
+    document.addEventListener('load', themeStyleReady, true);
+    document.addEventListener('error', themeStyleReady, true);
+    if (href || document.documentElement.dataset.previewTheme) document.documentElement.setAttribute('data-wait-theme', '');
+    document.addEventListener('readystatechange', () => {
+      const effect = applySheets(state.selected, true);
+      function showPage() {
+        if (!state.styleFailed && document.documentElement.dataset.previewTheme
+          && document.querySelector('link[data-theme-style][media="not all"]')) state.onStyleReady = reveal;
+        else reveal();
+      }
+      if (!effect || effect.sheet) return showPage();
+      effect.addEventListener('load', showPage, { once: true });
+      effect.addEventListener('error', showPage, { once: true });
+    }, { once: true });
+  }
+  if (href && !applySheets(selected, true)) {
+    const link = document.createElement('link');
+    link.rel = 'preload';
+    link.setAttribute('as', 'style');
+    link.href = href;
+    document.head.append(link);
+  }
   if (!valid(requested)) addEventListener('storage', event => {
     if (event.key !== key || !valid(event.newValue)) return;
     try { if (event.storageArea !== window.localStorage) return; } catch { return; }
@@ -80,13 +129,18 @@ function createThemePreferences(themes) {
   return state;
 }
 
-export async function themeScripts(source, themes) {
-  const catalog = JSON.stringify(themes.map(({ id, name, group }) => ({ id, name, group }))).replaceAll('<', '\\u003c');
-  const init = `document.siteThemePreferences = (${createThemePreferences.toString()})(${catalog});`;
+export async function themeScripts(source, themes, sheets) {
   const options = { target: 'es2022', minify: true, charset: 'utf8' };
-  const [bootstrap, controller] = await Promise.all([transform(init, options), transform(source, options)]);
-  return {
-    bootstrap: `<!-- theme-bootstrap:start --><script>${bootstrap.code}</script><!-- theme-bootstrap:end -->`,
-    controller: controller.code,
+  const bootstrap = async prefix => {
+    const catalog = themes.map(({ id, name, group }) => {
+      const effect = sheets.find(sheet => sheet.id === id);
+      return { id, name, group, sheet: effect && prefix + effect.path };
+    });
+    const data = JSON.stringify(catalog).replaceAll('<', '\\u003c');
+    const init = `document.siteThemePreferences = (${createThemePreferences.toString()})(${data});`;
+    const { code } = await transform(init, options);
+    return `<!-- theme-bootstrap:start --><script>${code}</script><!-- theme-bootstrap:end -->`;
   };
+  const [home, tool, controller] = await Promise.all([bootstrap('./'), bootstrap('../'), transform(source, options)]);
+  return { bootstrap: { './': home, '../': tool }, controller: controller.code };
 }

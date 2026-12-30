@@ -36,11 +36,11 @@ export function createSkillShareControl(getValue: () => number | undefined, setV
   skillShareNumberWrap.append(skillShareNumberInput, skillSharePercent);
   skillShareOutput.setAttribute('aria-label', '強烈技傷占比，自動補足至100%');
   skillShareControl.append(skillShareLabel, skillShareNumberWrap, skillShareOutput);
-  const renderSkillDamageShare = (syncNumberInput = true) => {
-    const share = normalizeTranscendenceSkillDamageShare(getValue());
-    setValue(share);
-    skillShareOutputValue.textContent = String(Math.round((100 - share) * 100) / 100);
-    if (syncNumberInput) skillShareNumberInput.value = String(share);
+  const renderSkillDamageShare = (syncNumberInput = true, share = normalizeTranscendenceSkillDamageShare(getValue())) => {
+    if (getValue() !== share) setValue(share);
+    const complement = String(Math.round((100 - share) * 100) / 100);
+    if (skillShareOutputValue.textContent !== complement) skillShareOutputValue.textContent = complement;
+    if (syncNumberInput && skillShareNumberInput.value !== String(share)) skillShareNumberInput.value = String(share);
   };
   const setSkillShareInputInvalid = (invalid: boolean) => {
     skillShareNumberInput.setAttribute('aria-invalid', invalid ? 'true' : 'false');
@@ -53,6 +53,13 @@ export function createSkillShareControl(getValue: () => number | undefined, setV
     const end = skillShareNumberInput.selectionEnd ?? start;
     const nextValue = skillShareNumberInput.value.slice(0, start) + inserted + skillShareNumberInput.value.slice(end);
     return nextValue.length <= skillShareNumberInput.maxLength && isSkillShareDraftValid(nextValue);
+  };
+  const applyShare = (value: number, commit: boolean) => {
+    const share = normalizeTranscendenceSkillDamageShare(value);
+    const changed = share !== getValue();
+    setSkillShareInputInvalid(false);
+    renderSkillDamageShare(commit, share);
+    if (changed) onChange();
   };
   skillShareNumberInput.addEventListener('focus', () => skillShareNumberInput.select());
   skillShareNumberInput.addEventListener('input', () => {
@@ -67,10 +74,7 @@ export function createSkillShareControl(getValue: () => number | undefined, setV
       renderSkillDamageShare();
       return;
     }
-    setSkillShareInputInvalid(false);
-    setValue(normalizeTranscendenceSkillDamageShare(value));
-    renderSkillDamageShare(false);
-    onChange();
+    applyShare(value, false);
   });
   const commitSkillShareNumberInput = () => {
     const value = parseSkillShareInput(skillShareNumberInput.value);
@@ -80,10 +84,7 @@ export function createSkillShareControl(getValue: () => number | undefined, setV
       setSkillShareInputInvalid(false);
       return;
     }
-    setSkillShareInputInvalid(false);
-    setValue(normalizeTranscendenceSkillDamageShare(value));
-    renderSkillDamageShare();
-    onChange();
+    applyShare(value, true);
   };
   skillShareNumberInput.addEventListener('blur', commitSkillShareNumberInput);
   skillShareNumberInput.addEventListener('keydown', event => {

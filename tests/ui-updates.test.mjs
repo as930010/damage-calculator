@@ -125,6 +125,37 @@ test('Defense-only changes reuse equipment preparation and match a full calculat
   } finally { page.close(); }
 });
 
+test('破防逐項設定首次切換時才建立，鍵盤切換及跨分頁還原沿用相同欄位', async () => {
+  const page = await uiPage();
+  try {
+    const { document, KeyboardEvent, StorageEvent, localStorage } = page.dom.window;
+    const panel = document.querySelector('#battle-defense-context');
+    const manual = panel.querySelector('[data-defense-manual]');
+    const sources = panel.querySelector('[data-defense-mode="sources"]');
+    const sourcePanel = document.getElementById(sources.getAttribute('aria-controls'));
+    panel.open = true;
+    assert.ok(manual);
+    assert.equal(sourcePanel.childElementCount, 0);
+    const arrow = (tab, key) => tab.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    arrow(panel.querySelector('[data-defense-mode="manual"]'), 'ArrowRight');
+    assert.equal(document.activeElement, sources);
+    const button = sourcePanel.querySelector('[data-defense-import]');
+    assert.ok(button);
+    arrow(sourcePanel.querySelector('[data-reference-mode="single"]'), 'End');
+    assert.equal(document.activeElement, sourcePanel.querySelector('[data-reference-mode="challenge"]'));
+    arrow(sources, 'ArrowLeft');
+    assert.equal(panel.querySelector('[data-defense-manual]'), manual);
+    const key = 'damage-calculator.battle-defense.v1';
+    const value = { schemaVersion: 2, mode: 'sources', manualPercentage: '0',
+      sources: [{ kind: 'manual', id: 'other-tab', name: '破防', percentage: '35' }] };
+    localStorage.setItem(key, JSON.stringify(value));
+    page.dom.window.dispatchEvent(new StorageEvent('storage', { key }));
+    assert.equal(sourcePanel.querySelector('[data-source-percentage]').value, '35');
+    assert.equal(sourcePanel.querySelector('[data-defense-import]'), button);
+    assert.equal(sourcePanel.querySelectorAll('.defense-reference').length, 1);
+  } finally { page.close(); }
+});
+
 test('Independent source rows retain editing nodes, validate drafts and combine remaining defense', async () => {
   const page=await uiPage();
   try {
@@ -711,6 +742,11 @@ test('Grett medal lowerwear bonuses average final damages and keep equivalent co
   assert.equal(runtime.counts.aggregateCharacterAttributes, 1, 'configuration bonuses reuse the prepared attributes');
   const result = evaluation.damage.result, input = evaluation.comparisonInput;
   assert.equal(result.lowerwearConfigurations.length, 2);
+  const { projectEquipmentDefenseRates, equipmentDefenseRates } = await runtime.load('frontend/projection.ts');
+  assert.deepEqual(projectEquipmentDefenseRates(gameData, state), equipmentDefenseRates(evaluation));
+  const partial = structuredClone(state);
+  delete partial.values['Weapon.ENHC'];
+  assert.deepEqual(projectEquipmentDefenseRates(gameData, partial), equipmentDefenseRates(evaluateLoadout(gameData, partial, false)));
   const averagedProducts = calculateFinalDamage(finalDamageInputs(input, result)).finalDamage;
   assert.ok(Math.abs(averagedProducts - result.finalDamage.finalDamage) > 1e-6, 'average final damage, not the product of separately averaged bonuses');
   const attributes = comparableAttributes(gameData.attributes.attributes);
@@ -946,6 +982,90 @@ test('magazine kinds show their actual effects and chip tuning shows only percen
   } finally { page.close(); }
 });
 
+test('迷鏡與精靈石切換保留輸入框，立即更新數值範圍且離開欄位不重算', async t => {
+  const page = await uiPage(stateA, null);
+  t.after(() => page.close());
+  openHeadMirrors(page);
+  const { document, Event } = page.dom.window;
+  const controls = [...document.querySelectorAll('#inspector input')];
+  const input = mirrorInput(page);
+  const stone = document.querySelector('[data-field-id="MasterBeast.Head.CustomValue"] input');
+  const stoneOptions = () => pickerRows(page, stone.getAttribute('aria-label')).map(row => row.querySelector('span').textContent);
+  page.runtime.resetCounts();
+  selectPicker(page, '迷鏡變換屬性', '無關傷害');
+  assert.ok(input.disabled);
+  selectPicker(page, '迷鏡變換屬性', '致命一擊%');
+  assert.equal(input.disabled, false);
+  assert.equal(input.step, '0.3');
+  input.value = '0.1';
+  input.dispatchEvent(new Event('input'));
+  input.dispatchEvent(new Event('blur'));
+  assert.equal(input.value, '0');
+  selectPicker(page, '迷鏡變換屬性', '攻擊力%');
+  assert.equal(input.step, '0.1');
+  input.value = '0.1';
+  input.dispatchEvent(new Event('input'));
+  const evaluations = page.runtime.counts.evaluateLoadout;
+  input.dispatchEvent(new Event('blur'));
+  assert.equal(page.runtime.counts.evaluateLoadout, evaluations);
+  assert.equal(page.readState().values[mirrorValueField], 0.001);
+  selectPicker(page, '精靈石屬性', '所有技能冷卻');
+  assert.equal(stoneOptions().at(-1), '5%');
+  selectPicker(page, '精靈石屬性', '致命一擊');
+  assert.equal(stoneOptions().at(-1), '8%');
+  assert.ok(controls.every(control => control.isConnected));
+  assert.equal(page.runtime.counts.createPicker ?? 0, 0);
+});
+
+test('聖獸欄位沿用五個部位原有的 15 個迷鏡來源編號，跳過無關傷害也不移位', async () => {
+  const runtime = await createRuntime();
+  const { resolveLoadoutSources } = await runtime.load('frontend/projection.ts');
+  const state = structuredClone(stateA);
+  const expected = [];
+  for (const part of ['Head', 'Armor', 'Necklace', 'Ring1', 'Ring2']) {
+    for (let row = 1; row <= 3; row++) {
+      const id = expected.length + 1;
+      const field = `MasterBeast.${part}.Mirror.${row}`;
+      const value = (id % 10 + 1) / 1000;
+      state.values[field + '.Attribute'] = id % 2 ? '雙攻%' : '兩極化%';
+      state.values[field + '.Value'] = value;
+      expected.push({ sourceId: 'master-beast:mirror:' + id,
+        stats: { [id % 2 ? 'doubleAttackPct' : 'polarizationPct']: value * 100 } });
+    }
+  }
+  const read = () => JSON.parse(JSON.stringify(resolveLoadoutSources(gameData, state).sources.shared
+    .filter(source => source.sourceId.startsWith('master-beast:mirror:'))));
+  assert.deepEqual(read(), expected);
+  state.values['MasterBeast.Necklace.Mirror.2.Attribute'] = '無關傷害';
+  expected.splice(7, 1);
+  assert.deepEqual(read(), expected);
+});
+
+test('電路板只讀資料可重用，編輯、舊欄位和原始範圍驗證互不干擾', async () => {
+  const runtime = await createRuntime();
+  const { circuitBoardRowsField, circuitBoardView, normalizedCircuitBoard, readCircuitBoardRows, validateCircuitBoardRows } =
+    await runtime.load('frontend/circuit-board-rows.ts');
+  const slot = structuredClone(gameData.circuits.inputs.find(entry => entry.slot === 'gloves'));
+  const key = circuitBoardRowsField(slot.attributeField);
+  const values = { [slot.attributeField]: 'Boss傷害%', [slot.valueField]: 0.05 };
+  const first = normalizedCircuitBoard(values, slot);
+  values[key] = first.raw;
+  assert.equal(normalizedCircuitBoard(values, slot), first);
+  assert.equal(circuitBoardView(values, slot, 'validateStored'), first.rows);
+  const editor = readCircuitBoardRows(values, slot.attributeField, slot.valueField);
+  editor[0].percentageValue = 0.1;
+  assert.equal(first.rows[0].percentageValue, 0.05);
+  values[key] = JSON.stringify([{ attribute: 'Boss傷害%', percentageValue: 0.22 }]);
+  assert.equal(circuitBoardView(values, slot)[0].percentageValue, 0.18);
+  assert.throws(() => validateCircuitBoardRows(circuitBoardView(values, slot, 'validateStored'), slot.attributeOptions), /18/);
+  values[key] = first.raw;
+  slot.attributeOptions = ['無關傷害'];
+  assert.equal(normalizedCircuitBoard(values, slot).rows[0].attribute, '無關傷害');
+  delete values[key];
+  values[slot.valueField] = 0.03;
+  assert.equal(circuitBoardView(values, slot)[0].percentageValue, 0.03);
+});
+
 test('unset mirrors retain an unselected state without pretending completion', async () => {
   const state = structuredClone(stateA);
   delete state.values[mirrorAttributeField]; delete state.values[mirrorValueField];
@@ -1043,10 +1163,148 @@ for (const operation of ['stage', 'percentage']) test(`${operation} keeps unrela
     ids.forEach((id, i) => assert.equal(document.getElementById(id).firstElementChild, children[i], id));
     for (const name of ['renderSlots', 'renderBeastAccessories', 'renderMasterBeastColorSelector', 'renderInspector', 'renderGlobalInputs', 'createPicker', 'createCatalogIndex'])
       assert.equal(work.calls[name] ?? 0, 0, name);
-    assert.equal(work.calls.evaluateLoadout, 1); assert.equal(work.calls.aggregateCharacterAttributes, 1);
+    assert.equal(work.calls.evaluateLoadout, 1);
+    assert.equal(work.calls.resolveLoadoutSources ?? 0, 0);
+    assert.equal(work.calls.aggregateCharacterAttributes ?? 0, 0);
+    assert.equal(work.calls.calculateLoadoutCombatRates ?? 0, 0);
     assert.equal(work.calls.renderResults, 1);
     assert.ok(work.added < 500); assert.ok(work.removed < 500); assert.ok(work.innerHTML <= 5);
   } finally { page.close(); }
+});
+
+test('戰鬥設定局部更新與完整重算一致，包含雙下衣、致命率及技能加權明細', async t => {
+  const initial = nephronMagazineState([
+    ['upper', '超級彈匣[極度緩慢]', 'Lv.1'], ['lowerwear', '超級彈匣[推進器]', 'Lv.1'],
+    ['lowerwearAlternative', '戰鬥彈匣Type - I', 'Lv.1'], ['gloves', '經典彈匣Type - I', 'Lv.1'],
+  ]);
+  initial.values['Accessory.Earring'] = '格雷特的勳章';
+  const page = await uiPage(initial, null);
+  t.after(() => page.close());
+  const { document, Event } = page.dom.window;
+  const formula = document.querySelector('.formula-detail');
+  assert.equal(formula.querySelectorAll('.damage-integer').length, 2);
+  openStatCards(page, 'combat:critRate', 'combat:extremization');
+  const detail = document.querySelector('[data-disclosure-key="combat:extremization"] .stat-details').firstChild;
+  const share = document.querySelector('#transcendence-skill-share-number');
+  const output = doc => ['#damage-result', '#equipment-damage-summary', '#calculation-details', '#results']
+    .map(selector => doc.querySelector(selector).innerHTML);
+  for (const [label, value] of [['關卡適應力','52'], ['關卡扣致命','40'], ['Boss防禦','81.91'], ['超越占比','38.25'], ['關卡扣致命','0']]) {
+    page.runtime.resetCounts();
+    if (label === '超越占比') {
+      share.focus();
+      share.value = value;
+      share.dispatchEvent(new Event('input', { bubbles: true }));
+      share.blur();
+    } else enter(page, label, value);
+    assert.equal(page.runtime.counts.evaluateLoadout, 1, label);
+    assert.equal(page.runtime.counts.resolveLoadoutSources ?? 0, 0, label);
+    assert.equal(page.runtime.counts.calculateLoadoutCombatRates ?? 0, 0);
+    assert.equal(document.querySelector('.formula-detail'), formula);
+    assert.ok(detail.isConnected);
+    const fresh = await uiPage(page.readState(), null);
+    try {
+      openStatCards(fresh, 'combat:critRate', 'combat:extremization');
+      assert.deepEqual(output(document), output(fresh.dom.window.document), label);
+    } finally { fresh.close(); }
+  }
+});
+
+test('技能占比與關卡不沿用失效的武器結果，補齊後採用最新設定', async t => {
+  const page = await uiPage(stateA, null);
+  t.after(() => page.close());
+  const { document } = page.dom.window;
+  const damage = () => document.querySelector('#damage-result').textContent;
+  document.querySelector('input[aria-label="武器強化"]').closest('.picker').querySelector('.picker-clear').click();
+  assert.match(damage(), /尚未計算/);
+  await workloadActions.percentage(page);
+  enter(page, 'Boss防禦', '70');
+  assert.match(damage(), /尚未計算/);
+  selectPicker(page, '武器強化', 'Lv.13');
+  assert.doesNotMatch(damage(), /尚未計算/);
+  enter(page, '關卡扣致命', '30');
+  const fresh = await uiPage(page.readState(), null);
+  t.after(() => fresh.close());
+  assert.equal(damage(), fresh.dom.window.document.querySelector('#damage-result').textContent);
+});
+
+test('單欄裝備更新沿用攻擊與傷害數字，待補輸入修復後重新連結卡片', async t => {
+  const page = await uiPage(stateA, null);
+  t.after(() => page.close());
+  const { document } = page.dom.window;
+  const numbers = () => [...document.querySelectorAll('#damage-result .damage-summary strong, #equipment-damage-summary .damage-integer')];
+  const output = doc => ['#damage-result', '#equipment-damage-summary', '#results'].map(id => doc.querySelector(id).innerHTML);
+  const original = numbers();
+  assert.equal(original.length, 4);
+  const before = original.map(node => node.textContent);
+  selectPicker(page, '武器強化', 'Lv.13');
+  assert.ok(original.every(node => node.isConnected));
+  assert.notDeepEqual(original.map(node => node.textContent), before);
+  const upgraded = output(document);
+  document.querySelector('input[aria-label="武器強化"]').closest('.picker').querySelector('.picker-clear').click();
+  assert.match(document.querySelector('#damage-result').textContent, /尚未計算/);
+  assert.ok(original.every(node => !node.isConnected));
+  selectPicker(page, '武器強化', 'Lv.13');
+  assert.deepEqual(output(document), upgraded);
+  openStatCards(page, 'stat:attackPower');
+  selectPicker(page, '武器強化', 'Lv.12');
+  const fresh = await uiPage(page.readState(), null);
+  t.after(() => fresh.close());
+  openStatCards(fresh, 'stat:attackPower');
+  assert.deepEqual(output(document), output(fresh.dom.window.document));
+});
+
+test('結果清單首次寫入就包含標題，修改裝備沿用卡片', async () => {
+  let lists = 0, titles = 0;
+  const page = await uiPage(stateA, null, { beforeStart({ Element }) {
+    const html = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+    Object.defineProperty(Element.prototype, 'innerHTML', { ...html, set(value) {
+      if (this.id === 'results') lists++;
+      if (this.matches('#results details > summary')) titles++;
+      html.set.call(this, value);
+    } });
+  } });
+  try {
+    const cards = () => [...page.dom.window.document.querySelectorAll('#results details.stat')];
+    const initial = cards();
+    assert.ok(initial.length > 0);
+    assert.equal(lists, 1);
+    assert.equal(titles, 0);
+    for (const card of initial) {
+      assert.ok(card.querySelector('summary strong').textContent);
+      assert.equal(card.querySelector('.stat-details').childElementCount, 0);
+    }
+    await workloadActions.equipment(page);
+    assert.equal(lists, 1);
+    assert.ok(titles > 0 && titles < initial.length);
+    assert.deepEqual(cards(), initial);
+  } finally { page.close(); }
+});
+
+test('屬性總值相同時，明細仍改用最新來源', async () => {
+  const runtime = await createRuntime();
+  const { evaluateLoadout } = await runtime.load('frontend/projection.ts');
+  const { createResultCardsView } = await runtime.load('frontend/result-cards-view.ts');
+  const render = createResultCardsView(gameData, new Intl.NumberFormat('zh-TW'),
+    id => gameData.classes.classes.find(entry => entry.id === id), String);
+  const state = upgradeCatalogState(structuredClone(stateA));
+  const evaluation = evaluateLoadout(gameData, state);
+  const cards = new Map();
+  const list = { layout: [] };
+  assert.match(render(state, null, evaluation, null, cards, list), /<summary><span>/);
+  const previous = cards.get('stat:bossDamagePct');
+  const next = structuredClone(evaluation);
+  next.attributes.stats.bossDamagePct.sharedSources[0].sourceId = 'test-replaced-source';
+  assert.equal(render(state, null, next, null, cards, list), '');
+  const current = cards.get('stat:bossDamagePct');
+  assert.equal(current.summary, previous.summary);
+  assert.doesNotMatch(previous.body(), /test-replaced-source/);
+  assert.match(current.body(), /test-replaced-source/);
+  next.damage = null;
+  next.damageError = '資料不完整';
+  assert.match(render(state, null, next, null, cards, list), /資料不完整/);
+  next.damageError = '請補充資料';
+  assert.match(render(state, null, next, null, cards, list), /請補充資料/);
+  assert.match(render(state, null, evaluation, null, cards, list), /data-disclosure-key="multiplicative-effect"/);
 });
 
 test('equipment selection updates damage and configured state while retaining slot and picker nodes', async () => {

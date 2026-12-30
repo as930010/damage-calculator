@@ -110,9 +110,11 @@ export function resolveEquipmentItemContribution(
   if (item.effects && item.effects.length > 0) {
     throw new RangeError(item.name + " contains effect rules that need an effect-specific resolver.");
   }
-  for (const [key, value] of Object.entries(stats)) {
+  if (!stats) throw new TypeError(item.name + " has no stats.");
+  for (const key in stats) {
+    if (!Object.hasOwn(stats, key)) continue;
     if (!key.trim()) throw new TypeError(item.name + " has an empty stat key.");
-    if (!Number.isFinite(value)) throw new TypeError(item.name + "." + key + " must be finite.");
+    if (!Number.isFinite(stats[key])) throw new TypeError(item.name + "." + key + " must be finite.");
   }
   return { sourceId, stats };
 }
@@ -171,51 +173,37 @@ export function resolveSimulatorEquipmentContributions(
     lowerwearA: [],
     lowerwearB: [],
   };
+  const magicStone = mapping.magicStoneSelections;
   const resolveOne = (
-    selectionField: string,
-    catalogFile: string,
-    slotId: string,
-    application?: EquipmentApplication,
-    enabledBy?: string,
-    configuration: "shared" | "lowerwearA" | "lowerwearB" = "shared",
+    selection: SimulatorEquipmentSelectionMapping | SimulatorMagicStoneSelectionMapping,
+    checkedStones?: Map<EquipmentCatalogItem, StatContribution["stats"]>,
   ): void => {
+    const { selectionField, application, enabledBy, configuration = "shared" } = selection;
     if (enabledBy && input.enabledValues?.[enabledBy] !== true) return;
     const itemId = String(input.selectedItems[selectionField] ?? "");
     if (!itemId.trim()) return;
+    const { catalogFile, slotId } = "catalogFile" in selection ? selection : magicStone;
     const catalog = catalogs[catalogFile];
     if (!catalog) throw new RangeError("Missing equipment catalog: " + catalogFile);
-    contributions[configuration].push(
-      resolveEquipmentItemContribution(
-        catalog,
-        itemId,
-        slotId,
-        "simulator:" + selectionField,
-        application,
-        itemForField?.(selectionField, itemId),
-      ),
-    );
+    const sourceId = "simulator:" + selectionField;
+    const item = itemForField?.(selectionField, itemId);
+    const checked = checkedStones && item?.id === itemId && checkedStones.get(item);
+    if (checked) {
+      contributions[configuration].push({ sourceId, stats: checked });
+      return;
+    }
+    const source = resolveEquipmentItemContribution(catalog, itemId, slotId, sourceId, application, item);
+    if (checkedStones && item?.id === itemId) checkedStones.set(item, source.stats);
+    contributions[configuration].push(source);
   };
 
-  for (const selection of mapping.selections) {
-    resolveOne(
-      selection.selectionField,
-      selection.catalogFile,
-      selection.slotId,
-      selection.application,
-      selection.enabledBy,
-      selection.configuration,
-    );
-  }
-  const magicStone = mapping.magicStoneSelections;
+  for (const selection of mapping.selections) resolveOne(selection);
+  // 同次計算內只驗證一次相同魔法石，武器與防具各自計算，保留每個孔位的來源。
+  const stones: Record<EquipmentApplication, Map<EquipmentCatalogItem, StatContribution["stats"]>> = {
+    armor: new Map(), weapon: new Map(),
+  };
   for (const selection of magicStone.inputGroups) {
-    resolveOne(
-      selection.selectionField,
-      magicStone.catalogFile,
-      magicStone.slotId,
-      selection.application,
-      selection.enabledBy,
-      selection.configuration,
-    );
+    resolveOne(selection, stones[selection.application]);
   }
   return contributions;
 }

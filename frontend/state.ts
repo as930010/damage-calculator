@@ -1,21 +1,15 @@
 import { baselineKey, stateKey } from '../features/buff-simulator/frontend/storage-keys.ts';
-import { headCooldownStoneAttribute, headCooldownStoneRolls } from '../calculation/equipment-effects.ts';
+import { headCooldownStoneAttribute, headCooldownStoneRolls, type CircuitBoardRule } from '../calculation/equipment-effects.ts';
 import { upgradeCatalogState } from './legacy-catalog.ts';
 import { beastSkills, invalidBeastSkillFields } from '../calculation/beast-armor-skill.ts';
-import { equipmentProgressChoiceFields } from './equipment-progress.ts';
-import { isFieldId, FIELD_ID_TO_CODE } from "./field-ids.ts";
+import { beastFields } from './beast-accessory-fields.ts';
+import { isFieldId } from "./field-lookup.ts";
 import type { CatalogIndex } from './catalog-index.ts';
 import { normalizeClassSkillVersions } from '../calculation/class-skill-versions.ts';
-import { circuitBoardRowsField, readCircuitBoardRows, serializeCircuitBoardRows, normalizeCircuitBoardRows, normalizeCircuitPercentage } from './circuit-board-rows.ts';
+import { circuitBoardRowsField, normalizedCircuitBoard, normalizeCircuitPercentage } from './circuit-board-rows.ts';
 import { isResonanceInputField, parseResonancePoints } from "../calculation/resonance-input.ts";
 
 export const DEFAULT_TRANSCENDENCE_SKILL_DAMAGE_SHARE_PCT = 100;
-
-function neutralOption(field: string) {
-  if (field === 'Pet.Passive') return 'pet-no-effect';
-  if (field.startsWith('Accessory.') && field.includes('.Appraisal.')) return 'appraisal-neutral';
-  return '無關傷害';
-}
 
 /** Keep the first valid full magazine name in catalog slot order, including the alternate lowerwear. */
 export function normalizeNephronMagazineSelections(values: Record<string, string | number>, index: CatalogIndex): { clearedFields: string[]; changed: boolean } {
@@ -47,42 +41,100 @@ export function normalizeNephronMagazineSelections(values: Record<string, string
   return { clearedFields, changed };
 }
 
-const optionalEffectsByCatalog = new WeakMap<CatalogIndex, {
-  choices: Map<string, readonly (string | number)[]>; progressChoices: ReadonlySet<string>;
-  valueFields: Map<string, string>; attributeFields: Map<string, string>;
-}>();
-function optionalEffectFields(index: CatalogIndex) {
-  let fields = optionalEffectsByCatalog.get(index);
-  if (fields) return fields;
-  const valueFields = new Map<string, string>();
-  const choices = new Map<string, readonly (string | number)[]>();
-  for (const input of index.data.circuits.inputs) valueFields.set(input.attributeField, input.valueField);
-  for (const armor of index.data.nephronArmor.fields) for (const input of armor.transformFields) valueFields.set(input.attributeField, input.valueField);
-  const fieldIds = Object.keys(FIELD_ID_TO_CODE);
-  for (const fieldId of fieldIds) {
-    if (/^MasterBeast\..+\.(?:CustomAttribute|Mirror\.\d+\.Attribute)$/.test(fieldId)) {
-      valueFields.set(fieldId, fieldId.replace(/Attribute$/, 'Value'));
-    }
-  }
-  for (const fieldId of fieldIds) {
-    // Only catalog fields with an explicit neutral ID can need a default.
-    const neutral = neutralOption(fieldId);
-    if (neutral === '無關傷害' && index.hasIdChoices(fieldId)) continue;
-    const fieldChoices = index.resolveFieldChoices(fieldId, {});
-    if (!fieldChoices?.includes(neutral)) continue;
-    // Weapon transformations preserve blank and validate their rolls separately.
-    if (index.transformationDocument.slots.some(slot => slot.choiceField === fieldId)) continue;
-    choices.set(fieldId, fieldChoices);
-  }
+type FieldValues = LoadoutState['values'];
+type OptionalEffectField = {
+  fieldId: string;
+  valueField?: string;
+  choices?: readonly (string | number)[]; // 飾品鑑定可能需要依照穿戴的裝備取得選項。
+  circuit?: CircuitBoardRule;
+  fallback?: string; // 未指定時保留未選取狀態，避免誤判為已完成。
+};
+type OptionalEffectFields = {
+  rules: OptionalEffectField[];
+  attributeFields: Map<string, string>;
+  edits?: ReturnType<typeof equipmentEditIndex>;
+};
+const optionalEffectsByCatalog = new WeakMap<CatalogIndex, OptionalEffectFields>();
+function optionalEffectFields(index: CatalogIndex): OptionalEffectFields {
+  const cached = optionalEffectsByCatalog.get(index);
+  if (cached) return cached;
+  const { data } = index;
+  const rules: OptionalEffectField[] = [];
   const attributeFields = new Map<string, string>();
-  for (const [attribute, value] of valueFields) attributeFields.set(value, attribute);
-  fields = { progressChoices: equipmentProgressChoiceFields(index), choices, valueFields, attributeFields };
+
+  // 只登記可選「無關傷害」的欄位與成對數值。武器變換另有自己的空白規則。
+  const add = (fieldId: string, valueField?: string, fallback?: string, choices = index.resolveFieldChoices(fieldId, {})) => {
+    if (valueField) attributeFields.set(valueField, fieldId);
+    if (choices?.includes(fallback ?? '無關傷害')) rules.push({ fieldId, valueField, choices, fallback });
+  };
+  // 同類型的迷鏡或內布隆變換共用一份選項。
+  const pairedGroup = () => {
+    let choices: readonly (string | number)[] | undefined;
+    return (fieldId: string, valueField: string) => {
+      choices ??= index.resolveFieldChoices(fieldId, {}) ?? [];
+      add(fieldId, valueField, undefined, choices);
+    };
+  };
+  const mirror = pairedGroup();
+  for (const slot of Object.values(beastFields)) {
+    for (const id of slot.fixedFields ?? []) add(id);
+    if (slot.stoneFields) add(...slot.stoneFields);
+    for (const pair of slot.mirrorFields) mirror(...pair);
+  }
+  for (const circuit of data.circuits.inputs) {
+    const { attributeField: fieldId, valueField } = circuit;
+    attributeFields.set(valueField, fieldId);
+    rules.push({ fieldId, valueField, circuit, fallback: '無關傷害' });
+  }
+  for (const group of data.accessoryEffects.groups) {
+    if (!group.options.some(option => option.id === 'appraisal-neutral')) continue;
+    for (const fieldId of group.inputFields) rules.push({ fieldId });
+  }
+  for (const stage of data.otherEffects.guildFountain) add(stage.settingKey, undefined, '無關傷害');
+  add('Pet.Passive', undefined, 'pet-no-effect');
+  const transformation = pairedGroup();
+  for (const armor of data.nephronArmor.fields) {
+    for (const input of armor.transformFields) transformation(input.attributeField, input.valueField);
+  }
+  const fields = { rules, attributeFields };
   optionalEffectsByCatalog.set(index, fields);
   return fields;
 }
 
+// 只有首頁實際編輯時需要欄位反查；匯入與隊伍引用只走上方的完整規則。
+function equipmentEditIndex(index: CatalogIndex, rules: OptionalEffectField[]) {
+  const byField = new Map<string, OptionalEffectField>();
+  const related = new Map<string, (values: FieldValues) => void>();
+  for (const rule of rules) {
+    byField.set(rule.fieldId, rule);
+    if (rule.valueField) byField.set(rule.valueField, rule);
+    if (rule.circuit) byField.set(circuitBoardRowsField(rule.fieldId), rule);
+  }
+  for (const skill of beastSkills) {
+    related.set(skill.enabled, normalizeBeastSkills);
+    related.set(skill.effect, normalizeBeastSkills);
+    related.set(skill.value, normalizeBeastSkills);
+  }
+  for (const group of index.data.accessoryEffects.groups) {
+    related.set(group.selectionField, values => {
+      for (const id of group.inputFields) {
+        const rule = byField.get(id);
+        if (rule) normalizeEffect(values, index, rule);
+      }
+    });
+  }
+  const checkMagazines = (values: FieldValues) => normalizeNephronMagazineSelections(values, index);
+  for (const armor of index.data.nephronArmor.fields) {
+    const slot = index.innerwearById(armor.slotId);
+    if (slot) related.set(slot.typeField, checkMagazines);
+    related.set(armor.magazineField, checkMagazines);
+    related.set(armor.magazineLevelField, checkMagazines);
+  }
+  return { byField, related };
+}
+
 // CustomAttribute stores the option itself. Strict snapshots also use this parser without a catalog.
-function clearInvalidHeadCooldown(values: Record<string, string | number>) {
+export function clearInvalidHeadCooldown(values: Record<string, string | number>) {
   const raw = values['MasterBeast.Head.CustomValue'];
   if (values['MasterBeast.Head.CustomAttribute'] !== headCooldownStoneAttribute || raw === undefined || raw === ''
     || (headCooldownStoneRolls.includes(Number(raw)) && String(Number(raw)) === String(raw))) return false;
@@ -90,44 +142,83 @@ function clearInvalidHeadCooldown(values: Record<string, string | number>) {
   return true;
 }
 
-/** Shared by startup, import, history and controls; never replaces valid selections. */
-export function normalizeOptionalEffectValues(values: Record<string, string | number>, index: CatalogIndex): boolean {
-  let changed = false;
-  const set = (fieldId: string, value: string | number) => {
-    if (values[fieldId] !== value) { values[fieldId] = value; changed = true; }
-  };
-  for (const fieldId of invalidBeastSkillFields(values)) {
+function includesEffectChoice(choices: readonly (string | number)[] | null, value: string) {
+  if (!choices) return false;
+  for (let i = 0; i < choices.length; i++) if (String(choices[i]) === value) return true;
+  return false;
+}
+
+function normalizeBeastSkills(values: FieldValues) {
+  const invalid = invalidBeastSkillFields(values);
+  for (const fieldId of invalid) {
     // A malformed switch must not fall back to the legacy enabled state.
-    if (beastSkills.some(skill => skill.enabled === fieldId)) set(fieldId, 0);
-    else { delete values[fieldId]; changed = true; }
+    if (beastSkills.some(skill => skill.enabled === fieldId)) values[fieldId] = 0;
+    else delete values[fieldId];
   }
-  const fields = optionalEffectFields(index);
-  for (const [fieldId, choices] of fields.choices) {
-    const value = String(values[fieldId] ?? '');
-    const allowed = index.contextualAppraisals.has(fieldId) ? index.resolveFieldChoices(fieldId, values) : choices;
-    if (!(index.circuitAttributes.get(fieldId)?.has(value) ?? allowed?.some(choice => String(choice) === value))) {
-      if (fieldId.startsWith('MasterBeast.') || fields.progressChoices.has(fieldId)) {
-        // Unselected equipment fields remain distinguishable from an explicit unrelated selection.
-        for (const key of [fieldId, fields.valueFields.get(fieldId)]) if (key && Object.hasOwn(values, key)) { delete values[key]; changed = true; }
-        continue;
-      }
-      set(fieldId, neutralOption(fieldId));
+  return invalid.length > 0;
+}
+
+function normalizeEffect(values: FieldValues, index: CatalogIndex, rule: OptionalEffectField) {
+  const { fieldId, valueField, circuit, fallback } = rule;
+  const value = String(values[fieldId] ?? '');
+  // 固定鑑定只在首次有值時讀取，限定鑑定依目前穿戴重新判斷。
+  if (value && !circuit && !rule.choices && !index.contextualAppraisals.has(fieldId)) {
+    rule.choices = index.resolveFieldChoices(fieldId, values) ?? [];
+  }
+  const valid = circuit ? index.circuitAttributes.get(fieldId)!.has(value)
+    : value !== '' && includesEffectChoice(rule.choices ?? index.resolveFieldChoices(fieldId, values), value);
+  let changed = false;
+  if (!valid) {
+    if (fallback === undefined) {
+      if (Object.hasOwn(values, fieldId)) { delete values[fieldId]; changed = true; }
+      if (valueField && Object.hasOwn(values, valueField)) { delete values[valueField]; changed = true; }
+      return changed;
     }
-    const valueField = fields.valueFields.get(fieldId);
-    if (valueField && values[fieldId] === '無關傷害') set(valueField, 0);
+    if (values[fieldId] !== fallback) { values[fieldId] = fallback; changed = true; }
   }
-  if (clearInvalidHeadCooldown(values)) changed = true;
-  for (const circuit of index.data.circuits.inputs) {
-    const rows = normalizeCircuitBoardRows(
-      readCircuitBoardRows(values, circuit.attributeField, circuit.valueField),
-      circuit.attributeOptions,
-    );
-    set(circuitBoardRowsField(circuit.attributeField), serializeCircuitBoardRows(rows));
-    // Keep the original single-row fields synchronized for old readers and transfers.
-    set(circuit.attributeField, rows[0].attribute);
-    set(circuit.valueField, normalizeCircuitPercentage(rows[0].percentageValue));
+  if (valueField && values[fieldId] === '無關傷害' && values[valueField] !== 0) {
+    values[valueField] = 0;
+    changed = true;
   }
   return changed;
+}
+
+function normalizeBoard(values: FieldValues, circuit: CircuitBoardRule) {
+  const { rows, raw } = normalizedCircuitBoard(values, circuit);
+  const field = circuitBoardRowsField(circuit.attributeField);
+  const first = rows[0];
+  const percentage = normalizeCircuitPercentage(first.percentageValue);
+  // 舊版存檔與匯出仍使用第一列的單一屬性、數值。
+  if (values[field] === raw && values[circuit.attributeField] === first.attribute && values[circuit.valueField] === percentage) return false;
+  values[field] = raw;
+  values[circuit.attributeField] = first.attribute;
+  values[circuit.valueField] = percentage;
+  return true;
+}
+
+/** Shared by startup, import, history and controls; never replaces valid selections. */
+export function normalizeOptionalEffectValues(values: FieldValues, index: CatalogIndex): boolean {
+  let changed = normalizeBeastSkills(values);
+  for (const rule of optionalEffectFields(index).rules) {
+    if (normalizeEffect(values, index, rule)) changed = true;
+  }
+  if (clearInvalidHeadCooldown(values)) changed = true;
+  for (const board of index.data.circuits.inputs) if (normalizeBoard(values, board)) changed = true;
+  return changed;
+}
+
+/** 只用於已完整整理過的配裝。單欄操作只更新關聯值，彈匣仍須跨部位去重。 */
+export function normalizeEquipmentEdit(values: FieldValues, index: CatalogIndex, fieldId: string) {
+  const fields = optionalEffectFields(index);
+  const { byField, related } = fields.edits ??= equipmentEditIndex(index, fields.rules);
+  const rule = byField.get(fieldId);
+  if (rule) {
+    normalizeEffect(values, index, rule);
+    if (rule.circuit) normalizeBoard(values, rule.circuit);
+    if (rule.fieldId === 'MasterBeast.Head.CustomAttribute') clearInvalidHeadCooldown(values);
+    return;
+  }
+  related.get(fieldId)?.(values);
 }
 
 export function isUnrelatedEffectValue(fieldId: string, values: Readonly<Record<string, string | number>>, index: CatalogIndex): boolean {
@@ -229,25 +320,35 @@ export function parseTranscendenceSkillDamageShareInput(raw: string): number | n
 }
 
 export function parseStateDocument(raw: string | null): LoadoutState | null {
-  return raw ? parseStateValue(JSON.parse(raw)) : null;
+  // Only the parser owns this freshly decoded document. Other callers keep their input.
+  return raw ? parseStateRecord(JSON.parse(raw), true) : null;
 }
 
 export function parseStateValue(value: unknown): LoadoutState | null {
+  return parseStateRecord(value, false);
+}
+
+/** A draft drops invalid fields. A strict profile must reject them and keep valid numeric text. */
+export function parseFieldValue(key: string, item: unknown, keepBlank = false): string | number | null {
+  if (!isFieldId(key) || !(typeof item === 'string' || typeof item === 'number' && Number.isFinite(item))) return null;
+  if (keepBlank && item === '') return item;
+  return isResonanceInputField(key) ? parseResonancePoints(key, item) : item;
+}
+
+function parseStateRecord(value: unknown, owned: boolean): LoadoutState | null {
   if (!value || typeof value !== "object") return null;
   const candidate = value as Record<string, unknown>;
   if ((candidate.schemaVersion !== 3 && candidate.schemaVersion !== 4) || typeof candidate.Job !== "string") return null;
   const entries = candidate.values;
-  const values: Record<string, string | number> = {};
+  const values: LoadoutState['values'] = owned && entries && typeof entries === 'object' && !Array.isArray(entries)
+    ? entries as LoadoutState['values'] : {};
   if (entries && typeof entries === "object") {
     for (const key of Object.keys(entries)) {
       const item = (entries as Record<string, unknown>)[key];
-      if (!isFieldId(key) || !(typeof item === "string" || typeof item === "number" && Number.isFinite(item))) continue;
-      if (isResonanceInputField(key)) {
-        const points = parseResonancePoints(key, item);
-        if (points !== null) values[key] = points;
-        continue;
-      }
-      values[key] = item;
+      const parsed = parseFieldValue(key, item);
+      if (parsed === null) {
+        if (values === entries) delete values[key];
+      } else if (values !== entries || parsed !== item) values[key] = parsed;
     }
   }
   clearInvalidHeadCooldown(values);
@@ -276,7 +377,7 @@ export function resolveBossDefenseInput(raw: string): string | null {
 
 export function parseState(raw: string | null): LoadoutState | null {
   const state = parseStateDocument(raw);
-  return state ? upgradeCatalogState(state) : null;
+  return state ? upgradeCatalogState(state, 'in-place') : null;
 }
 function storedValue(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }

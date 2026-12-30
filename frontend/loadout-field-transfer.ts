@@ -1,0 +1,377 @@
+import { legacyCatalogId, legacyCatalogName, upgradeLegacyValues } from './legacy-catalog.ts';
+import { createCatalogIndex, type CatalogData, type CatalogIndex } from './catalog-index.ts';
+export { equipmentTransferCode } from './catalog-index.ts';
+import { isResonanceInputField, parseResonancePoints } from '../calculation/resonance-input.ts';
+import { codeForFieldId, fieldIdForCode } from './field-lookup.ts';
+import { resolveBossDefenseInput, normalizePortraitAwakeningSplit, normalizeTranscendenceSkillDamageShare, type LoadoutState,
+  normalizeOptionalEffectValues, isUnrelatedEffectValue, normalizeNephronMagazineSelections, normalizeBossHealthCondition } from './state.ts';
+import { resolveUnsignedInteger } from './direct-input.ts';
+import { canonicalizeNumber } from './numeric-input.ts';
+import { normalizeTransformationValues } from '../calculation/transformation-selections.ts';
+import { beastSkills, invalidBeastSkillFields } from '../calculation/beast-armor-skill.ts';
+import { clearInvalidWeaponEngravingFields } from '../calculation/weapon-engravings.ts';
+import { normalizeClassSkillVersions } from '../calculation/class-skill-versions.ts';
+import { migrateImportedBossDefense } from '../features/buff-simulator/frontend/boss-defense-migration.ts';
+
+type TransferData = CatalogData;
+type JsonRecord = Record<string, unknown>;
+
+export interface LoadoutImportResult {
+  transformationWarnings?: string[];
+  state: LoadoutState;
+  clearedFields: string[];
+}
+
+function isRecord(value: unknown): value is JsonRecord {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function indexFor(data: TransferData, supplied?: CatalogIndex): CatalogIndex {
+  if (supplied && supplied.data !== data) throw new TypeError('CatalogIndex belongs to a different data load.');
+  // External callers may mutate their data; without an explicit revision scope use a fresh index.
+  return supplied ?? createCatalogIndex(data);
+}
+
+
+function isValidPrimitive(value: unknown): value is string | number {
+  return typeof value === 'string' || typeof value === 'number' && Number.isFinite(value);
+}
+
+function isMasterBeastMirrorValue(fieldId: string): boolean {
+  return /^MasterBeast\..+\.Mirror\.\d+\.Value$/.test(fieldId);
+}
+
+const stageFields = ['Stage.Adapt', 'Stage.CritRatePenalty', 'Stage.BossDEF'] as const;
+
+function matchesFieldChoice(field: string, value: string | number, choices: readonly (string | number)[], index: CatalogIndex): boolean {
+  const circuit = index.circuitAttributes.get(field);
+  if (circuit) return circuit.has(String(value));
+  if (field === 'Stage.BossDEF') return resolveBossDefenseInput(String(value)) !== null;
+  if (choices.includes(value)) return true;
+  const text = String(value);
+  for (const option of choices) if (typeof option !== typeof value && String(option) === text) return true;
+  return stageFields.some(id => id === field) && Number.isFinite(Number(value)) && resolveUnsignedInteger(text) !== null;
+}
+
+function legacyPayload(state: LoadoutState, data: TransferData, suppliedIndex?: CatalogIndex, currentIds = false) {
+  const index = indexFor(data, suppliedIndex);
+  const mappings = index.equipmentMappings;
+  const values: Record<string, string | number> = {};
+  const omittedFields: string[] = [];
+  const fieldValues = state.schemaVersion === 3
+    ? upgradeLegacyValues(state.values, 'copy', omittedFields)
+    : { ...state.values };
+  omittedFields.push(...clearInvalidWeaponEngravingFields(fieldValues));
+  const invalidBeastFields = invalidBeastSkillFields(fieldValues);
+  for (const { enabled } of beastSkills) if (invalidBeastFields.includes(enabled)) {
+    fieldValues[enabled] = 0;
+    omittedFields.push(enabled);
+  }
+  const cleanedTransforms = normalizeTransformationValues(index.transformationDocument, fieldValues, index.transformationRules);
+  omittedFields.push(...cleanedTransforms.fields);
+  const portrait = data.otherEffects.portraitAwakening;
+  const portraitFields = [portrait.strongSettingKey, portrait.transcendenceSettingKey];
+  const hasPortraitValues = portraitFields.some(fieldId => fieldValues[fieldId] !== undefined && fieldValues[fieldId] !== '');
+  const invalidPortraitFields = new Set(portraitFields.filter(fieldId => {
+    const raw = fieldValues[fieldId];
+    if (raw === undefined || raw === '') return false;
+    const value = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : Number.NaN;
+    return !Number.isInteger(value) || value < 0 || value > portrait.maxPct;
+  }));
+  if (hasPortraitValues && invalidPortraitFields.size === 0) {
+    const split = normalizePortraitAwakeningSplit(
+      fieldValues[portrait.strongSettingKey],
+      fieldValues[portrait.transcendenceSettingKey],
+      portrait.maxTotalPct,
+    );
+    fieldValues[portrait.strongSettingKey] = split.strongSkillDamagePct;
+    fieldValues[portrait.transcendenceSettingKey] = split.transcendenceSkillDamagePct;
+  }
+
+  let unchanged = currentIds && state.schemaVersion === 4;
+  for (const fieldId of Object.keys(fieldValues)) {
+    if (invalidPortraitFields.has(fieldId)) {
+      omittedFields.push(fieldId);
+      continue;
+    }
+    const value = fieldValues[fieldId];
+    const fieldCode = codeForFieldId(fieldId);
+    if (!fieldCode || !isValidPrimitive(value)) {
+      omittedFields.push(fieldId);
+      continue;
+    }
+    const transferValue = typeof value === 'number' && isMasterBeastMirrorValue(fieldId)
+      ? canonicalizeNumber(value)
+      : value;
+    if (transferValue !== value) unchanged = false;
+    if (typeof transferValue === 'string' && transferValue.trim() === '') { unchanged = false; continue; }
+
+    if (isResonanceInputField(fieldId)) {
+      const points = parseResonancePoints(fieldId, transferValue);
+      if (points === null) { omittedFields.push(fieldId); continue; }
+      if (points !== value) unchanged = false;
+      values[fieldCode] = points;
+      continue;
+    }
+
+    const mapping = mappings.get(fieldId);
+    if (mapping) {
+      if (typeof transferValue !== 'string') { omittedFields.push(fieldId); continue; }
+      const item = index.equipmentById(mapping, transferValue);
+      if (!item || (!currentIds && index.resolveEquipmentCode(mapping, index.equipmentCode(item.id)) !== item)) {
+        omittedFields.push(fieldId);
+        continue;
+      }
+      values[fieldCode] = currentIds ? item.id : index.equipmentCode(item.id);
+      continue;
+    }
+
+    const choices = index.resolveFieldChoices(fieldId, fieldValues);
+    if (choices) {
+      if (transferValue === 0 && isUnrelatedEffectValue(fieldId, fieldValues, index)) { values[fieldCode] = 0; continue; }
+      if (!matchesFieldChoice(fieldId, transferValue, choices, index)) { omittedFields.push(fieldId); continue; }
+      try { values[fieldCode] = currentIds ? transferValue : legacyCatalogName(fieldId, transferValue); }
+      catch { omittedFields.push(fieldId); }
+      continue;
+    }
+    values[fieldCode] = transferValue;
+  }
+
+  const classSkillVersions = normalizeClassSkillVersions(state.classSkillVersions);
+  const bossHealthCondition = normalizeBossHealthCondition(state.bossHealthCondition);
+  const payload = {
+    format: 'damage-calculator-loadout',
+    formatVersion: 3,
+    Job: state.Job,
+    // Keep these commonly edited settings readable in the exported JSON.
+    // Their numeric transfer codes remain in `values` for compatibility with existing files.
+    'Stage.Adapt': state.values['Stage.Adapt'] ?? null,
+    'Stage.CritRatePenalty': state.values['Stage.CritRatePenalty'] ?? null,
+    'Stage.BossDEF': state.values['Stage.BossDEF'] ?? null,
+    values,
+    lowerwearAlternativeEnabled: state.lowerwearAlternativeEnabled,
+    masterBeastSpiritStoneColor: state.masterBeastSpiritStoneColor ?? data.masterBeast.spiritStoneColorSelector.defaultColor,
+    petSkillAttackEnabled: state.petSkillAttackEnabled ?? true,
+    nutProtectionPotionEnabled: state.nutProtectionPotionEnabled === true,
+    nephronRaidEnabled: state.nephronRaidEnabled === true,
+    ...(typeof state.suppressionTitleEnabled === 'boolean' ? { suppressionTitleEnabled: state.suppressionTitleEnabled } : {}),
+    transcendenceSkillDamageSharePct: normalizeTranscendenceSkillDamageShare(state.transcendenceSkillDamageSharePct),
+    ...(classSkillVersions ? { classSkillVersions } : {}),
+    ...(bossHealthCondition ? { bossHealthCondition } : {}),
+  };
+  // 只有原本就使用永久 ID 且所有欄位都通過的內部配裝，可沿用檢查過的副本。
+  // 刪除或轉換父欄位時，仍需依轉換後的選項重新檢查相依欄位。
+  const verifiedValues = unchanged && !omittedFields.length ? fieldValues : undefined;
+  return { payload, omittedFields, verifiedValues };
+}
+
+export function serializeLoadout(state: LoadoutState, data: TransferData, index?: CatalogIndex) {
+  const {payload, omittedFields} = legacyPayload(state, data, index);
+  return { json: JSON.stringify({ ...payload, updatedAt: new Date().toISOString() }) + '\n', omittedFields };
+}
+
+export function invalidLoadoutFields(state: LoadoutState, data: TransferData, index: CatalogIndex): string[] {
+  const {payload, omittedFields, verifiedValues} = legacyPayload(state, data, index, true);
+  const checked = readFieldPayload(payload, state, data, index, true, verifiedValues);
+  return [...new Set([...omittedFields.filter(key => state.values[key] !== '' && state.values[key] !== undefined), ...checked.clearedFields])];
+}
+
+export function deserializeLoadout(raw: unknown, current: LoadoutState, data: TransferData, suppliedIndex?: CatalogIndex): LoadoutImportResult {
+  const imported = readFieldPayload(raw, current, data, suppliedIndex, false);
+  if (isRecord(raw)) migrateImportedBossDefense(raw.updatedAt, imported.state);
+  return imported;
+}
+
+function readFieldPayload(raw: unknown, current: LoadoutState, data: TransferData, suppliedIndex: CatalogIndex | undefined,
+  currentIds: boolean, verifiedValues?: LoadoutState['values']): LoadoutImportResult {
+  if (!isRecord(raw) || raw.format !== 'damage-calculator-loadout' || raw.formatVersion !== 3) {
+    throw new TypeError('檔案格式或版本不支援，請使用本網站匯出的 JSON 配裝檔。');
+  }
+  const candidate = raw;
+  if (candidate.schemaVersion !== undefined && candidate.schemaVersion !== 3) throw new TypeError('配裝資料版本不支援。');
+
+  const index = indexFor(data, suppliedIndex);
+  const clearedFields: string[] = [];
+  const classes = index.activeClasses;
+  const validCurrentClass = index.isActiveClass(current.Job) ? current.Job : classes[0]?.id;
+  const candidateJob = candidate.Job;
+  const Job = typeof candidateJob === 'string' && index.isActiveClass(candidateJob)
+    ? candidateJob
+    : validCurrentClass;
+  if (Job !== candidateJob) clearedFields.push('職業');
+
+  const { values, messages } = verifiedValues
+    ? { values: verifiedValues, messages: [] }
+    : decodeTransferFields(candidate, data, index, currentIds, clearedFields);
+
+  const fallbackColor = data.masterBeast.spiritStoneColorSelector.defaultColor;
+  const color = candidate.masterBeastSpiritStoneColor;
+  const lowerwearAlternativeEnabled = typeof candidate.lowerwearAlternativeEnabled === 'boolean'
+    ? candidate.lowerwearAlternativeEnabled : false;
+  const transcendenceSkillDamageSharePct = normalizeTranscendenceSkillDamageShare(candidate.transcendenceSkillDamageSharePct);
+  if (candidate.transcendenceSkillDamageSharePct !== undefined && transcendenceSkillDamageSharePct !== candidate.transcendenceSkillDamageSharePct) {
+    clearedFields.push('技傷占比');
+  }
+  clearedFields.push(...normalizeNephronMagazineSelections(values, index).clearedFields);
+  const masterBeastSpiritStoneColor = color === '黃' || color === '綠' || color === '' ? color : fallbackColor;
+  const petSkillAttackEnabled = typeof candidate.petSkillAttackEnabled === 'boolean' ? candidate.petSkillAttackEnabled : true;
+  const nutProtectionPotionEnabled = candidate.nutProtectionPotionEnabled === true;
+  const nephronRaidEnabled = candidate.nephronRaidEnabled === true;
+  const suppressionTitleEnabled = candidate.suppressionTitleEnabled === true;
+  if (typeof candidate.lowerwearAlternativeEnabled !== 'boolean') clearedFields.push('強／排褲切換');
+  if (!(color === '黃' || color === '綠' || color === '')) clearedFields.push('聖獸精靈石顏色');
+  if (typeof candidate.petSkillAttackEnabled !== 'boolean') clearedFields.push('寵物被動');
+  if (candidate.nutProtectionPotionEnabled !== undefined && typeof candidate.nutProtectionPotionEnabled !== 'boolean') clearedFields.push('特殊靈藥：努特的庇護');
+  if (candidate.nephronRaidEnabled !== undefined && typeof candidate.nephronRaidEnabled !== 'boolean') clearedFields.push('內布隆襲擊戰');
+  if (candidate.suppressionTitleEnabled !== undefined && typeof candidate.suppressionTitleEnabled !== 'boolean') clearedFields.push('制壓稱號');
+  normalizeOptionalEffectValues(values, index);
+
+  const classSkillVersions = normalizeClassSkillVersions(candidate.classSkillVersions);
+  const bossHealthCondition = normalizeBossHealthCondition(candidate.bossHealthCondition);
+  if (candidate.bossHealthCondition !== undefined) {
+    const condition = candidate.bossHealthCondition;
+    if (!isRecord(condition) || typeof condition.enabled !== 'boolean'
+      || !['above', 'below'].includes(String(condition.comparison))
+      || !['lowerwearA', 'lowerwearB'].includes(String(condition.lowerwear))) clearedFields.push('Boss 體力條件');
+  }
+  if (candidate.classSkillVersions !== undefined) {
+    if (!isRecord(candidate.classSkillVersions)) clearedFields.push('職業技能版本');
+    else for (const [key, value] of Object.entries(candidate.classSkillVersions)) {
+      if (classSkillVersions?.[key] !== value) clearedFields.push('classSkillVersions.' + key);
+    }
+  }
+
+  const uniqueCleared = [...new Set(clearedFields)];
+  const cleanedTransforms = normalizeTransformationValues(index.transformationDocument, values, index.transformationRules);
+  uniqueCleared.push(...cleanedTransforms.fields.filter(field => !uniqueCleared.includes(field)));
+  return {
+    ...(messages.length ? { transformationWarnings: messages } : {}),
+    state: {
+      schemaVersion: 4,
+      Job: Job ?? current.Job,
+      values,
+      lowerwearAlternativeEnabled,
+      masterBeastSpiritStoneColor,
+      petSkillAttackEnabled,
+      nutProtectionPotionEnabled,
+      nephronRaidEnabled,
+      ...(typeof candidate.suppressionTitleEnabled === 'boolean' ? { suppressionTitleEnabled } : {}),
+      transcendenceSkillDamageSharePct,
+      ...(classSkillVersions ? { classSkillVersions } : {}),
+      ...(bossHealthCondition ? { bossHealthCondition } : {}),
+    },
+    clearedFields: uniqueCleared,
+  };
+}
+
+function decodeTransferFields(candidate: JsonRecord, data: TransferData, index: CatalogIndex, currentIds: boolean, clearedFields: string[]) {
+  const values: Record<string, string | number> = {};
+  const mappings = index.equipmentMappings;
+  const rawValues = candidate.values;
+  if (!isRecord(rawValues)) throw new TypeError('配裝檔的欄位資料格式無效。');
+  // Warnings describe the original rolls, even when the choice itself is invalid.
+  const rawTransformValues: Record<string, unknown> = {};
+  for (const slot of index.transformationDocument.slots) {
+    for (const field of [slot.choiceField, slot.valueField]) {
+      const code = codeForFieldId(field);
+      if (code !== undefined && Object.hasOwn(rawValues, code)) rawTransformValues[field] = rawValues[code];
+    }
+  }
+  const transformationCleanup = normalizeTransformationValues(index.transformationDocument, rawTransformValues, index.transformationRules);
+  // Decode once. Dependent choices need the complete set of parents, regardless of file order.
+  const codes = Object.keys(rawValues);
+  const optionValues: Record<string, string | number> = {};
+  for (const code of codes) {
+    const fieldId = fieldIdForCode(code);
+    const value = rawValues[code];
+    if (!fieldId || mappings.has(fieldId) || !isValidPrimitive(value)) continue;
+    if (isResonanceInputField(fieldId)) {
+      const points = parseResonancePoints(fieldId, value);
+      if (points !== null) optionValues[fieldId] = points;
+    } else {
+      const imported = typeof value === 'number' && isMasterBeastMirrorValue(fieldId) ? canonicalizeNumber(value) : value;
+      try { optionValues[fieldId] = currentIds ? imported : legacyCatalogId(fieldId, imported); }
+      catch { /* Report missing values in file order below. */ }
+    }
+  }
+  // Resolve parent selections before validating dependent tuning and appraisal fields.
+  const equipmentValues: Record<string, string> = {};
+  const invalidEquipment: string[] = [];
+  for (const [fieldId, mapping] of mappings) {
+    const selection = rawValues[String(codeForFieldId(fieldId)!)];
+    if (selection === undefined || selection === null || selection === '') continue;
+    const item = currentIds ? index.equipmentById(mapping, selection) : index.resolveEquipmentCode(mapping, selection);
+    if (item) {
+      equipmentValues[fieldId] = item.id;
+      optionValues[fieldId] = item.id;
+    }
+    else invalidEquipment.push(fieldId);
+  }
+  for (const code of codes) {
+    const fieldId = fieldIdForCode(code);
+    const rawValue = rawValues[code];
+    if (!fieldId || !isValidPrimitive(rawValue)) {
+      clearedFields.push(fieldId ?? code);
+      continue;
+    }
+    if (mappings.has(fieldId) || typeof rawValue === 'string' && !rawValue.trim()) continue;
+    const value = optionValues[fieldId];
+    if (value === undefined) { clearedFields.push(fieldId); continue; }
+    const choices = isResonanceInputField(fieldId) ? null : index.resolveFieldChoices(fieldId, optionValues);
+    if (!choices || (value === 0 && isUnrelatedEffectValue(fieldId, optionValues, index))
+      || matchesFieldChoice(fieldId, value, choices, index)) values[fieldId] = value;
+    else clearedFields.push(fieldId);
+  }
+
+  // Older compact exports use numeric codes 1, 2, and 3. Accept the explicit semantic
+  // fields as a fallback so readable exports still round-trip if those codes are absent.
+  for (const fieldId of stageFields) {
+    if (values[fieldId] !== undefined) continue;
+    const explicitValue = candidate[fieldId];
+    if (!isValidPrimitive(explicitValue) || typeof explicitValue === 'string' && explicitValue.trim() === '') continue;
+    const choices = index.resolveFieldChoices(fieldId, optionValues);
+    if (choices && !matchesFieldChoice(fieldId, explicitValue, choices, index)) {
+      clearedFields.push(fieldId);
+      continue;
+    }
+    values[fieldId] = explicitValue;
+    const clearedIndex = clearedFields.lastIndexOf(fieldId);
+    if (clearedIndex >= 0) clearedFields.splice(clearedIndex, 1);
+  }
+
+  const portrait = data.otherEffects.portraitAwakening;
+  const portraitFields = [portrait.strongSettingKey, portrait.transcendenceSettingKey];
+  for (const fieldId of portraitFields) {
+    const value = values[fieldId];
+    if (value === undefined || value === '') continue;
+    const parsed = typeof value === 'number' ? value : typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : Number.NaN;
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > portrait.maxPct) {
+      delete values[fieldId];
+      clearedFields.push(fieldId);
+    } else values[fieldId] = parsed;
+  }
+  const hasPortraitValues = portraitFields.some(fieldId => values[fieldId] !== undefined && values[fieldId] !== '');
+  if (hasPortraitValues) {
+    const strongValue = values[portrait.strongSettingKey];
+    const transcendenceValue = values[portrait.transcendenceSettingKey];
+    if (strongValue !== undefined && strongValue !== '' && transcendenceValue !== undefined && transcendenceValue !== ''
+      && Number(strongValue) + Number(transcendenceValue) !== portrait.maxTotalPct) {
+      const split = normalizePortraitAwakeningSplit(strongValue, transcendenceValue, portrait.maxTotalPct);
+      if (Number(strongValue) !== split.strongSkillDamagePct) clearedFields.push(portrait.strongSettingKey);
+      if (Number(transcendenceValue) !== split.transcendenceSkillDamagePct) clearedFields.push(portrait.transcendenceSettingKey);
+      values[portrait.strongSettingKey] = split.strongSkillDamagePct;
+      values[portrait.transcendenceSettingKey] = split.transcendenceSkillDamagePct;
+    } else if (strongValue === undefined || strongValue === '' || transcendenceValue === undefined || transcendenceValue === '') {
+      const split = normalizePortraitAwakeningSplit(strongValue, transcendenceValue, portrait.maxTotalPct);
+      values[portrait.strongSettingKey] = split.strongSkillDamagePct;
+      values[portrait.transcendenceSettingKey] = split.transcendenceSkillDamagePct;
+    }
+  }
+
+
+  clearedFields.push(...clearInvalidWeaponEngravingFields(values));
+  for (const { enabled } of beastSkills) if (clearedFields.includes(enabled)) values[enabled] = 0;
+  Object.assign(values, equipmentValues);
+  clearedFields.push(...invalidEquipment);
+  return { values, messages: transformationCleanup.messages };
+}

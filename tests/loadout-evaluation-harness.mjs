@@ -94,15 +94,18 @@ export async function createRuntime({ dom, data = gameData, sourceReader, transf
     // catalog order, with super adaptability immediately after adaptability.
     // Replay only the order for that roster, using the live card renderers.
     if (file === 'frontend/result-cards-view.ts' && data.attributes.attributes.some(entry => entry.key === 'actionSpeedPct')) {
-      source = source.replace(/const ordered = \[[\s\S]*?\];/, `
-        const historical = [...cards.keys()].filter(key => key !== 'superAdaptabilityPct');
+      source = source.replace(/const ordered = \[[\s\S]*?\];/, layout => layout + `
+        const cards = new Map(ordered.filter(item => item.key?.startsWith('stat:')).map(item => [item.key.slice(5), item]));
+        cards.set('actionSpeedPct', stat('actionSpeedPct'));
+        const historical = Object.keys(current.stats).filter(key => cards.has(key) && key !== 'superAdaptabilityPct');
         historical.splice(historical.indexOf('adaptabilityPct') + 1, 0, 'superAdaptabilityPct');
-        const ordered = [...historical.map(key => cards.get(key)), conditionalDamageCards, multiplicativeEffectCard, combatRateCards];
+        const groups = ordered.filter(item => !item.key?.startsWith('stat:'));
+        ordered.splice(0, ordered.length, cards.get('attackPower'), ...historical.map(key => cards.get(key)), ...groups);
       `);
     }
     if (transformSource) source = transformSource(file, source);
     if (instrument) {
-      const names = file === 'calculation/attribute-aggregation.ts' ? ['aggregateCharacterAttributes', 'prepareCharacterAttributeInput']
+      const names = file === 'calculation/attribute-aggregation.ts' ? ['aggregateCharacterAttributes', 'aggregateStat', 'prepareCharacterAttributeInput']
         : file === 'calculation/final-damage.ts' ? ['calculateFinalDamage']
         : file === 'frontend/projection.ts' ? ['projectAttributes', 'resolveLoadoutSources', 'projectDamage', 'projectCombatRates', 'evaluateLoadout']
         : file === 'calculation/loadout-engine.ts' ? ['calculateLoadout', 'calculateLoadoutCombatRates', 'prepareLoadoutAttributes', 'evaluatePreparedLoadout']

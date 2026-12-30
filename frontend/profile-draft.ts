@@ -1,7 +1,7 @@
 import { migrateStoredBossDefense } from '../features/buff-simulator/frontend/boss-defense-migration.ts';
 import { baselineKey, draftJournalKey, stateKey } from '../features/buff-simulator/frontend/storage-keys.ts';
 import { parseState, type LoadoutState } from './state.ts';
-import { snapshot } from './loadout-profiles.ts';
+import { snapshot } from './profile-store.ts';
 
 export const draftAssociationKey = 'damage-calculator.profile-draft.v1';
 export { draftJournalKey };
@@ -96,7 +96,7 @@ export class ProfileDraft {
       storage.setItem(draftJournalKey, JSON.stringify({before, after})); started = true;
       keys.forEach((key, i) => {
         if (storage.getItem(key) !== before[i]) throw Error('保存期間工作草稿已變更。');
-        put(storage, key, after[i]);
+        if (after[i] !== before[i]) put(storage, key, after[i]);
       });
       if (this.read().some((v, i) => v !== after[i])) throw Error('保存期間工作草稿已變更。');
       storage.removeItem(draftJournalKey);
@@ -106,7 +106,9 @@ export class ProfileDraft {
         try {
           // Only our own writes may be rolled back. Preserve a journal on recovery failure.
           if (this.read().some((v, i) => v !== before[i] && v !== after[i])) throw Error();
-          keys.forEach((key, i) => put(storage, key, before[i]));
+          keys.forEach((key, i) => {
+            if (after[i] !== before[i]) put(storage, key, before[i]);
+          });
           storage.removeItem(draftJournalKey); this.expected = before;
         } catch { this.error = '保存中斷，草稿復原標記已保留；請勿繼續覆寫，重新整理後再檢查。'; return false; }
       }

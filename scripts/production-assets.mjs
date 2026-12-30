@@ -1,5 +1,6 @@
-import { build } from 'esbuild';
+import { build, transformSync } from 'esbuild';
 import { coreCatalogFiles, teamDataFile, teamManifestFile } from '../features/buff-simulator/frontend/catalog-files.ts';
+import { DISCLOSURE_STORAGE_KEY } from '../features/buff-simulator/frontend/storage-keys.ts';
 import { createHash } from 'node:crypto';
 import { readFile, readdir, mkdir, writeFile, rm, lstat } from 'node:fs/promises';
 import { dirname, resolve, relative, join, posix } from 'node:path';
@@ -7,30 +8,11 @@ import { dirname, resolve, relative, join, posix } from 'node:path';
 export const contentHash = bytes => createHash('sha256').update(bytes).digest('hex').slice(0, 16);
 const slash = path => path.replaceAll('\\', '/');
 
-// Match the existing CSS whitespace-only compaction; preserve comments, strings and escapes.
+// 只壓縮空白與一般註解，保留授權註記，不合併規則或改寫選擇器。
 export function minifyCss(source) {
-  let output = '', quote = '', comment = false, space = false;
-  for (let i = 0; i < source.length; i++) {
-    const c = source[i], next = source[i + 1];
-    if (comment) {
-      output += c;
-      if (c === '*' && next === '/') { output += next; i++; comment = false; }
-      continue;
-    }
-    if (quote) {
-      output += c;
-      if (c === '\\' && next) { output += next; i++; }
-      else if (c === quote) quote = '';
-      continue;
-    }
-    if (/\s/.test(c)) { space = true; continue; }
-    if (space && output && !/[{};]/.test(output.at(-1)) && !/[{};]/.test(c)) output += ' ';
-    space = false;
-    if (c === '/' && next === '*') { output += '/*'; i++; comment = true; }
-    else if (c === '\\' && next) { output += c + next; i++; }
-    else { if (c === '"' || c === "'") quote = c; output += c; }
-  }
-  return output.trim();
+  return transformSync(source, {
+    loader: 'css', minifyWhitespace: true, charset: 'utf8', legalComments: 'inline',
+  }).code.trim();
 }
 
 async function dataFiles(directory, prefix = 'data') {
@@ -53,12 +35,31 @@ export function staticModules(js, entry) {
   return modules;
 }
 
+function dataHint(path, prefix, lowPriority = false) {
+  if (!path) throw new Error('Missing startup data asset');
+  return `<link rel="preload" as="fetch" crossorigin${lowPriority ? ' fetchpriority="low"' : ''} href="${prefix}${path}">`;
+}
+
+// 首次開啟與跨頁預取共用相同條件。儲存空間無法讀取時仍可由功能本身載入。
+export function needsPreload(key, flag) {
+  try {
+    const raw = localStorage.getItem(key);
+    return !!raw && (!flag || JSON.parse(raw)?.[flag] === true);
+  } catch { return false; }
+}
+
+function conditionalPreload(id, links, key, flag = '') {
+  const { code } = transformSync(`{
+    const template = document.getElementById("${id}");
+    const { storageKey, openFlag } = template.dataset;
+    if ((${needsPreload})(storageKey, openFlag)) document.head.append(template.content);
+  }`, { target: 'es2022', minify: true });
+  return `<template id="${id}" data-storage-key="${key}" data-open-flag="${flag}">${links}</template><script>${code}</script>`;
+}
+
 export function preloadLinks(js, entry, dataPaths, prefix = './') {
   const hints = [...staticModules(js, entry)].map(path => `<link rel="modulepreload" href="${prefix}${path}">`);
-  const dataHints = dataPaths.map(path => {
-    if (!path) throw new Error('Missing startup data asset');
-    return `<link rel="preload" as="fetch" crossorigin href="${prefix}${path}">`;
-  });
+  const dataHints = dataPaths.map(path => dataHint(path, prefix));
   return { hints, dataHints };
 }
 
@@ -68,8 +69,7 @@ export function preloadStartup(html, js, entry, dataPaths, prefix = './', loadou
     const engine = preloadLinks(js, loadout.entry, [], prefix);
     const conditionalHints = engine.hints.filter(link => !hints.includes(link));
     // Decide before stylesheets block inline scripts. The app still works if storage is unavailable.
-    const conditional = `<template id="loadout-preloads">${conditionalHints.join('')}${dataHints.join('')}</template>`
-      + `<script>try{if(localStorage.getItem(${JSON.stringify(loadout.stateKey)}))document.head.append(document.getElementById("loadout-preloads").content)}catch{}</script>`;
+    const conditional = conditionalPreload('loadout-preloads', conditionalHints.join('') + dataHints.join(''), loadout.stateKey);
     html = html.replace('<link rel="stylesheet"', conditional + '\n    <link rel="stylesheet"');
   } else {
     // Queue the game catalog alongside the entry, before the shared engine chunks.
@@ -77,6 +77,12 @@ export function preloadStartup(html, js, entry, dataPaths, prefix = './', loadou
   }
   // Let supporting browsers fetch the destination HTML on intent, without executing the other page.
   hints.push('<script type="speculationrules">{"prefetch":[{"where":{"selector_matches":".site-tabs a:not([aria-current])"},"eagerness":"moderate"}]}</script>');
+  // Module scripts run after parsing. Queue the entry before the deferred theme
+  // controller so a slow picker download cannot hold up the calculator.
+  html = html.replace(/<script type="module" src="[^"]+"><\/script>/, entryScript => {
+    hints.push(entryScript);
+    return '';
+  });
   return html.replace('</head>', hints.join('\n') + '\n</head>');
 }
 
@@ -121,13 +127,16 @@ function groupSharedModules(compiled, entries, scriptOverrides) {
   const loadout = [...shared, 'frontend/projection', 'frontend/right-ice-cooldown'];
   const groups = new Map(Object.values(entries).map(path => [path, loadout]));
   groups.set(join(compiled, 'frontend/loadout-transfer.js'), loadout);
+  // Keep profile storage and the catalog index in their existing shared request.
+  // Archive readers belong only to the retryable transfer module.
+  groups.set(entries['beneficiary-defense'], [...loadout, 'frontend/profile-store']);
   groups.set(entries['transformation-score'], shared);
   groups.set(entries['ice-optimizer'], shared);
   groups.set(join(compiled, 'frontend/team-defense-reference.js'), shared);
   return { name: 'shared-modules', setup(builder) {
     // A failed import is retried by changing the transfer URL. Keep its implementation
     // in that file, not a second uncached chunk whose failed URL would stay unchanged.
-    builder.onResolve({ filter: /\/loadout-transfer\.js$/ }, ({ importer, path, resolveDir }) => {
+    builder.onResolve({ filter: /\/loadout-field-transfer\.js$/ }, ({ importer, path, resolveDir }) => {
       if (importer === entries['beneficiary-defense']) return { path: resolve(resolveDir, path), suffix: '?beneficiary' };
     });
     builder.onLoad({ filter: /\.js$/ }, async ({ path }) => {
@@ -237,7 +246,10 @@ export async function productionAssets({ root, compiled, buff = false, html, css
   html = linkedHtml;
   html = html.replace(/src="\.\/frontend\/main\.js(?:\?[^"]*)?"/, `src="./${entry}"`);
   const links = dataLinks(data);
-  if (!buff) {
+  if (buff) {
+    links.push(conditionalPreload('skill-preloads', dataHint(data['data/skill-reference.json'], './', true),
+      DISCLOSURE_STORAGE_KEY, 'skillReferenceOpen'));
+  } else {
     html = html.replace('content="__BUILD_REVISION__"', `content="${contentHash(files.get(data['data/game-data.json']))}"`);
     links.push(`<meta name="loadout-transfer-url" content="./${transfer}">`);
     // Start only the requested, build-listed example alongside the app, before CSS blocks scripts.
@@ -246,7 +258,7 @@ export async function productionAssets({ root, compiled, buff = false, html, css
       + 'if(meta){const link=document.createElement("link");link.rel="preload";link.setAttribute("as","fetch");'
       + 'link.crossOrigin="anonymous";link.href=meta.content;document.head.append(link)}}</script>');
   }
-  const anchor = buff ? '</head>' : '<link rel="stylesheet"';
+  const anchor = '<link rel="stylesheet"';
   html = html.replace(anchor, links.join('\n') + '\n' + anchor);
   const startup = buff ? teamDataFile : 'game-data.json';
   files.set('index.html', Buffer.from(preloadStartup(html, js, entry, [data['data/' + startup]])));

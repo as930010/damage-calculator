@@ -1,7 +1,6 @@
 import { migrateStoredBossDefense } from './boss-defense-migration.ts';
 import { attributePercent, mountDamageBasis, damageBasisMarkup, loadCalculatorBridge, type BeneficiaryDefense } from './damage-basis-ui.ts';
-import { damageDraftJournalKey, damageDraftKey } from './damage-basis-state.ts';
-import { readCommittedDraft } from './storage-keys.ts';
+import { DISCLOSURE_STORAGE_KEY, readCommittedDraft, shouldReadDraft } from './storage-keys.ts';
 import { initializeSkillSelections } from '../calculation/class-skill-definitions.ts';
 import { GREEN_CONTROL_BUFF_COMPONENTS, SUPPORT_MAGAZINE_LEVELS, normalizeSupportMagazineLevel, supportMagazineBonus, supportMagazineLevelKey } from '../calculation/support-magazines.ts';
 import { calculateBeneficiaryDefenseGain } from '../calculation/defense.ts';
@@ -53,8 +52,6 @@ app.addEventListener("compositionend", event => {
   syncInputs(event);
 });
 
-const DISCLOSURE_STORAGE_KEY = "buff-team-simulator.disclosures.v1";
-
 function captureDisclosures(): void {
   skillReferenceOpen = skillView?.panel.open ?? skillReferenceOpen;
   app.querySelectorAll<HTMLElement>("#results .result-card").forEach((card, index) => {
@@ -67,7 +64,9 @@ function captureDisclosures(): void {
 
 function restoreDisclosures(): void {
   try {
-    const saved = JSON.parse(window.localStorage.getItem(DISCLOSURE_STORAGE_KEY) ?? '{}') as Record<string, unknown>;
+    const raw = window.localStorage.getItem(DISCLOSURE_STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw) as Record<string, unknown>;
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return;
     if (typeof saved.skillReferenceOpen === 'boolean') skillReferenceOpen = saved.skillReferenceOpen;
     const results = saved.resultDisclosureOpen;
@@ -140,23 +139,34 @@ function bindBreakdown(card: HTMLElement, index: number, kind: 'control-times' |
   };
 }
 
-function restoreSavedState(): void {
+function initializeTeamSettings(): void {
+  let saved: SavedSimulatorState | null = null;
   try {
-    const saved = parseSavedSimulatorState(window.localStorage.getItem(TEAM_STATE_KEY), catalog);
-    if (!saved) return;
-    mode = saved.mode;
+    saved = parseSavedSimulatorState(window.localStorage.getItem(TEAM_STATE_KEY), catalog);
+  } catch { /* 儲存空間停用或存檔無法解析時使用預設值。 */ }
+  if (!saved) {
+    // 三組設定的預設值相同，開啟後各自修改。
+    const defaults = Object.fromEntries(catalog.loadoutOptions
+      .filter(option => option.userInput?.kind !== 'support-magazine')
+      .map(option => [option.id, option.userInput?.kind === 'percentage'
+        ? Number((catalog.parameters[option.userInput.parameter] * 100).toFixed(6))
+        : option.defaultSelected]));
     for (const team of ['single', 'first', 'second'] as const) {
-      membersByTeam[team] = saved.membersByTeam[team] ?? [];
-      optionsByTeam[team] = saved.optionsByTeam[team] ?? {};
-      if (typeof saved.optionDisclosureOpen[team] === 'boolean') optionDisclosureOpen[team] = saved.optionDisclosureOpen[team];
+      membersByTeam[team] = Array(team === 'single' ? 6 : 4).fill('');
+      optionsByTeam[team] = { ...defaults };
     }
-    bossReductions = saved.bossReductions;
-    classSkillVersionsByTeam = saved.classSkillVersionsByTeam ?? {};
-    classSkillVersionPreferences = saved.classSkillVersionPreferences ?? {};
-    damageBasis = saved.damageBasis;
-  } catch {
-    // Storage may be disabled or contain invalid JSON; keep the default simulator state.
+    return;
   }
+  mode = saved.mode;
+  for (const team of ['single', 'first', 'second'] as const) {
+    membersByTeam[team] = saved.membersByTeam[team] ?? [];
+    optionsByTeam[team] = saved.optionsByTeam[team] ?? {};
+  }
+  optionDisclosureOpen = saved.optionDisclosureOpen;
+  bossReductions = saved.bossReductions;
+  classSkillVersionsByTeam = saved.classSkillVersionsByTeam ?? {};
+  classSkillVersionPreferences = saved.classSkillVersionPreferences ?? {};
+  damageBasis = saved.damageBasis;
 }
 
 function persistSavedState(): boolean {
@@ -217,35 +227,34 @@ function bossControl(): string {
   return '<label class="boss-control"><span>Boss 減傷率</span><span class="percent-input"><input id="boss-reduction" type="number" min="0" max="99.99" step="0.01" value="' + (value * 100).toFixed(2) + '" inputmode="decimal" aria-label="Boss 減傷率"><span>%</span></span></label>';
 }
 function optionPanel(team: string): string {
-  const valueOptions = catalog.loadoutOptions.filter((option) => option.userInput?.kind === "percentage");
-  const toggleOptions = catalog.loadoutOptions.filter((option) => !option.userInput && option.presentation !== "background");
-  const backgroundOptions = catalog.loadoutOptions.filter((option) => option.presentation === "background");
-  const valueEditors = valueOptions.map((option) => {
-    if (option.userInput?.kind !== 'percentage') return '';
-    const parameterName = option.userInput.parameter;
-    const value = optionsByTeam[team]?.[option.id] ?? Number((catalog.parameters[parameterName] * 100).toFixed(6));
-    return `<label class="option-editor"><span class="option-editor-heading"><strong>${escapeHtml(option.label)}</strong><small>${escapeHtml(option.userInput.helpText)}</small></span><span class="option-editor-input"><input type="number" min="0" step="0.1" inputmode="decimal" data-option-value="${escapeHtml(option.id)}" data-team="${team}" value="${Number(value)}" aria-label="${escapeHtml(option.label)}百分比"><span>%</span></span></label>`;
-  }).join("");
-  const toggles = toggleOptions.map((option) => {
-    const checked = optionsByTeam[team]?.[option.id] ?? option.defaultSelected;
-    return `<label class="option-chip"><input type="checkbox" data-option="${escapeHtml(option.id)}" data-team="${team}" ${checked ? "checked" : ""}><span>${escapeHtml(option.label)}</span></label>`;
-  }).join("");
-  const magazines = catalog.loadoutOptions.filter(option => option.userInput?.kind === 'support-magazine').map(option => {
-    const level = normalizeSupportMagazineLevel(optionsByTeam[team]?.[supportMagazineLevelKey(option.id)]);
-    const checked = optionsByTeam[team]?.[option.id] === true;
-    return `<div class="option-chip support-magazine" data-support-magazine="${escapeHtml(option.id)}" data-team="${team}"><label class="option-editor-heading"><span class="support-magazine-title"><input type="checkbox" data-option="${escapeHtml(option.id)}" data-team="${team}" ${checked ? 'checked' : ''}><strong>${escapeHtml(option.label)}</strong></span><small data-magazine-info></small></label><select data-magazine-level="${escapeHtml(option.id)}" data-team="${team}" aria-label="${escapeHtml(option.label)}等級" ${checked ? '' : 'disabled'}>${SUPPORT_MAGAZINE_LEVELS.map(value => `<option value="${value}"${value === level ? ' selected' : ''}>Lv.${value}</option>`).join('')}</select></div>`;
-  }).join('');
-  const backgroundNote = backgroundOptions.length
-    ? `<p class="background-option-note"><strong>已預設納入：</strong>${backgroundOptions.map((option) => escapeHtml(option.label)).join("、")}。這些常見來源會直接計入隊伍結果，不需另外勾選。</p>`
+  const settings = optionsByTeam[team];
+  const backgroundLabels: string[] = [];
+  let valueEditors = '', toggles = '', magazines = '';
+  for (const option of catalog.loadoutOptions) {
+    const label = escapeHtml(option.label);
+    if (option.presentation === 'background') backgroundLabels.push(label);
+    const id = escapeHtml(option.id);
+    const setting = settings[option.id];
+    if (option.userInput?.kind === 'percentage') {
+      const value = setting ?? Number((catalog.parameters[option.userInput.parameter] * 100).toFixed(6));
+      valueEditors += `<label class="option-editor"><span class="option-editor-heading"><strong>${label}</strong><small>${escapeHtml(option.userInput.helpText)}</small></span><span class="option-editor-input"><input type="number" min="0" step="0.1" inputmode="decimal" data-option-value="${id}" data-team="${team}" value="${Number(value)}" aria-label="${label}百分比"><span>%</span></span></label>`;
+    } else if (option.userInput?.kind === 'support-magazine') {
+      const level = normalizeSupportMagazineLevel(settings[supportMagazineLevelKey(option.id)]);
+      const checked = setting === true;
+      magazines += `<div class="option-chip support-magazine" data-support-magazine="${id}" data-team="${team}"><label class="option-editor-heading"><span class="support-magazine-title"><input type="checkbox" data-option="${id}" data-team="${team}" ${checked ? 'checked' : ''}><strong>${label}</strong></span><small data-magazine-info></small></label><select data-magazine-level="${id}" data-team="${team}" aria-label="${label}等級" ${checked ? '' : 'disabled'}>${SUPPORT_MAGAZINE_LEVELS.map(value => `<option value="${value}"${value === level ? ' selected' : ''}>Lv.${value}</option>`).join('')}</select></div>`;
+    } else if (!option.userInput && option.presentation !== 'background') {
+      const checked = setting ?? option.defaultSelected;
+      toggles += `<label class="option-chip"><input type="checkbox" data-option="${id}" data-team="${team}" ${checked ? "checked" : ""}><span>${label}</span></label>`;
+    }
+  }
+  const backgroundNote = backgroundLabels.length
+    ? `<p class="background-option-note"><strong>已預設納入：</strong>${backgroundLabels.join("、")}。這些常見來源會直接計入隊伍結果，不需另外勾選。</p>`
     : "";
   return `<div class="loadout-controls">${valueEditors ? `<div class="option-editors">${valueEditors}</div>` : ""}${backgroundNote}${toggles ? `<div class="option-list">${toggles}</div>` : ""}${magazines ? `<div class="option-editors support-magazines">${magazines}</div>` : ''}</div>`;
 }
 
-// The roster and equipment inputs last for one mode. Skill-version checkboxes
-// are rebuilt inside each slot and handled separately by syncInputs.
-function teamControls(panel: HTMLElement) {
-  const disclosure = panel.querySelector<HTMLDetailsElement>('.option-disclosure')!;
-  const magazines = [...panel.querySelectorAll<HTMLElement>('[data-support-magazine]')].map(row => {
+function optionControls(disclosure: HTMLDetailsElement) {
+  const magazines = [...disclosure.querySelectorAll<HTMLElement>('[data-support-magazine]')].map(row => {
     const id = row.dataset.supportMagazine!;
     const definition = loadoutOptions.get(id)!;
     if (definition.userInput?.kind !== 'support-magazine') throw Error('無效的支援彈匣設定');
@@ -258,13 +267,57 @@ function teamControls(panel: HTMLElement) {
     };
   });
   return {
-    team: disclosure.dataset.team as TeamKey,
-    members: [...panel.querySelectorAll<HTMLInputElement>('[data-member]')],
-    toggles: [...panel.querySelectorAll<HTMLInputElement>('[data-option]')].map(input => ({ input, id: input.dataset.option! })),
-    percentages: [...panel.querySelectorAll<HTMLInputElement>('[data-option-value]')].map(input => ({ input, id: input.dataset.optionValue! })),
-    count: disclosure.querySelector('.option-count')!,
+    toggles: [...disclosure.querySelectorAll<HTMLInputElement>('[data-option]')].map(input => ({ input, id: input.dataset.option! })),
+    percentages: [...disclosure.querySelectorAll<HTMLInputElement>('[data-option-value]')].map(input => ({ input, id: input.dataset.optionValue! })),
     magazines,
   };
+}
+
+function rememberInputs(root: HTMLElement) {
+  root.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select').forEach(input => inputValues.set(input, inputValue(input)));
+}
+
+function teamControls(panel: HTMLElement) {
+  const disclosure = panel.querySelector<HTMLDetailsElement>('.option-disclosure')!;
+  const team = disclosure.dataset.team as TeamKey;
+  const count = disclosure.querySelector('.option-count')!;
+  const members = [...panel.querySelectorAll<HTMLInputElement>('[data-member]')];
+  let fields: ReturnType<typeof optionControls> | undefined;
+  function syncOptions() {
+    if (!fields) return;
+    writeText(count, `已勾選 ${fields.toggles.filter(({ input }) => input.checked).length} 項`);
+    for (const { check, select, info, label } of fields.magazines) {
+      if (select.disabled === check.checked) select.disabled = !check.checked;
+      writeText(info, `${label} +${(supportMagazineBonus(Number(select.value)) * 100).toFixed(1)}%`);
+    }
+  }
+  function mountOptions() {
+    if (fields) return;
+    disclosure.insertAdjacentHTML('beforeend', optionPanel(team));
+    fields = optionControls(disclosure);
+    rememberInputs(disclosure);
+    syncOptions();
+  }
+  if (disclosure.open) mountOptions();
+  else {
+    // 收合時直接依設定顯示勾選數，不必先建立輸入欄位再讀回。
+    const settings = optionsByTeam[team];
+    let checked = 0;
+    for (const option of catalog.loadoutOptions) {
+      if (option.presentation !== 'background' && settings[option.id] === true) checked++;
+    }
+    writeText(count, `已勾選 ${checked} 項`);
+    disclosure.querySelector('summary')!.addEventListener('focus', mountOptions, { once: true });
+  }
+  disclosure.addEventListener('toggle', () => {
+    if (!disclosure.isConnected) return;
+    if (disclosure.open) mountOptions();
+    if (Boolean(optionDisclosureOpen[team]) !== disclosure.open) {
+      optionDisclosureOpen[team] = disclosure.open;
+      persistSavedState();
+    }
+  });
+  return { team, members, get fields() { return fields; }, syncOptions };
 }
 let controls: {
   teams: ReturnType<typeof teamControls>[];
@@ -273,16 +326,6 @@ let controls: {
   boss: HTMLInputElement;
   skillWarning: HTMLElement;
 };
-
-function syncOptionControls(): void {
-  for (const { toggles, count, magazines } of controls.teams) {
-    writeText(count, `已勾選 ${toggles.filter(({ input }) => input.checked).length} 項`);
-    for (const { check, select, info, label } of magazines) {
-      if (select.disabled === check.checked) select.disabled = !check.checked;
-      writeText(info, `${label} +${(supportMagazineBonus(Number(select.value)) * 100).toFixed(1)}%`);
-    }
-  }
-}
 
 function skillReferencePanel(): string {
   return `<details class="panel skill-reference" ${skillReferenceOpen ? "open" : ""}>
@@ -492,7 +535,7 @@ function teamPanel(team: TeamKey, title: string, memberCount: number): string {
   return `<section class="panel team-panel">
     <div class="panel-heading"><div><h2>${title}</h2></div></div>
     <div class="member-grid">${Array.from({ length: memberCount }, (_, index) => memberSlot(team, title, index)).join("")}</div>
-    <details class="option-disclosure" data-team="${team}" ${optionDisclosureOpen[team] ? "open" : ""}><summary>配置效果<small class="option-count"></small></summary>${optionPanel(team)}</details>
+    <details class="option-disclosure" data-team="${team}" ${optionDisclosureOpen[team] ? "open" : ""}><summary>配置效果<small class="option-count"></small></summary></details>
   </section>`;
 }
 
@@ -534,7 +577,9 @@ function syncInputs(event: Event): void {
   saveCurrentInputs();
   const saved = persistSavedState();
   if (saved || memberSkill) controls.skillWarning.hidden = saved;
-  if (input.hasAttribute('data-option') || input.hasAttribute('data-magazine-level')) syncOptionControls();
+  if (input.hasAttribute('data-option') || input.hasAttribute('data-magazine-level')) {
+    controls.teams.find(item => item.team === input.dataset.team)?.syncOptions();
+  }
   updateResults();
   if (isMember) updateSkillReference();
 }
@@ -561,8 +606,18 @@ function mountSimulator(): void {
     </div>
   </section>
   <div id="buff-mode-panel" role="tabpanel"></div>
-  <datalist id="class-list">${catalog.classes.filter((record) => record.enabled).map((record) => `<option value="${escapeHtml(record.code)}">${escapeHtml(record.name)}</option>`).join("")}</datalist>
+  <datalist id="class-list"></datalist>
   ${skillReferencePanel()}`;
+  // 單隊和雙隊共用同一份職業建議，第一次操作隊員欄位時才填入。
+  function prepareClasses(event: Event) {
+    if (!(event.target instanceof HTMLInputElement) || !event.target.hasAttribute('data-member')) return;
+    app.removeEventListener('pointerdown', prepareClasses, true);
+    app.removeEventListener('focus', prepareClasses, true);
+    app.querySelector('#class-list')!.innerHTML = catalog.classes.filter(record => record.enabled)
+      .map(record => `<option value="${escapeHtml(record.code)}">${escapeHtml(record.name)}</option>`).join('');
+  }
+  app.addEventListener('pointerdown', prepareClasses, true);
+  app.addEventListener('focus', prepareClasses, true);
   const skillPanel = app.querySelector<HTMLDetailsElement>(".skill-reference")!;
   const search = skillPanel.querySelector<HTMLInputElement>("[data-skill-query]")!;
   skillView = { panel: skillPanel, search, results: skillPanel.querySelector<HTMLElement>("[data-skill-results]")! };
@@ -643,13 +698,7 @@ function shell(): void {
     <div id="results" aria-live="polite"></div>
   </section>`;
   mountDamageBasis(panel.querySelector<HTMLElement>('[data-damage-basis]')!, damageBasis ?? catalog.damageBase, saveDamageBasis);
-  panel.querySelectorAll<HTMLDetailsElement>(".option-disclosure").forEach((disclosure) => disclosure.addEventListener("toggle", () => {
-    const team = disclosure.dataset.team as TeamKey | undefined;
-    if (team && Boolean(optionDisclosureOpen[team]) !== disclosure.open) {
-      optionDisclosureOpen[team] = disclosure.open;
-      persistSavedState();
-    }
-  }));
+  rememberInputs(panel);
   controls = {
     teams: [...panel.querySelectorAll<HTMLElement>('.team-panel')].map(teamControls),
     sources: {},
@@ -657,19 +706,19 @@ function shell(): void {
     boss: panel.querySelector<HTMLInputElement>('#boss-reduction')!,
     skillWarning: panel.querySelector<HTMLElement>('[data-skill-save-warning]')!,
   };
-  syncOptionControls();
-  panel.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select").forEach(input => inputValues.set(input, inputValue(input)));
   updateResults();
   updateSkillReference();
 }
 
 function saveCurrentInputs(): void {
-  for (const { team, members, toggles, percentages, magazines } of controls.teams) {
+  for (const { team, members, fields } of controls.teams) {
     const cached = controls.sources[team];
     if (members.some((input, index) => input.value !== membersByTeam[team][index])) {
       membersByTeam[team] = members.map(input => input.value);
       if (cached) cached.members = undefined;
     }
+    if (!fields) continue;
+    const { toggles, percentages, magazines } = fields;
     const previous = optionsByTeam[team];
     const options: Record<string, boolean | number> = {};
     for (const { id, input } of toggles) options[id] = input.checked;
@@ -854,9 +903,7 @@ function beneficiaryDefenseNote(result: TeamResult, boss: number): string {
   return `裝備無視防禦加算 +${asPercent(result.defenseIgnoreAdditive)}。${detail}此項獨立表示，上方增益未包含此條。`;
 }
 window.addEventListener('storage', event => {
-  if (event.key === damageDraftKey || event.key === damageDraftJournalKey || event.key === null) {
-    refreshDefenseNotes();
-  }
+  if (shouldReadDraft(event, beneficiaryRaw)) refreshDefenseNotes();
 });
 window.addEventListener('pageshow', () => {
   if (beneficiaryError) beneficiaryRaw = undefined;
@@ -1024,17 +1071,8 @@ async function start(): Promise<void> {
   catalog = await loadCoreCatalog(new URL("data/", document.baseURI));
   for (const definition of catalog.effectTypes) effectDefinitions.set(definition.key, definition);
   for (const option of catalog.loadoutOptions) loadoutOptions.set(option.id, option);
-  for (const team of ["single", "first", "second"] as const) {
-    optionsByTeam[team] = Object.fromEntries(catalog.loadoutOptions.filter(option => option.userInput?.kind !== 'support-magazine').map((option) => {
-      if (option.userInput?.kind === "percentage") {
-        return [option.id, Number((catalog.parameters[option.userInput.parameter] * 100).toFixed(6))];
-      }
-      return [option.id, option.defaultSelected];
-    }));
-    membersByTeam[team] = Array(team === "single" ? 6 : 4).fill("");
-  }
   migrateStoredBossDefense();
-  restoreSavedState();
+  initializeTeamSettings();
   restoreDisclosures();
   mountSimulator();
 }

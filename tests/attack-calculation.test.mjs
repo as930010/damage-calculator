@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { calculateAttack, resolveAttackParameters } from '../dist/calculation/attack.js';
 import { calculateFinalDamage } from '../dist/calculation/final-damage.js';
 import { calculateProductStat } from '../dist/calculation/multiplicative.js';
-import { calculateCriticalRate, calculateExtremizationRate } from '../dist/calculation/probability.js';
+import { calculateCriticalRate, calculateExtremizationRate, updateCriticalPenalty } from '../dist/calculation/probability.js';
 import { parseTranscendenceSkillDamageShareInput } from '../dist/frontend/state.js';
 
 const { attack } = JSON.parse(await readFile(new URL('../dist/data/game-data.json', import.meta.url), 'utf8'));
@@ -42,6 +42,23 @@ test('實戰致命與極大化在遞減後保留真正的不足及超限量', ()
     assert.ok(rate(-1e-8).finalRate < 1);
     assert.ok(Math.abs(rate(.1).valueBeforeUpperCap - 1.001) < 1e-14);
   }
+});
+
+test('連續切換關卡扣致命保留上限前的原始因子，與逐次完整重算一致', () => {
+  const input = { baseRawStatPct: 140, effects: [
+    { sourceId: '倍率', method: 'multiplicative', valuePct: 15 },
+    { sourceId: '加算', method: 'nonDiminishing', valuePct: 5 },
+  ] };
+  const original = calculateCriticalRate(input);
+  let result = original;
+  for (const penalty of [10, 20, 20.00000001, 120, 135, 0]) {
+    result = updateCriticalPenalty(result, penalty);
+    assert.equal(result.multipliers, original.multipliers);
+    assert.deepEqual(result, calculateCriticalRate({ ...input, finalAdjustmentPct: -penalty }));
+  }
+  assert.equal(original.finalRate, 1);
+  assert.equal(original.finalAdjustmentPct, 0);
+  assert.throws(() => updateCriticalPenalty(result, NaN), /targetCritPenaltyPct/);
 });
 
 test('最終傷害對倍率、關卡懲罰及 150% 暴傷基準逐因子保留計算', () => {

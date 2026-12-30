@@ -15,7 +15,7 @@ import { calculateControlTimes } from '../calculation/control-time.ts';
 import { calculateProductStat } from '../../../calculation/multiplicative.ts';
 import { calculateTeam, calculateChallenge, calculateTeamDefense } from '../calculation/engine.ts';
 import { boot as bootWithData, fixturesUrl, sourceData, storageKey } from './dom-harness.mjs';
-import { capture, edit, scenarios } from './scenarios.mjs';
+import { capture, edit, focusOptions, scenarios } from './scenarios.mjs';
 
 // Recorded from the unmodified 54f16fb production build before event routing changes.
 // Keep the archived numeric outputs, v1 payloads and complete result HTML exact.
@@ -195,6 +195,7 @@ test('challenge edits retain all cards, reuse only unchanged routes and match a 
 
 test('team source labels follow checked options, valid members and all three live breakdowns', async t => {
   const h = await open(t);
+  focusOptions(h);
   assert.match(h.query('.result-source').textContent, /僅配置效果 · 0\/6/);
   const option = h.query('[data-option]');
   edit(h, '[data-option]', !option.checked);
@@ -207,6 +208,37 @@ test('team source labels follow checked options, valid members and all three liv
   assert.ok(cards.every(card => card.querySelector('.total-multiplier strong').textContent.endsWith('%')));
   h.clickMode('single');
   assert.equal(h.app.querySelector('.team-comparison'), null);
+});
+
+test('roster suggestions and closed options mount independently on first use', async t => {
+  const h = await open(t, { saved: { version: 1, mode: 'challenge', optionDisclosureOpen: { second: true },
+    optionsByTeam: { first: { 'green-beast': false, 'support-magazine-i': true, 'support-magazine-i-level': 5 } } } });
+  const [first, second] = h.app.querySelectorAll('.option-disclosure');
+  const list = h.query('#class-list');
+  assert.equal(list.options.length, 0);
+  assert.equal(first.querySelector('.loadout-controls'), null);
+  assert.ok(second.querySelector('.loadout-controls'));
+  const summary = first.querySelector('.option-count').textContent;
+  edit(h, '#boss-reduction', 81);
+  assert.equal(h.saved().optionsByTeam.first['support-magazine-i-level'], 5);
+  assert.equal(h.saved().optionsByTeam.first['green-beast'], false);
+  h.reset();
+  h.query('[data-member]').focus();
+  const initial = list.options[0];
+  assert.ok(initial);
+  assert.ok([...list.options].some(option => option.value === 'NP'));
+  first.open = true;
+  h.event(first, 'toggle');
+  assert.equal(summary, `已勾選 ${first.querySelectorAll('[data-option]:checked').length} 項`);
+  const level = first.querySelector('[data-magazine-level="support-magazine-i"]');
+  assert.equal(level.value, '5');
+  assert.equal(level.disabled, false);
+  first.querySelector('summary').focus();
+  assert.equal(first.querySelector('[data-magazine-level="support-magazine-i"]'), level);
+  work(h, { calculateTeam: 0, updateResults: 0, storage: 1 });
+  h.clickMode('single');
+  h.query('[data-member]').focus();
+  assert.equal(list.options[0], initial);
 });
 
 test('Buff mode tabs keep one sequential stop and move focus with the selected panel', async t => {
@@ -234,6 +266,7 @@ test('single/challenge round-trip restores separate rosters, percentages, toggle
   scenarios.configuredChallenge(h);
   const challenge = capture(h);
   h.clickMode('single');
+  focusOptions(h);
   assert.equal(h.query('[data-member]').value, 'DaB');
   assert.equal(h.query('[data-option-value="skill-damage-gloves"]').value, '25');
   assert.equal(h.query('[data-option="green-beast"]').checked, false);
@@ -334,6 +367,7 @@ test('illegal Boss values show the existing warning, preserve the last valid sav
 
 test('blank, malformed and negative percentages preserve the existing number conversion and remain correctable', async t => {
   const h = await open(t);
+  focusOptions(h);
   const input = edit(h, '[data-option-value="movement-speed-shoes"]', 'invalid');
   assert.equal(input.value, '');
   assert.equal(h.saved().optionsByTeam.single['movement-speed-shoes'], 0);
@@ -422,13 +456,13 @@ for (const mode of ['single', 'challenge']) {
 
 for (const [selector, value] of [['[data-option="green-beast"]', false], ['[data-option-value="skill-damage-gloves"]', 25], ['#boss-reduction', 80]]) {
   test(`${selector}: duplicate events update only changed calculation state`, async t => {
-    const h = await open(t); h.reset(); const input = edit(h, selector, value); h.event(input, 'change');
+    const h = await open(t); focusOptions(h); h.reset(); const input = edit(h, selector, value); h.event(input, 'change');
     work(h, { calculateTeam: 1, updateResults: 1, storage: 1, saveCurrentInputs: 1, updateSkillReference: 0 });
   });
 }
 
 test('same numeric values and repeated untouched fields skip work; rapid real changes are not lost', async t => {
-  const h = await open(t); const input = edit(h, '[data-option-value="skill-damage-gloves"]', '25'); h.reset();
+  const h = await open(t); focusOptions(h); const input = edit(h, '[data-option-value="skill-damage-gloves"]', '25'); h.reset();
   input.value = '25.00'; h.event(input); h.event(input, 'change');
   const boss = h.query('#boss-reduction'); h.event(boss); h.event(boss, 'change');
   work(h, { calculateTeam: 0, updateResults: 0, storage: 0, saveCurrentInputs: 0, updateSkillReference: 0 });
@@ -480,7 +514,7 @@ test('challenge search skips all three team calculations, persistence and roster
 });
 
 test('an untouched numeric default does not create a saved state', async t => {
-  const h = await open(t); h.reset();
+  const h = await open(t); focusOptions(h); h.reset();
   edit(h, '[data-option-value="skill-damage-gloves"]', '18.00');
   work(h, { calculateTeam: 0, updateResults: 0, storage: 0, saveCurrentInputs: 0 });
   assert.equal(h.saved(), null);
@@ -815,8 +849,11 @@ test('IM 20% Debuff and VI 19.25% defense use full precision in both modes and f
 
 test('homepage changes only refresh defense notes and leave team results and open details untouched', async t => {
   const h = await open(t);
-  const notify = key => h.window.dispatchEvent(new h.window.StorageEvent('storage', { key }));
+  const notify = (key, newValue = null) => h.window.dispatchEvent(new h.window.StorageEvent('storage', { key, newValue }));
   const storage = h.window.localStorage;
+  const read = storage.getItem.bind(storage);
+  let reads = 0;
+  storage.getItem = key => { reads++; return read(key); };
   for (const mode of ['single', 'challenge']) {
     h.clickMode(mode);
     h.reset();
@@ -835,8 +872,11 @@ test('homepage changes only refresh defense notes and leave team results and ope
     storage.setItem(draftJournalKey, 'switching');
     storage.setItem(stateKey, JSON.stringify({ mode }));
     h.reset();
-    notify(draftJournalKey);
-    notify(stateKey);
+    reads = 0;
+    notify(draftJournalKey, 'switching');
+    assert.equal(reads, 0, 'the start of a switch is not a published draft');
+    notify(stateKey, read(stateKey));
+    assert.equal(reads, 1, 'only check the journal while a switch is pending');
     assert.equal(notes()[0], previous);
     storage.removeItem(draftJournalKey);
     h.reset();
@@ -846,7 +886,11 @@ test('homepage changes only refresh defense notes and leave team results and ope
     // This harness lacks the homepage bridge, so the same zero-rate fallback returns.
     assert.equal(h.query('#results').textContent, original);
     const settled = notes()[0];
+    reads = 0;
+    notify(stateKey, read(stateKey));
+    assert.equal(reads, 0, 'another event for the displayed draft does not touch storage');
     notify(null);
+    assert.ok(reads > 0, 'storage.clear() still refreshes the draft');
     h.event(h.window, 'pageshow');
     assert.equal(notes()[0], settled);
     assert.equal(details.querySelector('.detail-grid'), breakdown);
@@ -921,7 +965,7 @@ test('Support magazine saves normalize invalid levels to Lv.1 and keep untouched
   for(const mutate of[p=>p.loadoutOptions.at(-1).userInput.target='unknown',p=>p.loadoutOptions.at(-1).effects={buff:{kind:'fixed',value:.03}},p=>p.loadoutOptions.at(-1).userInput.target=p.loadoutOptions.at(-2).userInput.target]){const payload=structuredClone(corePayloads);mutate(payload);assert.throws(()=>parseCoreCatalog(payload));}
 });
 test('Magazine Checkbox and Select update once, preserve focus and disabled drafts, and restore after reload',async t=>{
-  const h=await open(t);edit(h,'[data-member]','NP');const id='support-magazine-i',box=h.query('[data-option="'+id+'"]'),level=h.query('[data-magazine-level="'+id+'"]');
+  const h=await open(t);focusOptions(h);edit(h,'[data-member]','NP');const id='support-magazine-i',box=h.query('[data-option="'+id+'"]'),level=h.query('[data-magazine-level="'+id+'"]');
   const info=h.query('[data-support-magazine="'+id+'"] [data-magazine-info]');
   assert.equal(box.checked,false);assert.equal(level.disabled,true);assert.equal(level.value,'1');
   assert.equal(info.textContent,'攻擊力 Buff +0.5%');
@@ -931,16 +975,16 @@ test('Magazine Checkbox and Select update once, preserve focus and disabled draf
   closeNumber(capture(h).results.at(-1).breakdown.find(e=>e.key==='buff').values[0],.2824);assert.match(h.query('.calculation-details').textContent,/支援彈匣I Lv.5 · NP/);assert.match(h.query('.calculation-details').textContent,/攻擊力 Buff 12.00% → 14.50%/);
   edit(h,'[data-option="'+id+'"]',false);assert.equal(level.disabled,true);assert.equal(level.value,'5');assert.equal(h.saved().optionsByTeam.single[id+'-level'],5);closeNumber(capture(h).results.at(-1).breakdown.find(e=>e.key==='buff').values[0],.2544);
   edit(h,'[data-option="'+id+'"]',true);closeNumber(capture(h).results.at(-1).breakdown.find(e=>e.key==='buff').values[0],.2824);
-  const restored=await open(t,{saved:h.saved()});assert.equal(restored.query('[data-magazine-level="'+id+'"]').value,'5');assert.equal(restored.query('[data-option="'+id+'"]').checked,true);assert.deepEqual(capture(restored).results.at(-1),capture(h).results.at(-1));
+  const restored=await open(t,{saved:h.saved()});focusOptions(restored);assert.equal(restored.query('[data-magazine-level="'+id+'"]').value,'5');assert.equal(restored.query('[data-option="'+id+'"]').checked,true);assert.deepEqual(capture(restored).results.at(-1),capture(h).results.at(-1));
   edit(h,'[data-member]','LA');assert.equal(capture(h).results.at(-1).supportMagazineDetails,undefined);assert.equal(info.textContent,'攻擊力 Buff +2.5%');closeNumber(capture(h).results.at(-1).defenseIgnoreAdditive,.05);
   await h.openSkills();h.reset();edit(h,'[data-skill-query]','本源');work(h,{calculateTeam:0,updateResults:0,storage:0});
 });
 test('Challenge magazine controls keep three independent team drafts and round-trip their levels',async t=>{
   const h=await open(t),set=(team,roman,level)=>{const id='support-magazine-'+roman;edit(h,'[data-option="'+id+'"][data-team="'+team+'"]',true);edit(h,'[data-magazine-level="'+id+'"][data-team="'+team+'"]',level);};
-  edit(h,'[data-member]','NP');set('single','i',3);h.clickMode('challenge');edit(h,'[data-member][data-team="first"]','NP');edit(h,'[data-member][data-team="second"]','BL');set('first','i',5);set('first','iii',2);set('second','ii',6);set('second','iii',6);
+  focusOptions(h);edit(h,'[data-member]','NP');set('single','i',3);h.clickMode('challenge');focusOptions(h);edit(h,'[data-member][data-team="first"]','NP');edit(h,'[data-member][data-team="second"]','BL');set('first','i',5);set('first','iii',2);set('second','ii',6);set('second','iii',6);
   const saved=h.saved(),latest=capture(h).results.slice(-3);closeNumber(latest[0].supportMagazineDetails.find(d=>d.target==='attackBuff').effectiveValue,.145);closeNumber(latest[1].supportMagazineDetails.find(d=>d.target==='allSkillDamageBuff').effectiveValue,.15);closeNumber(latest[2].supportMagazineDetails.find(d=>d.target==='allSpeedBuff').effectiveValue,.11);
-  h.clickMode('single');assert.equal(h.query('[data-magazine-level="support-magazine-i"]').value,'3');h.clickMode('challenge');assert.equal(h.query('[data-magazine-level="support-magazine-i"][data-team="first"]').value,'5');assert.equal(h.query('[data-magazine-level="support-magazine-ii"][data-team="second"]').value,'6');
-  const restored=await open(t,{saved});assert.deepEqual(capture(restored).results,capture(h).results.slice(-3));assert.equal(restored.query('[data-magazine-level="support-magazine-iii"][data-team="first"]').value,'2');
+  h.clickMode('single');focusOptions(h);assert.equal(h.query('[data-magazine-level="support-magazine-i"]').value,'3');h.clickMode('challenge');focusOptions(h);assert.equal(h.query('[data-magazine-level="support-magazine-i"][data-team="first"]').value,'5');assert.equal(h.query('[data-magazine-level="support-magazine-ii"][data-team="second"]').value,'6');
+  const restored=await open(t,{saved});focusOptions(restored);assert.deepEqual(capture(restored).results,capture(h).results.slice(-3));assert.equal(restored.query('[data-magazine-level="support-magazine-iii"][data-team="first"]').value,'2');
 });
 test('DN field power references keep the verified values, icons and line breaks',async t=>{
   const skills=referenceBuff('skill-reference').roles.find(r=>r.code==='DN').skills;
@@ -956,6 +1000,7 @@ test('Support accessory and both resistance sources default on and preserve inde
   const legacy = { version:1, mode:'single', membersByTeam:{single:['IM']}, optionsByTeam:{single:{}} };
   const h = await open(t,{saved:legacy});
   const field = (id,team='single') => '[data-option="'+id+'"][data-team="'+team+'"]';
+  focusOptions(h);
   for (const id of ids) assert.equal(h.query(field(id)).checked,true);
   assert.equal(h.query(field(accessory)).parentElement.textContent,'支援飾品（香爐、預言書）');
   const result = () => capture(h).results.at(-1);
@@ -966,10 +1011,12 @@ test('Support accessory and both resistance sources default on and preserve inde
   edit(h,field(crystal),false);assert.equal(result().resistanceReduction,initial.resistanceReduction-250);
   const saved = h.saved();for (const id of ids) assert.equal(saved.optionsByTeam.single[id],false);
   const restored = await open(t,{saved});
+  focusOptions(restored);
   for (const id of ids) assert.equal(restored.query(field(id)).checked,false);
   for (const id of ids) edit(h,field(id),true);
   assert.deepEqual(result(),initial);
   h.clickMode('challenge');
+  focusOptions(h);
   const both = () => capture(h).results.slice(-3);
   const [beforeFirst,beforeSecond,beforeArena] = both();
   edit(h,field(accessory,'first'),false);edit(h,field(badge,'first'),false);edit(h,field(crystal,'second'),false);
@@ -979,6 +1026,7 @@ test('Support accessory and both resistance sources default on and preserve inde
   assert.equal(second.resistanceReduction,beforeSecond.resistanceReduction-150);
   assert.equal(arena.defenseBreak,beforeArena.defenseBreak);assert.equal(arena.resistanceReduction,beforeArena.resistanceReduction);
   const separate = await open(t,{saved:h.saved()});
+  focusOptions(separate);
   for (const [team,option,checked] of [['first',accessory,false],['second',accessory,true],['first',badge,false],['second',badge,true],['first',crystal,true],['second',crystal,false]]) {
     assert.equal(separate.query(field(option,team)).checked,checked);
   }
@@ -1371,6 +1419,7 @@ test('The red top keeps its saved toggle and shows the raw bonus separately from
   const redId = 'hundred-billion-red-top-critical-damage';
   const selector = '[data-option="' + redId + '"]';
   const h = await open(t);
+  focusOptions(h);
   assert.equal(h.query(selector).checked, true);
   assert.match(h.query(selector).closest('label').textContent, /百億紅套上衣／暴上/);
   edit(h, '[data-member][data-team="single"]', 'LA');
@@ -1386,6 +1435,7 @@ test('The red top keeps its saved toggle and shows the raw bonus separately from
   assert.ok(row('基礎乘算暴傷').includes('32.7'));
   assert.ok(!row('基礎乘算暴傷').includes('暴上'));
   const restored = await open(t, { saved: h.saved() });
+  focusOptions(restored);
   assert.equal(restored.query(selector).checked, false);
 });
 test('KE, CeT, SH and MP variants preserve common effects in each arena', () => {

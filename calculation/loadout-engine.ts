@@ -1,6 +1,7 @@
 import { aggregateCharacterAttributes, aggregateStat, prepareCharacterAttributeInput } from "./attribute-aggregation.ts";
 import { calculateAttack, calculateWeaponBaseAttack, resolveAttackParameters } from "./attack.ts";
 import { calculateCombatRates } from "./engine.ts";
+import { updateCriticalPenalty } from "./probability.ts";
 import type { CombatRateEngineResult } from "./engine.ts";
 import { resolveClassCritDamagePassivePct } from "./class-damage-passives.ts";
 import { calculateFinalDamage } from "./final-damage.ts";
@@ -122,22 +123,6 @@ function statTotal(result: CharacterAttributeResult, key: string): number {
   return result.stats[key]?.finalTotal ?? 0;
 }
 
-function withCharacterBaseStats(
-  sources: SimulatorEquipmentContributionGroups,
-  baseStats: Readonly<Record<string, number>>,
-): SimulatorEquipmentContributionGroups {
-  const base: StatContribution = {
-    sourceId: "character-base",
-    stats: baseStats,
-  };
-  return {
-    shared: [base, ...sources.shared],
-    lowerwearA: sources.lowerwearA,
-    lowerwearB: sources.lowerwearB,
-    lowerwearAlternativeEnabled: sources.lowerwearAlternativeEnabled,
-  };
-}
-
 /** Calculate actual in-combat rates without requiring weapon attack inputs. */
 export function calculateLoadoutCombatRates(input: CombatRateCalculationInput): CombatRateEngineResult {
   const resolvedRateSources = resolveCombatRateSources(
@@ -165,44 +150,53 @@ export type LoadoutAttributeInput = Pick<LoadoutCalculationInput,
   'attributeRules' | 'sources' | 'characterBaseStats' | 'attackParameters' | 'classId' | 'weaponAttackLevelOffset'>
   & { weaponEnhancementLevel?: number };
 
-/** Resolve preliminary attack modifiers before adding weapon-base attributes. */
+const defenseKeys = new Set(["defenseIgnorePct", "attackLevel"]);
+
+/** 只讀裝備無視防禦時仍需驗證攻擊力等級與武器，保留無效配裝原有的判定。 */
+export function loadoutDefensePercent(input: LoadoutAttributeInput) {
+  return prepareAttributes(input, false, true).attributes.stats.defenseIgnorePct?.finalTotal;
+}
+
 export function prepareLoadoutAttributes(input: LoadoutAttributeInput, requireWeapon = false) {
-  const preliminaryPrepared = prepareCharacterAttributeInput(
+  return prepareAttributes(input, requireWeapon, false);
+}
+
+/** Resolve preliminary attack modifiers before adding weapon-base attributes. */
+function prepareAttributes(input: LoadoutAttributeInput, requireWeapon: boolean, defenseOnly: boolean) {
+  const prepared = prepareCharacterAttributeInput(
     input.attributeRules,
-    withCharacterBaseStats(input.sources, input.characterBaseStats),
+    input.sources,
+    { sourceId: "character-base", stats: input.characterBaseStats },
   );
-  if (input.weaponEnhancementLevel === undefined && !requireWeapon) {
-    return { attributes: aggregateCharacterAttributes(preliminaryPrepared.attributeInput),
-      prepared: preliminaryPrepared, resolvedAttack: undefined };
-  }
-  const resolvedAttack = resolveAttackParameters(
+  const resolvedAttack = input.weaponEnhancementLevel === undefined && !requireWeapon ? undefined : resolveAttackParameters(
     input.attackParameters,
     input.classId,
     input.weaponEnhancementLevel!,
     input.weaponAttackLevelOffset,
   );
-  const attributes = aggregateCharacterAttributes(preliminaryPrepared.attributeInput);
+  const attributes = aggregateCharacterAttributes(prepared.attributeInput, defenseOnly ? defenseKeys : undefined);
+  if (!resolvedAttack) return { attributes, prepared, resolvedAttack };
   const weapon = {
     sourceId: "weapon-base-attack",
     stats: calculateWeaponBaseAttack({ attackLevel: statTotal(attributes, "attackLevel"), ...resolvedAttack }),
   };
   // Only these two totals depend on the weapon. Append its finite values last,
   // preserving source order, per-lowerwear caps and the full breakdown.
-  const stats = { ...attributes.stats };
+  const stats = defenseOnly ? undefined : { ...attributes.stats };
   for (const key of ["physicalAttack", "magicalAttack"] as const) {
     const rule = input.attributeRules.find(rule => rule.key === key);
     if (!rule) throw new Error(`sharedSources source ${weapon.sourceId} uses unknown stat ${key}.`);
+    if (!stats) continue;
     const detail = stats[key];
     stats[key] = aggregateStat(rule, input.sources.lowerwearAlternativeEnabled !== false,
       [...detail.sharedSources, { sourceId: weapon.sourceId, valuePct: weapon.stats[key] }],
       detail.lowerwearASources, detail.lowerwearBSources);
   }
-  const prepared = { ...preliminaryPrepared,
-    attributeInput: { ...preliminaryPrepared.attributeInput,
-      sharedSources: [...preliminaryPrepared.attributeInput.sharedSources, weapon],
-    },
+  if (!stats) return { attributes, prepared, resolvedAttack };
+  const attributeInput = prepared.attributeInput;
+  return { attributes: { ...attributes, stats }, resolvedAttack,
+    prepared: { ...prepared, attributeInput: { ...attributeInput, sharedSources: attributeInput.sharedSources.concat(weapon) } },
   };
-  return { attributes: { ...attributes, stats }, prepared, resolvedAttack };
 }
 
 function finishDamage(
@@ -217,13 +211,23 @@ function finishDamage(
     finalDamage: (a.finalDamage.finalDamage + b.finalDamage.finalDamage) / 2 }, lowerwearConfigurations };
 }
 
+/** Stage and skill weighting do not affect equipped attributes. Both pants use the same combat rates. */
+export function updateBattleDamage<T extends LoadoutCalculationInput>(input: T, previous: LoadoutCalculationResult,
+  changes: Partial<Pick<LoadoutCalculationInput, 'enemyDefensePct' | 'stageAdaptabilityPenaltyPct' |
+    'targetCritPenaltyPct' | 'transcendenceSkillDamageSharePct' | 'externalDefenseBreakRate' | 'defenseIgnoreAdditive'>>) {
+  const comparisonInput = { ...input, ...changes };
+  const rates = comparisonInput.targetCritPenaltyPct === input.targetCritPenaltyPct
+    ? previous.combatRates : { ...previous.combatRates, critRate: updateCriticalPenalty(previous.combatRates.critRate, comparisonInput.targetCritPenaltyPct) };
+  const withRates = (result: LoadoutCalculationResult) => result.combatRates === rates ? result : { ...result, combatRates: rates };
+  const variants = previous.lowerwearConfigurations?.map(({ configuration, result }) =>
+    ({ configuration, result: finishDamage(comparisonInput, withRates(result)) }));
+  return { comparisonInput, result: finishDamage(comparisonInput, withRates(previous), variants) };
+}
+
 /** External defense only enters the final formula, including each separate lowerwear result. */
 export function updateLoadoutDefense<T extends LoadoutCalculationInput>(input: T, previous: LoadoutCalculationResult,
   externalDefenseBreakRate: number, defenseIgnoreAdditive: number) {
-  const comparisonInput = { ...input, externalDefenseBreakRate, defenseIgnoreAdditive };
-  const variants = previous.lowerwearConfigurations?.map(({ configuration, result }) =>
-    ({ configuration, result: finishDamage(comparisonInput, result) }));
-  return { comparisonInput, result: finishDamage(comparisonInput, previous, variants) };
+  return updateBattleDamage(input, previous, { externalDefenseBreakRate, defenseIgnoreAdditive });
 }
 
 /** Preserve already completed rates if a later damage step rejects incomplete input. */

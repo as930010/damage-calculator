@@ -4,7 +4,7 @@ import { createBattleDefenseEditor } from '../../frontend/battle-defense-ui.ts';
 import { createDisclosurePreferences } from '../../frontend/disclosure-preferences.ts';
 import { escapeHtml, loadGameData } from '../../frontend/data.ts';
 import type { GameData } from '../../frontend/data.ts';
-import { draftJournalKey, readCommittedDraft, stateKey } from '../buff-simulator/frontend/storage-keys.ts';
+import { readCommittedDraft, shouldReadDraft } from '../buff-simulator/frontend/storage-keys.ts';
 import type { LoadoutState } from '../../frontend/state.ts';
 import type { Selection } from './scoring.ts';
 
@@ -22,12 +22,14 @@ const filterStatus = byId('roll-filter-status');
 const rollToggle = byId<HTMLButtonElement>('roll-toggle');
 const reload = byId<HTMLButtonElement>('reload-loadout');
 const battleDefense = createBattleDefenseStore(window);
-const defenseEditor = createBattleDefenseEditor(battleDefense, new URL(document.querySelector<HTMLAnchorElement>('.site-tabs a[href*="buff-simulator"]')!.href));
-status.parentElement!.append(defenseEditor.root);
 const disclosures = createDisclosurePreferences(document);
-defenseEditor.root.open = disclosures.preferredOpen('battle-defense-context', false);
-battleDefense.subscribeCalculation(() => { if (data && state) activate(); });
-const formatter = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 });
+const defenseOpen = disclosures.preferredOpen('battle-defense-context', false);
+const teamUrl = new URL(document.querySelector<HTMLAnchorElement>('.site-tabs a[href*="buff-simulator"]')!.href);
+const defenseEditor = createBattleDefenseEditor(battleDefense, teamUrl, { deferControls: !defenseOpen });
+defenseEditor.root.open = defenseOpen;
+status.parentElement!.append(defenseEditor.root);
+battleDefense.subscribeCalculation(() => activate(true));
+let formatter: Intl.NumberFormat | undefined;
 const pct = (gain: number | null) => gain === null ? '無法計算' : (gain * 100).toFixed(2) + '%';
 const message = (err: unknown) => err instanceof Error ? err.message : '無法讀取目前配裝。';
 type RatingEngine = typeof import('./loadout.ts');
@@ -40,6 +42,7 @@ const draftKey = () => mode === 'weapon' ? mode : 'armor:' + part;
 let data: GameData | undefined;
 let engine: RatingEngine | undefined;
 let context: Context | undefined;
+let pendingDefense: Context | undefined;
 let simulation: Selection[] = [];
 let savedRaw: string | null | undefined;
 
@@ -205,6 +208,7 @@ function showLoadout(next: Context) {
   context = next;
   simulation = lines.map(line => ({ ...line }));
   const { job, rules } = next;
+  formatter ??= new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 });
   status.textContent = `${job.name} · ${'targetLabel' in next ? next.targetLabel + ' 內布隆' : '武器'} +${next.enhancement} · ${mode === 'weapon' ? '不含武器變換' : '不含目標防具變換'}攻擊力等級 ${formatter.format(next.attackLevel)} · 強烈 ${formatter.format(next.weighting.strongSharePct)}%／超越 ${formatter.format(next.weighting.transcendenceSharePct)}% · Boss 防禦 ${next.bossDefense}%`;
   if (next.warnings.length) status.textContent += ' ' + next.warnings.join(' ');
   const fields = editor.querySelectorAll('fieldset');
@@ -218,18 +222,32 @@ function showLoadout(next: Context) {
     field.disabled = false;
   });
   if (!sameSelection) syncSimulation();
-  byId('score-bounds').innerHTML = referenceGroup(mode === 'weapon' ? '最低收益參考（四條）' : '最低收益參考（三條）', next.lowerSelection, next.lower) + referenceGroup('頂變換參考', next.upperSelection, next.upper);
   if (!sameCatalog) buildRollCards(next);
+  workspace.hidden = false;
+  showRatings(next, sameCatalog);
+}
+
+let referenceMarkup = '';
+function showRatings(next: Context, sameCatalog: boolean) {
+  const markup = referenceGroup(mode === 'weapon' ? '最低收益參考（四條）' : '最低收益參考（三條）', next.lowerSelection, next.lower)
+    + referenceGroup('頂變換參考', next.upperSelection, next.upper);
+  if (referenceMarkup !== markup) {
+    byId('score-bounds').innerHTML = markup;
+    referenceMarkup = markup;
+  }
   rollCards.forEach((card, index) => {
-    const valid = next.comparisons[index].gains.filter((gain): gain is number => gain !== null && Number.isFinite(gain));
-    const best = valid.length ? pct(Math.max(...valid)) : '—';
+    let maximum = -Infinity;
+    for (const gain of next.comparisons[index].gains) {
+      if (gain !== null && Number.isFinite(gain) && gain > maximum) maximum = gain;
+    }
+    const best = maximum === -Infinity ? '—' : pct(maximum);
     const summary = card.querySelector('strong')!;
     if (summary.textContent !== best) summary.textContent = best;
     if (card.open && !card.hidden) syncRollTable(card, sameCatalog);
   });
-  workspace.hidden = false;
   showScore();
 }
+
 function buildRollCards(next: Context) {
   const previous = new Map(rollInputs.map(input => [input.value, input.checked]));
   rollInputs = [];
@@ -335,6 +353,7 @@ async function refresh(force: boolean) {
     state = undefined;
     defenseEditor.setEquipment([]);
     context = undefined;
+    pendingDefense = undefined;
     visibleCards.forEach(card => syncRollTable(card));
     simulation = [];
     workspace.hidden = true;
@@ -342,19 +361,35 @@ async function refresh(force: boolean) {
     addCalculatorLink(status);
   }
 }
-function activate() {
+function activate(defenseOnly = false) {
   if (!data || !state || !engine) return;
-  byId('armor-part-field').hidden = mode !== 'armor';
+  const previous = defenseOnly ? context ?? pendingDefense : undefined;
+  pendingDefense = undefined;
+  const { rate, defenseIgnoreAdditive } = battleDefense;
   try {
+    if (previous?.withDefense) {
+      const next = { ...previous, ...previous.withDefense(rate, defenseIgnoreAdditive) };
+      if (context) {
+        context = next;
+        showRatings(next, true);
+        return;
+      }
+      // 小數輸入完成後，恢復同一部位的模擬內容與展開狀態。
+      context = previous;
+      showLoadout(next);
+    } else {
+      byId('armor-part-field').hidden = mode !== 'armor';
+      showLoadout(mode === 'weapon'
+        ? engine.readRatingLoadout(data, state, rate, defenseIgnoreAdditive)
+        : engine.readArmorRatingLoadout(data, state, part, rate, defenseIgnoreAdditive));
+    }
     byId('target-status').textContent = '';
-    showLoadout(mode === 'weapon'
-      ? engine.readRatingLoadout(data, state, battleDefense.rate, battleDefense.defenseIgnoreAdditive)
-      : engine.readArmorRatingLoadout(data, state, part, battleDefense.rate, battleDefense.defenseIgnoreAdditive));
     editor.hidden = false;
     byId('configuration-rating').hidden = false;
     workspace.querySelector<HTMLElement>('.score-jump')!.hidden = false;
     rollDisclosure.hidden = false;
   } catch (error) {
+    pendingDefense = previous;
     context = undefined;
     visibleCards.forEach(card => syncRollTable(card));
     editor.hidden = true;
@@ -363,6 +398,7 @@ function activate() {
     workspace.querySelector<HTMLElement>('.score-jump')!.hidden = true;
     output.textContent = '';
     byId('score-bounds').textContent = '';
+    referenceMarkup = '';
     rollDisclosure.hidden = true;
     byId('target-status').textContent = message(error);
     status.textContent = `${state.Job} · ${mode === 'armor' ? '防具' : '武器'}屬性變換`;
@@ -393,7 +429,7 @@ byId<HTMLSelectElement>('armor-part').addEventListener('change', event => {
 });
 reload.addEventListener('click', () => void refresh(true));
 window.addEventListener('storage', event => {
-  if (event.key === stateKey || event.key === draftJournalKey || event.key === null) refresh(false);
+  if (shouldReadDraft(event, savedRaw)) refresh(false);
 });
 window.addEventListener('pageshow', () => refresh(false));
 migrateStoredBossDefense();

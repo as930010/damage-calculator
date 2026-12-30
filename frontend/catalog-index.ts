@@ -30,28 +30,50 @@ function memoizeChoices(factory: () => Choices): () => Choices {
   return () => choices ??= Object.freeze(factory());
 }
 
+function deferredClassResolver(codes: readonly string[]) {
+  let resolve: ReturnType<typeof createClassCodeResolver> | undefined;
+  return (value: string) => {
+    resolve ??= createClassCodeResolver(codes);
+    return resolve(value);
+  };
+}
+
 function firstBy<T>(items: readonly T[], key: (item: T) => string) {
   const result = new Map<string, T>();
-  for (const item of items) if (!result.has(key(item))) result.set(key(item), item);
+  for (const item of items) {
+    const id = key(item);
+    if (!result.has(id)) result.set(id, item);
+  }
   return result;
 }
 
+// 變換檔位與芯片調校都依上層選項決定。沒有選取時，不必建立各自的選項清單。
+function dependentChoices<T>(items: readonly T[], key: (item: T) => string, options: (item: T) => Choices) {
+  const byKey = new Map<string, () => Choices>();
+  for (const item of items) {
+    const id = key(item);
+    if (!byKey.has(id)) byKey.set(id, memoizeChoices(() => options(item)));
+  }
+  return (id: unknown) => typeof id === 'string' ? byKey.get(id)?.() ?? emptyChoices : emptyChoices;
+}
+
 /** Owned by one immutable data-load revision; candidates are materialized only on demand. */
-export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol('catalog-data')) {
+export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol('catalog-data'),
+  identityMode: 'refresh' | 'reuse' = 'refresh') {
   const classById = firstBy(data.classes.classes, entry => entry.id);
   const activeClasses = Object.freeze(data.classes.classes.filter(entry => entry.active));
   const activeCodes = activeClasses.map(entry => entry.id);
-  const activeIds = new Set(activeCodes);
-  const resolveActiveClassCode = createClassCodeResolver(activeCodes);
+  let activeIds: Set<string> | undefined;
+  const resolveActiveClassCode = deferredClassResolver(activeCodes);
   const spiritClassCodes = Object.freeze(data.spiritRecord.classSelectors.classes.map(entry => entry.classCode));
   const resolveSpiritClassCode = activeCodes.length === spiritClassCodes.length
     && activeCodes.every((code, i) => code === spiritClassCodes[i])
-    ? resolveActiveClassCode : createClassCodeResolver(spiritClassCodes);
+    ? resolveActiveClassCode : deferredClassResolver(spiritClassCodes);
   const validationCatalog = createValidationCatalogIndex(data.simulatorInputs.inputs, data.simulatorInputs.catalogs);
   const innerwearById = firstBy(data.innerwear.slots, entry => entry.id);
   const gloveCircuit = data.circuits.inputs.find(entry => entry.slot === 'gloves');
 
-  resetCatalogIdentity(data);
+  if (identityMode === 'refresh') resetCatalogIdentity(data);
   const identity = catalogIdentity(data);
   const resolvers = new Map<string, (values: Values) => Choices>();
   const register = (fields: readonly string[], resolve: (values: Values) => Choices) => {
@@ -67,15 +89,15 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
   const armorTypes = memoizeChoices(() => ['百億', '內布隆']);
   for (const slot of data.innerwear.slots) register([slot.typeField], armorTypes);
   const transformNames = names(data.nephronArmor.transformations);
-  const transformTiers = firstBy(data.nephronArmor.transformations, entry => entry.name);
-  const tiersByName = new Map([...transformTiers].map(([name, entry]) => [name, memoizeChoices(() => entry.tierValuesPct.map(value => value / 100))]));
+  const tiersByName = dependentChoices(data.nephronArmor.transformations, entry => entry.name,
+    entry => entry.tierValuesPct.map(value => value / 100));
   const magazineLevels = memoizeChoices(() => [...data.nephronArmor.levelLabels]);
   const fixedMagazineLevels = new Map(data.nephronArmor.magazines.filter(entry => entry.fixedLevel !== undefined)
     .map(entry => [entry.id, Object.freeze([`Lv.${entry.fixedLevel}`])] as const));
   for (const field of data.nephronArmor.fields) {
     for (const transform of field.transformFields) {
       register([transform.attributeField], transformNames);
-      register([transform.valueField], values => tiersByName.get(values[transform.attributeField] as string)?.() ?? emptyChoices);
+      register([transform.valueField], values => tiersByName(values[transform.attributeField]));
     }
     register([field.magazineLevelField], values => fixedMagazineLevels.get(String(values[field.magazineField] ?? '')) ?? magazineLevels());
   }
@@ -99,10 +121,9 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
   }
   const circuits = memoizeChoices(() => [...Object.keys(data.circuits.statKeyByAttributeName), '無關傷害']);
   for (const input of data.circuits.inputs) register([input.attributeField], circuits);
-  const chipTunings = new Map([...firstBy(data.chips.chips, entry => entry.id)].map(([name, entry]) =>
-    [name, memoizeChoices(() => entry.tuningLevels.map(level => level.level))]));
+  const chipTunings = dependentChoices(data.chips.chips, entry => entry.id, entry => entry.tuningLevels.map(level => level.level));
   for (const slot of data.chipSlots.slots) {
-    register([slot.tuningField], values => chipTunings.get(values[slot.attributeField] as string)?.() ?? emptyChoices);
+    register([slot.tuningField], values => chipTunings(values[slot.attributeField]));
   }
   const transformations = memoizeChoices(() => [...data.transformations.options, UNRELATED_TRANSFORMATION]);
   for (const slot of data.transformations.slots) register([slot.choiceField], transformations);
@@ -176,9 +197,9 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
     transformationRules: new Map(data.transformations.rules.map(rule => [rule.choice, rule])),
     transformationDocument: { ...data.transformations, slots: data.transformations.slots.map(slot => ({ ...slot })) },
     data, revision, activeClasses, spiritClassCodes, resolveActiveClassCode, resolveSpiritClassCode,
-    classById: (id: string) => classById.get(id), isActiveClass: (id: string) => activeIds.has(id),
+    classById: (id: string) => classById.get(id), isActiveClass: (id: string) => (activeIds ??= new Set(activeCodes)).has(id),
     innerwearById: (id: string) => innerwearById.get(id), gloveCircuit, validationCatalog,
-    hasIdChoices: identity.fields.has, equipmentMappings: identity.mappings, equipmentItems,
+    hasIdChoices: identity.fields.has, get equipmentMappings() { return identity.mappings; }, equipmentItems,
     equipmentCode: codeForItem,
     equipmentById, matchEquipment, resolveEquipmentCode,
     resolveFieldChoices,

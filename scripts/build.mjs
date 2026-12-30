@@ -1,7 +1,7 @@
 import { buildClassData } from "./class-data.mjs";
 import { stateKey } from '../features/buff-simulator/frontend/storage-keys.ts';
 import { readSitePage } from './site-shell.mjs';
-import { shareSimulatorCss, integrateThemes } from './site-resources.mjs';
+import { preparePageResources, shareSimulatorCss, integrateThemes } from './site-resources.mjs';
 import { isPublishableDataFile, publicGameData } from './public-game-data.mjs';
 import { cleanOutput, contentHash, minifyCss, preloadLinks, preloadStartup, productionAssets, staticModules, writeProduction } from './production-assets.mjs';
 import { cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
@@ -148,6 +148,7 @@ optimized.files.set(buffPage, Buffer.from(optimized.files.get(buffPage).toString
   + `<template id="beneficiary-preloads">${beneficiaryLinks.hints.join('')}${beneficiaryLinks.dataHints.join('')}</template></head>`)));
 
 shareSimulatorCss(optimized);
+preparePageResources(optimized);
 await integrateThemes(root, optimized);
 optimized.manifest.pages = ['buff-simulator/asset-manifest.json'];
 // A hotfix can keep the same footer. Identify the actual Pages deployment.

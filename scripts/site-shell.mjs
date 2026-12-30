@@ -33,17 +33,22 @@ function parseHome(html, compact = false) {
       return { version, note, date: date.dateTime, text: date.textContent.trim(),
         html: html.slice(startOffset, endOffset), startOffset, endOffset };
     });
-    // The release editor needs the original markup and offsets. Only the built
-    // list can drop indentation between flex items, never text inside notes.
+    // The release editor needs the original markup and offsets. Strip only
+    // indentation between blocks in the built page, preserving inline text.
     if (compact) {
       const list = rows[0].parentElement;
-      const { startOffset, endOffset } = dom.nodeLocation(list);
-      for (const parent of [list, ...rows]) {
+      const template = dom.window.document.getElementById('workbench-template');
+      const blocks = [list, ...rows];
+      if (template) blocks.push(template.content, ...template.content.querySelectorAll('section, header, div, details'));
+      for (const parent of blocks) {
         for (const node of [...parent.childNodes]) {
-          if (node.nodeType === 3 && /^[\t\n\r ]+$/.test(node.data)) node.remove();
+          if (node.nodeType === 3 && /^[\t\n\r ]*\n[\t\n\r ]*$/.test(node.data)) node.remove();
         }
       }
-      html = html.slice(0, startOffset) + list.outerHTML + html.slice(endOffset);
+      const parts = [list, template].filter(Boolean).map(node => ({ ...dom.nodeLocation(node), markup: node.outerHTML }));
+      for (const { startOffset, endOffset, markup } of parts.sort((a, b) => b.startOffset - a.startOffset)) {
+        html = html.slice(0, startOffset) + markup + html.slice(endOffset);
+      }
     }
     return { history, html };
   } finally { dom.window.close(); }

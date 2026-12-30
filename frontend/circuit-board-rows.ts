@@ -1,3 +1,5 @@
+import type { CircuitBoardRule } from '../calculation/equipment-effects.ts';
+
 export interface CircuitBoardRow {
   attribute: string;
   /** Percentage stored as a decimal ratio, matching the other state values. */
@@ -92,6 +94,38 @@ export function readCircuitBoardRows(
 export function serializeCircuitBoardRows(rows: readonly CircuitBoardRow[]): string {
   if (rows.length < 1) throw new RangeError("電路板至少需要一列。");
   return JSON.stringify(rows);
+}
+
+// Keep only the last normalized board per slot. The editor still owns a fresh
+// mutable array and legacy scalar input is always read from the current draft.
+type BoardSnapshot = { raw: string; rows: readonly Readonly<CircuitBoardRow>[] };
+const normalizedBoards = new WeakMap<CircuitBoardRule, BoardSnapshot>();
+
+export function circuitBoardView(values: Readonly<Record<string, string | number>>, slot: CircuitBoardRule,
+  mode: 'display' | 'validateStored' = 'display'): readonly Readonly<CircuitBoardRow>[] {
+  const saved = normalizedBoards.get(slot);
+  const raw = values[circuitBoardRowsField(slot.attributeField)];
+  if (saved && saved.raw === raw) return saved.rows;
+  // Progress must inspect untrusted rows before clamping can hide invalid input.
+  if (mode === 'validateStored' && raw !== undefined && String(raw).trim() !== '') {
+    const rows = JSON.parse(String(raw));
+    if (!Array.isArray(rows)) throw new TypeError('電路板列資料格式無效。');
+    return rows;
+  }
+  return readCircuitBoardRows(values, slot.attributeField, slot.valueField);
+}
+
+export function normalizedCircuitBoard(values: Readonly<Record<string, string | number>>, slot: CircuitBoardRule): BoardSnapshot {
+  const saved = normalizedBoards.get(slot);
+  if (saved && saved.raw === values[circuitBoardRowsField(slot.attributeField)]
+    && saved.rows.length <= slot.attributeOptions.length
+    && saved.rows.every(row => row.attribute === '無關傷害' || slot.attributeOptions.includes(row.attribute))) return saved;
+  const rows = normalizeCircuitBoardRows(circuitBoardView(values, slot), slot.attributeOptions);
+  const raw = serializeCircuitBoardRows(rows);
+  for (const row of rows) Object.freeze(row);
+  const snapshot = Object.freeze({ raw, rows: Object.freeze(rows) });
+  normalizedBoards.set(slot, snapshot);
+  return snapshot;
 }
 
 export function circuitBoardRowsTotal(rows: readonly CircuitBoardRow[]): number {

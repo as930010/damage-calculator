@@ -51,7 +51,7 @@ const server = createServer(async (request, response) => {
       body = Buffer.from(body.toString('utf8')
         .replace(/<!-- theme-bootstrap:start -->[\s\S]*?<!-- theme-bootstrap:end -->/g, '')
         .replace(/<!-- theme-control:start -->[\s\S]*?<!-- theme-control:end -->/g, '')
-        .replace(/<link[^>]*data-theme-sheet[^>]*>/g, ''));
+        .replace(/<link[^>]*data-theme-(?:sheet|style)\b[^>]*>/g, ''));
     }
     response.writeHead(200, {
       "Content-Type": contentTypes[extname(file)] ?? "application/octet-stream",

@@ -1,13 +1,13 @@
 import type { DamageBase } from '../features/buff-simulator/calculation/types.ts';
 import { validDamageBase } from '../features/buff-simulator/frontend/damage-basis-state.ts';
 import { createCatalogIndex, type CatalogIndex } from './catalog-index.ts';
-import { invalidLoadoutFields } from './loadout-transfer.ts';
+import { invalidLoadoutFields } from './loadout-field-transfer.ts';
 import type { GameData } from './data.ts';
 import { parseState, type LoadoutState } from './state.ts';
 import { equipmentDefenseRates, evaluateLoadout, projectDamage } from './projection.ts';
 
-// Keep just one draft's small outputs. A usable equipment rate does not imply a valid damage draft.
-type DraftSummary = { raw: string; rates: number[]; damage: DamageBase | { error: unknown }; validated: boolean };
+// Only the latest draft can be reused. Release its parsed fields as soon as damage validation finishes.
+type DraftSummary = { raw: string; rates: number[]; damage: DamageBase | { error: unknown }; pendingValidation?: LoadoutState };
 type DataSource = { url: string; request: Promise<GameData>; catalog?: CatalogIndex; latest?: DraftSummary };
 let cached: DataSource | undefined;
 function loadBeneficiaryData(dataUrl: string) {
@@ -22,17 +22,23 @@ function loadBeneficiaryData(dataUrl: string) {
   return cached;
 }
 
+function parseDefenseDraft(raw: string) {
+  const state = parseState(raw);
+  if (!state) throw new Error('首頁配裝格式無效');
+  return state;
+}
+
 /** Readonly bridge to the homepage engine; no second loadout format or persisted totals. */
 export async function readBeneficiaryDefense(dataUrl: string, raw: string | null): Promise<{ rates: number[]; source: 'loadout' | 'empty' }> {
   if (!raw) return { rates: [0], source: 'empty' };
   if (cached?.url === dataUrl && cached.latest?.raw === raw) {
     return { rates: cached.latest.rates.slice(), source: 'loadout' };
   }
-  const state = parseState(raw);
-  if (!state) throw new Error('首頁配裝格式無效');
+  // 第一次先檢查草稿才下載資料。已有請求時，等同時發出的傷害引用完成再判斷是否需要解析。
+  const state = cached?.url === dataUrl ? undefined : parseDefenseDraft(raw);
   const source = loadBeneficiaryData(dataUrl);
   const data = await source.request;
-  if (source.latest?.raw !== raw) source.latest = summarize(data, state, raw, false);
+  if (source.latest?.raw !== raw) source.latest = summarize(data, state ?? parseDefenseDraft(raw), raw, false);
   return { rates: source.latest.rates.slice(), source: 'loadout' };
 }
 
@@ -47,14 +53,19 @@ function summarize(data: GameData, state: LoadoutState, raw: string, validated: 
   } catch (error) {
     damage = { error };
   }
-  return { raw, rates: rates.length ? rates : [0], damage, validated };
+  return { raw, rates: rates.length ? rates : [0], damage, pendingValidation: validated ? undefined : state };
 }
 
-function validatedDraft(data: GameData, raw: string, source?: DataSource) {
+function parseDamageDraft(raw: string) {
   let state;
   try { state = parseState(raw); } catch { throw new Error('首頁工作草稿格式無效。'); }
   if (!state) throw new Error('首頁工作草稿格式無效。');
-  const catalog = source ? source.catalog ??= createCatalogIndex(data) : createCatalogIndex(data);
+  return state;
+}
+
+function validatedDraft(data: GameData, state: LoadoutState, source?: DataSource) {
+  // 同一份下載資料不會被修改，沿用讀取防禦時已建立的裝備索引。
+  const catalog = source ? source.catalog ??= createCatalogIndex(data, source.url, 'reuse') : createCatalogIndex(data);
   const role = catalog.classById(state.Job);
   if (!role?.active || invalidLoadoutFields(state, data, catalog).length) {
     throw new Error('首頁工作草稿含無效或已變更的選項，請在傷害計算機確認並保存後再引用。');
@@ -90,7 +101,7 @@ function damageBase(state: LoadoutState, result: ReturnType<typeof projectDamage
 
 /** Read the working draft with the same rules and effective totals as the calculator. */
 export function projectBeneficiaryDamage(data: GameData, raw: string): DamageBase {
-  const state = validatedDraft(data, raw);
+  const state = validatedDraft(data, parseDamageDraft(raw));
   return damageBase(state, projectDamage(data, state).result);
 }
 
@@ -98,10 +109,10 @@ export async function readBeneficiaryDamage(dataUrl: string, raw: string): Promi
   const source = loadBeneficiaryData(dataUrl);
   const data = await source.request;
   if (source.latest?.raw !== raw) {
-    source.latest = summarize(data, validatedDraft(data, raw, source), raw, true);
-  } else if (!source.latest.validated) {
-    validatedDraft(data, raw, source);
-    source.latest.validated = true;
+    source.latest = summarize(data, validatedDraft(data, parseDamageDraft(raw), source), raw, true);
+  } else if (source.latest.pendingValidation) {
+    validatedDraft(data, source.latest.pendingValidation, source);
+    source.latest.pendingValidation = undefined;
   }
   const { damage } = source.latest;
   if ('error' in damage) throw damage.error;
