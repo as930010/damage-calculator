@@ -1,7 +1,7 @@
 import { migrateStoredBossDefense } from '../../buff-simulator/frontend/boss-defense-migration.ts';
 import { rightIceCooldown, type CooldownSource } from '../../../frontend/right-ice-cooldown.ts';
 import { legacyCatalogId } from '../../../frontend/legacy-catalog.ts';
-import { catalogLabel, catalogIdentity } from '../../../frontend/catalog-identity.ts';
+import { catalogLabel, catalogIdentity, rightIceDisplayGroup } from '../../../frontend/catalog-identity.ts';
 import { createBattleDefenseStore } from '../../../frontend/battle-defense-state.ts';
 import { loadGameData, formatNumber } from '../../../frontend/data.ts';
 import { renderFinalDamageNumber } from '../../../frontend/damage-summary-view.ts';
@@ -105,9 +105,10 @@ function setupConditions(data: GameData) {
   const series = new Map<string, string>();
   for (const effect of data.rightIceSets.effects) if (effect.active && !series.has(effect.seriesId)) series.set(effect.seriesId, effect.id);
   const available = iceSeriesOrder(data).filter(id => series.has(id));
-  const defaults = available.filter(id => id !== 'ice-series-01').reverse();
+  const displaySeries = [...available].reverse();
+  const defaults = displaySeries.filter(id => id !== 'ice-series-01');
   conditions.allowedSeries ??= defaults;
-  const boxes = [...available].reverse().map(name => {
+  const boxes = displaySeries.map(name => {
     const label = document.createElement('label');
     const input = document.createElement('input');
     input.type = 'checkbox';
@@ -175,7 +176,7 @@ function setupConditions(data: GameData) {
     const chosenNames = new Set(selected.map(id => data.rightIceSets.effects.find(effect => effect.id === id)?.seriesId).filter(Boolean));
     const previousSet = setSelect.value;
     setSelect.replaceChildren();
-    for (const [name, id] of series) if (!chosenNames.has(name)) addOption(setSelect, identity.series.get(name)!.name, id);
+    for (const name of displaySeries) if (!chosenNames.has(name)) addOption(setSelect, identity.series.get(name)!.name, series.get(name)!);
     if ([...setSelect.options].some(option => option.value === previousSet)) setSelect.value = previousSet;
     setAdd.disabled = selected.length >= 3 || !setSelect.value;
     document.querySelector<HTMLElement>('#set-count')!.textContent = `${selected.length}／3`;
@@ -238,7 +239,9 @@ function refreshFixedItems() {
   if (!gameData) return;
   const items = catalogIdentity(gameData).fields.get(fixedSlot.value);
   fixedItem.replaceChildren();
-  if (items) for (const { id, label } of items.values()) {
+  const ordered = items ? [...items.values()].sort((a, b) =>
+    rightIceDisplayGroup(a.item?.seriesId) - rightIceDisplayGroup(b.item?.seriesId)) : [];
+  for (const { id, label } of ordered) {
     const option = document.createElement('option');
     option.textContent = label; option.value = id; fixedItem.add(option);
   }

@@ -12,12 +12,34 @@ export function renderEquipmentDamageSummary(currentFinalDamage: number | undefi
   return '<div class="equipment-damage-card"><span>基準配置</span><strong>' + (baselineFinalDamage === undefined ? '—' : summaryDamageNumber(baselineFinalDamage)) + '</strong></div><div class="equipment-damage-card"><span>新配置</span><strong>' + (currentFinalDamage === undefined ? '—' : summaryDamageNumber(currentFinalDamage)) + '</strong></div><div class="equipment-damage-card equipment-damage-gain"><span>增幅</span><strong class="' + damageGainClass + '">' + damageGain + '</strong></div>';
 }
 
+function damageParts(value: number, formatter: Intl.NumberFormat) {
+  let integer = '', decimal = '';
+  for (const part of formatter.formatToParts(value)) {
+    if (part.type === 'decimal' || part.type === 'fraction') decimal += part.value;
+    else integer += part.value;
+  }
+  return { integer, decimal };
+}
+
 export function renderFinalDamageNumber(value: number, formatter: Intl.NumberFormat): string {
-      const parts = formatter.formatToParts(value);
-      const integer = parts.filter(part => part.type !== 'decimal' && part.type !== 'fraction').map(part => part.value).join('');
-      const decimal = parts.filter(part => part.type === 'decimal' || part.type === 'fraction').map(part => part.value).join('');
-      return `<span class="damage-integer">${h(integer)}</span>${decimal ? `<span class="damage-decimal">${h(decimal)}</span>` : ''}`;
-    }
+  const { integer, decimal } = damageParts(value, formatter);
+  return `<span class="damage-integer">${h(integer)}</span>${decimal ? `<span class="damage-decimal">${h(decimal)}</span>` : ''}`;
+}
+
+export function updateDamageNumber(value: number, formatter: Intl.NumberFormat, ...nodes: Element[]) {
+  const { integer, decimal } = damageParts(value, formatter);
+  for (const node of nodes) {
+    if (node.textContent !== integer) node.textContent = integer;
+    const fraction = node.nextElementSibling;
+    if (!decimal) fraction?.remove();
+    else if (!fraction) {
+      const part = document.createElement('span');
+      part.className = 'damage-decimal';
+      part.textContent = decimal;
+      node.after(part);
+    } else if (fraction.textContent !== decimal) fraction.textContent = decimal;
+  }
+}
 
 export function renderDamageRatio(currentFinalDamage: number, previousFinalDamage: number | undefined, formatter: Intl.NumberFormat): string {
   const damageRatio = previousFinalDamage === undefined || previousFinalDamage === 0

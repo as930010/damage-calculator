@@ -1,6 +1,6 @@
 import { rightIceCooldown, type CooldownSource } from './right-ice-cooldown.ts';
 import { catalogIdentity, catalogLabel } from './catalog-identity.ts';
-import { renderFinalDamageNumber } from './damage-summary-view.ts';
+import { renderFinalDamageNumber, updateDamageNumber } from './damage-summary-view.ts';
 import type { GameData } from './data.ts';
 import { escapeHtml as h, formatNumber as fmt } from './data.ts';
 import type { LoadoutState } from './state.ts';
@@ -275,5 +275,38 @@ export function renderDamageFormula(result: NonNullable<ReturnType<typeof projec
       + '<p>兩套配置分別套用勳章加成後，最終傷害取平均。</p>' : '';
   const skillWeighting = result.finalDamage.skillDamageWeighting;
   const skillWeightingText = `超越 ${fmt(skillWeighting.transcendenceSharePct)}% ×${fmt(skillWeighting.transcendenceFactor)} + 強烈 ${fmt(skillWeighting.strongSharePct)}% ×${fmt(skillWeighting.strongFactor)} = ×${fmt(skillWeighting.combinedFactor)}`;
-  return `<details class="formula-detail" data-disclosure-key="formula-detail"${formulaWasOpen ? ' open' : ''}><summary>展開傷害計算明細</summary><p>強烈／超越技傷加權：${h(skillWeightingText)}</p><p>致命傷害被動：${fmt(result.classCritDamagePassivePct)}%　乘算暴傷增幅${productAverageLabel}：+${fmt(result.multiplicativeCritDamage.value * 100)}%</p><p>乘算暴傷計算：${h(critDamageCalculation)}</p><p>乘算暴傷來源：${h(critDamageMultiplier)}</p><p>爆擊乘算來源：${h(rateSources(result.combatRates.critRate.multipliers))}</p><p>極大乘算來源：${h(rateSources(result.combatRates.extremization.multipliers))}</p><p>乘算傷害${productAverageLabel}：${fmt(result.generalMultiplicativeDamage.value)} 倍　強者／排熱因子：${fmt(result.finalDamage.conditionalFactor)}</p>${configurationDetails}${result.finalDamage.defenseContext ? `<p>裝備無視防禦：${fmt(result.finalDamage.defenseContext!.equipmentRate * 100)}%${result.finalDamage.defenseContext!.defenseIgnoreAdditive ? `　隊伍無視防禦加算：${fmt(result.finalDamage.defenseContext!.defenseIgnoreAdditive! * 100)}%　加算後：${fmt(result.finalDamage.defenseContext!.adjustedEquipmentRate! * 100)}%` : ''}　外部綜合破防：${fmt(result.finalDamage.defenseContext!.externalRate * 100)}%　最終有效破防：${fmt(result.finalDamage.defenseContext!.effectiveRate * 100)}%　Boss 防禦：${fmt(result.finalDamage.defenseContext!.bossDefenseRate * 100)}%</p>` : ''}<p>適應力因子：${fmt(result.finalDamage.adaptationFactor)}　防禦因子：${fmt(result.finalDamage.defenseFactor)}</p></details>`;
+  return `<details class="formula-detail" data-disclosure-key="formula-detail"${formulaWasOpen ? ' open' : ''}><summary>展開傷害計算明細</summary><p>強烈／超越技傷加權：${h(skillWeightingText)}</p><p>致命傷害被動：${fmt(result.classCritDamagePassivePct)}%　乘算暴傷增幅${productAverageLabel}：+${fmt(result.multiplicativeCritDamage.value * 100)}%</p><p>乘算暴傷計算：${h(critDamageCalculation)}</p><p>乘算暴傷來源：${h(critDamageMultiplier)}</p><p>爆擊乘算來源：${h(rateSources(result.combatRates.critRate.multipliers))}</p><p>極大乘算來源：${h(rateSources(result.combatRates.extremization.multipliers))}</p><p>乘算傷害${productAverageLabel}：${fmt(result.generalMultiplicativeDamage.value)} 倍　強者／排熱因子：${fmt(result.finalDamage.conditionalFactor)}</p>${configurationDetails}${defenseLines(result).map(line => `<p>${line}</p>`).join('')}</details>`;
+}
+
+type DamageResult = ReturnType<typeof projectDamage>['result'];
+
+function defenseLines({ finalDamage }: DamageResult) {
+  const context = finalDamage.defenseContext;
+  const lines = [];
+  if (context) {
+    const additive = context.defenseIgnoreAdditive
+      ? `　隊伍無視防禦加算：${fmt(context.defenseIgnoreAdditive * 100)}%　加算後：${fmt(context.adjustedEquipmentRate! * 100)}%` : '';
+    lines.push(`裝備無視防禦：${fmt(context.equipmentRate * 100)}%${additive}　外部綜合破防：${fmt(context.externalRate * 100)}%　最終有效破防：${fmt(context.effectiveRate * 100)}%　Boss 防禦：${fmt(context.bossDefenseRate * 100)}%`);
+  }
+  lines.push(`適應力因子：${fmt(finalDamage.adaptationFactor)}　防禦因子：${fmt(finalDamage.defenseFactor)}`);
+  return lines;
+}
+
+/** Only the configuration damage numbers and the final defense paragraphs can change. */
+export function updateFormulaDefense(details: HTMLDetailsElement, result: DamageResult, formatter: Intl.NumberFormat, hadContext: boolean) {
+  const variants = result.lowerwearConfigurations;
+  if (variants) {
+    const numbers = details.querySelectorAll('.damage-integer');
+    if (numbers.length !== variants.length) return false;
+    variants.forEach(({ result }, i) => updateDamageNumber(result.finalDamage.finalDamage, formatter, numbers[i]));
+  }
+  const lines = defenseLines(result);
+  const factors = details.lastElementChild!;
+  if (!hadContext && lines.length === 2) factors.before(document.createElement('p'));
+  if (hadContext && lines.length === 1) factors.previousElementSibling!.remove();
+  for (let i = 0; i < lines.length; i++) {
+    const row = details.children[details.children.length - lines.length + i];
+    if (row.textContent !== lines[i]) row.textContent = lines[i];
+  }
+  return true;
 }

@@ -1,5 +1,6 @@
 import type { DamageBase } from '../calculation/types.ts';
-import { damageDraftJournalKey, damageDraftKey, normalizeDamageBase, validDamageBase } from './damage-basis-state.ts';
+import { normalizeDamageBase, validDamageBase } from './damage-basis-state.ts';
+import { readCommittedDraft } from './storage-keys.ts';
 
 export type BeneficiaryDefense = { rates: number[]; source: 'loadout' | 'empty' };
 interface CalculatorBridge {
@@ -7,15 +8,20 @@ interface CalculatorBridge {
   readBeneficiaryDefense(url: string, raw: string): Promise<BeneficiaryDefense>;
 }
 
+let bridgeRequest: Promise<{ bridge: CalculatorBridge; dataUrl: string }> | undefined;
 export async function loadCalculatorBridge() {
+  if (bridgeRequest) return bridgeRequest;
   const moduleUrl = document.querySelector<HTMLMetaElement>('meta[name="beneficiary-defense-url"]')?.content;
   const dataUrl = document.querySelector<HTMLMetaElement>('meta[name="beneficiary-data-url"]')?.content;
   if (!moduleUrl || !dataUrl) return;
   // Moving the fragment consumes it once, even if both callers start together.
   const links = document.querySelector<HTMLTemplateElement>('#beneficiary-preloads')?.content;
   if (links?.childElementCount) document.head.append(links);
-  const bridge = await import(new URL(moduleUrl, document.baseURI).href) as CalculatorBridge;
-  return { bridge, dataUrl: new URL(dataUrl, document.baseURI).href };
+  const url = new URL(dataUrl, document.baseURI).href;
+  bridgeRequest = import(new URL(moduleUrl, document.baseURI).href)
+    .then((bridge: CalculatorBridge) => ({ bridge, dataUrl: url }));
+  try { return await bridgeRequest; }
+  catch (error) { bridgeRequest = undefined; throw error; }
 }
 
 const number = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 8 });
@@ -105,15 +111,15 @@ export function mountDamageBasis(root: HTMLElement, initial: DamageBase, save: (
     status.textContent = '正在讀取目前工作草稿…';
     try {
       const storage = window.localStorage;
-      const raw = storage.getItem(damageDraftKey);
+      const raw = readCommittedDraft(storage);
+      if (raw === undefined) throw Error('首頁正在切換配置，請稍後再引用。');
       if (!raw) throw Error('找不到已保存的工作草稿。');
-      if (storage.getItem(damageDraftJournalKey)) throw Error('首頁正在切換配置，請稍後再引用。');
       const calculator = await loadCalculatorBridge();
       if (!calculator) throw Error('此建置無法引用傷害計算機配裝。');
       const next = normalizeDamageBase(await calculator.bridge.readBeneficiaryDamage(calculator.dataUrl, raw));
       if (!root.isConnected) return;
       if (edits !== editAtStart) throw Error('欄位已手動編輯。');
-      if (storage.getItem(damageDraftKey) !== raw || storage.getItem(damageDraftJournalKey)) throw Error('工作草稿已變更，請重新引用。');
+      if (readCommittedDraft(storage) !== raw) throw Error('工作草稿已變更，請重新引用。');
       if (!next) throw Error('無法取得有效的兩項屬性。');
       base = next;
       fields.forEach(fillField);

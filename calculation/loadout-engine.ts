@@ -205,6 +205,27 @@ export function prepareLoadoutAttributes(input: LoadoutAttributeInput, requireWe
   return { attributes: { ...attributes, stats }, prepared, resolvedAttack };
 }
 
+function finishDamage(
+  input: LoadoutCalculationInput,
+  values: Omit<LoadoutCalculationResult, 'finalDamage' | 'lowerwearConfigurations'>,
+  lowerwearConfigurations?: LoadoutCalculationResult['lowerwearConfigurations'],
+): LoadoutCalculationResult {
+  const finalDamage = calculateFinalDamage(finalDamageInputs(input, values));
+  if (!lowerwearConfigurations) return { ...values, finalDamage };
+  const [{ result: a }, { result: b }] = lowerwearConfigurations;
+  return { ...values, finalDamage: { ...finalDamage,
+    finalDamage: (a.finalDamage.finalDamage + b.finalDamage.finalDamage) / 2 }, lowerwearConfigurations };
+}
+
+/** External defense only enters the final formula, including each separate lowerwear result. */
+export function updateLoadoutDefense<T extends LoadoutCalculationInput>(input: T, previous: LoadoutCalculationResult,
+  externalDefenseBreakRate: number, defenseIgnoreAdditive: number) {
+  const comparisonInput = { ...input, externalDefenseBreakRate, defenseIgnoreAdditive };
+  const variants = previous.lowerwearConfigurations?.map(({ configuration, result }) =>
+    ({ configuration, result: finishDamage(comparisonInput, result) }));
+  return { comparisonInput, result: finishDamage(comparisonInput, previous, variants) };
+}
+
 /** Preserve already completed rates if a later damage step rejects incomplete input. */
 export function evaluatePreparedLoadout(
   input: LoadoutCalculationInput,
@@ -253,7 +274,7 @@ export function evaluatePreparedLoadout(
       attributes, attack, combatRates, generalMultiplicativeDamage, multiplicativeCritDamage, classCritDamagePassivePct,
     };
     if (!input.lowerwearBonusSources) {
-      return { result: { ...common, finalDamage: calculateFinalDamage(finalDamageInputs(input, common)) }, combatRates };
+      return { result: finishDamage(input, common), combatRates };
     }
     // Reuse the existing attributes, attack and rates. Only these new bonus products vary.
     const configurations = input.sources.lowerwearAlternativeEnabled === false
@@ -270,7 +291,7 @@ export function evaluatePreparedLoadout(
           { sourceId: 'character-base:crit-damage-product', valuePct: input.critDamageProductBasePct },
         ], input.critDamageProductBaselinePctToSubtract),
       };
-      return { configuration, result: { ...variant, finalDamage: calculateFinalDamage(finalDamageInputs(input, variant)) } };
+      return { configuration, result: finishDamage(input, variant) };
     });
     if (lowerwearConfigurations.length === 1) return { result: lowerwearConfigurations[0].result, combatRates };
     const [a, b] = lowerwearConfigurations.map(entry => entry.result);
@@ -283,11 +304,7 @@ export function evaluatePreparedLoadout(
       generalMultiplicativeDamage: averageProduct('generalMultiplicativeDamage'),
       multiplicativeCritDamage: averageProduct('multiplicativeCritDamage'),
     };
-    return { result: { ...averaged,
-      finalDamage: { ...calculateFinalDamage(finalDamageInputs(input, averaged)),
-        finalDamage: (a.finalDamage.finalDamage + b.finalDamage.finalDamage) / 2 },
-      lowerwearConfigurations,
-    }, combatRates };
+    return { result: finishDamage(input, averaged, lowerwearConfigurations), combatRates };
   } catch (error) {
     return { result: null, combatRates, error };
   }

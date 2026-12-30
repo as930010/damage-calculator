@@ -4,7 +4,7 @@ import { createBattleDefenseEditor } from '../../frontend/battle-defense-ui.ts';
 import { createDisclosurePreferences } from '../../frontend/disclosure-preferences.ts';
 import { escapeHtml, loadGameData } from '../../frontend/data.ts';
 import type { GameData } from '../../frontend/data.ts';
-import { stateKey } from '../buff-simulator/frontend/storage-keys.ts';
+import { draftJournalKey, readCommittedDraft, stateKey } from '../buff-simulator/frontend/storage-keys.ts';
 import type { LoadoutState } from '../../frontend/state.ts';
 import type { Selection } from './scoring.ts';
 
@@ -282,10 +282,20 @@ function addCalculatorLink(parent: HTMLElement) {
   link.textContent = '前往傷害計算機';
   parent.append(' ', link);
 }
+function currentDraft() {
+  const raw = readCommittedDraft(localStorage);
+  if (raw === undefined && !state) {
+    savedRaw = undefined;
+    writeText(status, '首頁正在切換配置，請稍後重新讀取。');
+  }
+  return raw;
+}
 async function refresh(force: boolean) {
   if (reload.disabled) return;
+  let raw: string | null | undefined;
   try {
-    let raw = localStorage.getItem(stateKey);
+    raw = currentDraft();
+    if (raw === undefined) return;
     if (savedRaw === raw) {
       if (!force) return;
       // Defense changes already refresh the active context. An explicit reload
@@ -308,7 +318,8 @@ async function refresh(force: boolean) {
         reload.disabled = false;
       }
       // The active loadout may have changed in another tab while these assets loaded.
-      raw = localStorage.getItem(stateKey);
+      raw = currentDraft();
+      if (raw === undefined) return;
     }
     savedRaw = raw;
     const draft = raw && data && engine?.readScoreDraft(data, raw);
@@ -318,7 +329,9 @@ async function refresh(force: boolean) {
     defenseEditor.setEquipment(draft.rates);
     activate();
   } catch (error) {
-    savedRaw = undefined;
+    // Missing or malformed drafts remain unchanged on pageshow. Failed asset or
+    // storage reads must be retried, and the reload button always retries errors.
+    if (savedRaw !== raw) savedRaw = undefined;
     state = undefined;
     defenseEditor.setEquipment([]);
     context = undefined;
@@ -379,7 +392,9 @@ byId<HTMLSelectElement>('armor-part').addEventListener('change', event => {
   activate();
 });
 reload.addEventListener('click', () => void refresh(true));
-window.addEventListener('storage', event => { if (event.key === stateKey || event.key === null) refresh(false); });
+window.addEventListener('storage', event => {
+  if (event.key === stateKey || event.key === draftJournalKey || event.key === null) refresh(false);
+});
 window.addEventListener('pageshow', () => refresh(false));
 migrateStoredBossDefense();
 void refresh(true);

@@ -161,6 +161,18 @@
       }
     },
     {
+      "id": "right-ice-cf9a798439b8",
+      "seriesId": "ice-series-14",
+      "slotId": "weapon",
+      "typeId": "right-ice",
+      "active": true,
+      "stats": {
+        "physicalAttack": 250,
+        "magicalAttack": 250,
+        "fullHealthKillDamagePct": 5
+      }
+    },
+    {
       "id": "right-ice-eaebc73db589",
       "seriesId": "ice-series-01",
       "slotId": "weaponAccessory",
@@ -367,6 +379,17 @@
         "physicalAttack": 30.0,
         "magicalAttack": 30.0,
         "allSkillDamagePct": 2.0
+      }
+    },
+    {
+      "id": "right-ice-e05e6b8551c7",
+      "seriesId": "ice-series-14",
+      "slotId": "faceMiddle",
+      "typeId": "right-ice",
+      "active": true,
+      "stats": {
+        "physicalAttack": 30,
+        "magicalAttack": 30
       }
     },
     {
@@ -670,6 +693,19 @@
       }
     },
     {
+      "id": "right-ice-ca23c61ed5c6",
+      "seriesId": "ice-series-14",
+      "slotId": "top",
+      "cooldownReductionPct": 5,
+      "typeId": "right-ice",
+      "active": true,
+      "stats": {
+        "physicalAttack": 30,
+        "magicalAttack": 30,
+        "extremizationPct": 2
+      }
+    },
+    {
       "id": "right-ice-179b3506d0a2",
       "seriesId": "ice-series-01",
       "slotId": "bottom",
@@ -846,6 +882,18 @@
       }
     },
     {
+      "id": "right-ice-3c084e061949",
+      "seriesId": "ice-series-14",
+      "slotId": "arm",
+      "typeId": "right-ice",
+      "active": true,
+      "stats": {
+        "physicalAttack": 30,
+        "magicalAttack": 30,
+        "allSkillDamagePct": 2
+      }
+    },
+    {
       "id": "right-ice-5cc25a99ed68",
       "seriesId": "ice-series-01",
       "slotId": "necklace",
@@ -907,6 +955,19 @@
         "magicalAttack": 50.0,
         "polarizationPct": 2.0,
         "adaptabilityPct": 2.0
+      }
+    },
+    {
+      "id": "right-ice-e3e5e8d29ba8",
+      "seriesId": "ice-series-14",
+      "slotId": "necklace",
+      "typeId": "right-ice",
+      "active": true,
+      "stats": {
+        "physicalAttack": 40,
+        "magicalAttack": 40,
+        "adaptabilityPct": 2,
+        "allSkillDamagePct": 2
       }
     },
     {

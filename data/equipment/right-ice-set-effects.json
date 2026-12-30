@@ -363,6 +363,31 @@
         "bleedDamagePct": 3
       },
       "seriesId": "ice-series-02"
+    },
+    {
+      "id": "right-ice-set-effects-7940fb7a359f",
+      "seriesId": "ice-series-14",
+      "requiredPieces": {
+        "operator": "exactly",
+        "count": 2
+      },
+      "active": true,
+      "stats": {
+        "polarizationPct": 5,
+        "critRatePct": 2
+      }
+    },
+    {
+      "id": "right-ice-set-effects-5d35350b1578",
+      "seriesId": "ice-series-14",
+      "requiredPieces": {
+        "operator": "atLeast",
+        "count": 3
+      },
+      "active": true,
+      "stats": {
+        "bleedDamagePct": 5
+      }
     }
   ],
   "series": [
@@ -370,6 +395,10 @@
       "id": "ice-series-01",
       "name": "騎士團",
       "abbreviation": "full"
+    },
+    {
+      "id": "ice-series-14",
+      "name": "腥紅噩夢"
     },
     {
       "id": "ice-series-02",
@@ -444,6 +473,7 @@
       "ice-series-10",
       "ice-series-04",
       "ice-series-02",
+      "ice-series-14",
       "ice-series-01",
       "ice-series-13"
     ],
@@ -454,6 +484,7 @@
       "ice-series-07",
       "ice-series-09",
       "ice-series-02",
+      "ice-series-14",
       "ice-series-11",
       "right-ice-494667811336",
       "right-ice-4906468faf57",

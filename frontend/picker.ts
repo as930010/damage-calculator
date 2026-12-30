@@ -12,11 +12,20 @@ let mobileSuggestionsResizeListenerInstalled = false;
 type OutsideCommitPicker = { root: HTMLElement; commitOrClose: () => void };
 const outsideCommitPickers = new Set<OutsideCommitPicker>();
 let outsideCommitListenerInstalled = false;
-const pickerHandles = new WeakMap<HTMLElement, { update: (value: string, resetDraft: boolean) => void; focusClosed: () => void; dispose: () => void }>();
+const pickerHandles = new WeakMap<HTMLElement, {
+  update(value: string, resetDraft: boolean, choices?: readonly PickerOption[]): void;
+  focusClosed(): void;
+  dispose(): void;
+}>();
 
 /** Synchronize a committed value without replacing a control or its event listeners. */
 export function updatePicker(root: HTMLElement, value: string, resetDraft = false) {
   pickerHandles.get(root)?.update(value, resetDraft);
+}
+
+/** Replace dependent choices without detaching the combobox or its label. */
+export function replacePickerOptions(root: HTMLElement, choices: readonly PickerOption[], value: string) {
+  pickerHandles.get(root)?.update(value, true, choices);
 }
 
 /** Owners call this before replacing their control subtree. It is safe to call twice. */
@@ -111,14 +120,27 @@ export interface PickerDirectEntry {
   allowCharacter?: (character: string) => boolean;
   isAvailable?: (value: string) => boolean;
 }
+function displayOptions(options: readonly PickerOption[]) {
+  let renamed: PickerOption[] | undefined;
+  for (let i = 0; i < options.length; i++) {
+    const option = options[i];
+    const label = attributeLabel(option.label);
+    if (label !== option.label) {
+      renamed ??= options.slice();
+      renamed[i] = { ...option, label };
+    }
+  }
+  return renamed ?? options;
+}
 export function createPicker(label: string, options: readonly PickerOption[], value: string, onChange: (value: string) => void, directEntry?: PickerDirectEntry, preserveEmpty = false): HTMLElement {
   label = attributeLabel(label);
-  options = options.map(option => {
-    const label = attributeLabel(option.label);
-    return label === option.label ? option : { ...option, label };
-  });
-  const clearedValue = !preserveEmpty && options.some(option => option.value === '無關傷害') ? '無關傷害' : '';
-  if (clearedValue && !options.some(option => option.value === value)) value = clearedValue;
+  let clearedValue = '';
+  function setOptions(choices: readonly PickerOption[], selected: string) {
+    options = displayOptions(choices);
+    clearedValue = !preserveEmpty && options.some(option => option.value === '無關傷害') ? '無關傷害' : '';
+    return clearedValue && !options.some(option => option.value === selected) ? clearedValue : selected;
+  }
+  value = setOptions(options, value);
   const controller = new window.AbortController();
   let disposed = false;
   const listen = <K extends keyof HTMLElementEventMap>(target: HTMLElement, type: K, handler: (event: HTMLElementEventMap[K]) => void) =>
@@ -353,6 +375,7 @@ export function createPicker(label: string, options: readonly PickerOption[], va
   });
   listen(input, 'click', () => {
     if (mobileQuery.matches && !directEntry) { input.readOnly = true; openMobilePicker(); }
+    else if (!directEntry && list.hidden) draw('');
   });
   const allowCharacter = directEntry?.allowCharacter;
   if (allowCharacter) {
@@ -397,10 +420,14 @@ export function createPicker(label: string, options: readonly PickerOption[], va
       try { input.focus({ preventScroll: true }); }
       finally { returningFocus = false; }
     },
-    update(value, resetDraft) {
+    update(value, resetDraft, choices) {
       if (disposed || !resetDraft && committed === value && !directEntryDirty) return;
+      if (choices) {
+        value = setOptions(choices, value);
+        desktopSearchTexts = mobileSearchTexts = undefined;
+      }
       committed = value; directEntryDirty = false; close();
-      if (mobilePickerReturnTarget === input) { releaseMobilePickerContent(); mobilePickerDialog?.close(); }
+      if (mobilePickerReturnTarget === input && mobilePickerDialog?.open) { releaseMobilePickerContent(); mobilePickerDialog.close(); }
     },
     dispose() {
       if (disposed) return;

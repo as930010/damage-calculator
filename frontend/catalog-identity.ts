@@ -17,6 +17,11 @@ export function rightIceMappings(data: Pick<GameData, 'mapping'>) {
   return data.mapping.selections.filter(row => row.catalogFile === 'equipment/right-ice.json');
 }
 
+/** Keep catalog order within each group, followed by standalone items and finally the knight set. */
+export function rightIceDisplayGroup(seriesId?: string) {
+  return seriesId === 'ice-series-01' ? 2 : seriesId ? 0 : 1;
+}
+
 // Looking up stats by permanent ID must not require display names from another catalog.
 class EquipmentEntry implements Entry {
   readonly item: EquipmentCatalogItem;

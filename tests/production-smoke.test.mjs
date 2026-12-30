@@ -302,8 +302,17 @@ test('production transformation score follows the active loadout and keeps simul
     assert.equal(requests, 0);
     const scoringModules = () => runtime.loadedFiles().filter(path => path.includes('/ice-loadout-'));
     assert.equal(scoringModules().length, 0);
+    const missingLink = document.querySelector('#loadout-status a');
+    assert.ok(missingLink);
+    dom.window.dispatchEvent(new Event('pageshow'));
+    assert.equal(document.querySelector('#loadout-status a'), missingLink);
+    const journalKey = 'damage-calculator.profile-switch.v1';
+    localStorage.setItem(journalKey, 'switching');
     localStorage.setItem(savedKey, active);
     dom.window.dispatchEvent(new StorageEvent('storage', { key: savedKey }));
+    assert.equal(requests, 0, 'a draft in the middle of a profile switch is not loaded');
+    localStorage.removeItem(journalKey);
+    dom.window.dispatchEvent(new StorageEvent('storage', { key: journalKey }));
     assert.equal(requests, 1);
     localStorage.removeItem(savedKey);
     dom.window.dispatchEvent(new StorageEvent('storage', { key: savedKey }));

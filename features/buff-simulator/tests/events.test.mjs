@@ -1160,6 +1160,27 @@ test('The entered damage basis is used unchanged in every scope as members and v
   }
 });
 
+test('Damage basis edits keep open detail rows, notices and disclosure focus', async t => {
+  const h = await open(t);
+  openBreakdowns(h, '.calculation-details');
+  const panel = h.query('.calculation-details');
+  const summary = panel.querySelector('summary');
+  summary.focus();
+  const grid = panel.querySelector('.detail-grid');
+  const rows = [...grid.children];
+  const notice = h.query('#results > .roster-note');
+  const boss = rows[2].querySelector('code').firstChild;
+  edit(h, '[data-damage-attribute="critDamagePct"]', '304.25');
+  assert.equal(h.window.document.activeElement, summary);
+  assert.equal(h.query('#results > .roster-note'), notice);
+  assert.ok(rows.every((row, i) => row.isConnected && grid.children[i] === row));
+  assert.match(rows[1].textContent, /304\.25%/);
+  assert.equal(rows[2].querySelector('code').firstChild, boss);
+  const fresh = await open(t, { saved: h.saved() });
+  openBreakdowns(fresh, '.calculation-details');
+  assert.equal(h.query('#results').innerHTML, fresh.query('#results').innerHTML);
+});
+
 test('The manual basis keeps valid decimals, rejects incomplete values, and follows both team modes', async t => {
   const h = await open(t);
   const crit = '[data-damage-attribute="critDamagePct"]', boss = '[data-damage-attribute="bossDamagePct"]';

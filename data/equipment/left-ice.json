@@ -162,6 +162,22 @@
         "bleedDamagePct": 8.0,
         "fullHealthKillDamagePct": 6.0
       }
+    },
+    {
+      "id": "left-ice-b5829cc8bb32",
+      "seriesId": "ice-series-14",
+      "slotId": "left-ice",
+      "typeId": "left-ice",
+      "active": true,
+      "stats": {
+        "physicalAttack": 200,
+        "magicalAttack": 200,
+        "critRatePct": 12,
+        "extremizationPct": 16,
+        "polarizationPct": 2,
+        "bleedDamagePct": 5,
+        "strongerPct": 8
+      }
     }
   ]
 }

@@ -75,7 +75,7 @@ type ComparisonDraft = {
 };
 
 /** Keep controls stable during edits. Only the draft survives closing the panel. */
-export function createAttributeEquivalencePanel(metadata: readonly AttributeMetadata[], onOpen: () => void) {
+export function createAttributeEquivalencePanel(metadata: readonly AttributeMetadata[]) {
   const root = document.createElement('details');
   root.className = 'attribute-equivalence-panel';
   root.dataset.disclosureKey = 'attribute-equivalence';
@@ -84,20 +84,27 @@ export function createAttributeEquivalencePanel(metadata: readonly AttributeMeta
   root.append(summary);
   let draft: ComparisonDraft | undefined;
   let controls: ReturnType<typeof mountComparison> | undefined;
+  // Share the current calculation with the benefit panel, even while the form is unmounted.
+  let input: LoadoutCalculationInput | undefined;
+  let result: LoadoutCalculationResult | undefined;
+  const refresh = () => {
+    controls ??= mountComparison(root, metadata, draft);
+    controls.update(input, result);
+  };
   root.addEventListener('toggle', () => {
-    if (root.open) onOpen();
-    else if (controls) {
+    if (root.open) {
+      if (!controls) refresh();
+    } else if (controls) {
       draft = controls.close();
       controls = undefined;
     }
   });
   return {
     root,
-    isOpen: () => root.open,
-    update(input?: LoadoutCalculationInput, result?: LoadoutCalculationResult) {
-      if (!root.open) return;
-      controls ??= mountComparison(root, metadata, draft);
-      controls.update(input, result);
+    update(nextInput?: LoadoutCalculationInput, nextResult?: LoadoutCalculationResult) {
+      input = nextInput;
+      result = nextResult;
+      if (root.open || controls) refresh();
     },
   };
 }

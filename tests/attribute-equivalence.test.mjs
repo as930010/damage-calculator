@@ -180,8 +180,10 @@ test('table switches the last edited source, treats blank as zero, and follows l
     assert.ok(document.querySelector('.results-panel > .panel-note #comparison-label'));
     assert.equal(panel.querySelector('input'), null, 'collapsed calculator defers its controls');
     const saved = JSON.stringify(page.readState());
+    page.runtime.resetCounts();
     panel.open = true;
     panel.dispatchEvent(new Event('toggle'));
+    assert.equal(page.runtime.counts.evaluateLoadout ?? 0, 0, 'opening shares the current loadout result');
     assert.equal(panel.querySelector('tr[data-equivalence-key="critRatePct"]'), null);
     assert.equal(panel.querySelector('tr[data-equivalence-key="extremizationPct"]'), null);
     const input = key => panel.querySelector(`tr[data-equivalence-key="${key}"] input`);
@@ -382,7 +384,9 @@ test('closing comparisons releases both forms and reopening restores drafts agai
     assert.deepEqual([...panel.children], [summary]);
     await enter(page, 'Boss防禦', '50');
     assert.equal(panel.querySelector('input'), null);
+    page.runtime.resetCounts();
     toggle(true);
+    assert.equal(page.runtime.counts.evaluateLoadout ?? 0, 0);
     assert.equal(panel.querySelector(single), null);
     assert.equal(panel.querySelector(combined).value, '-2.5');
     assert.notEqual(base(), prior);

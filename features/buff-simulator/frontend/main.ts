@@ -1,6 +1,7 @@
 import { migrateStoredBossDefense } from './boss-defense-migration.ts';
 import { attributePercent, mountDamageBasis, damageBasisMarkup, loadCalculatorBridge, type BeneficiaryDefense } from './damage-basis-ui.ts';
 import { damageDraftJournalKey, damageDraftKey } from './damage-basis-state.ts';
+import { readCommittedDraft } from './storage-keys.ts';
 import { initializeSkillSelections } from '../calculation/class-skill-definitions.ts';
 import { GREEN_CONTROL_BUFF_COMPONENTS, SUPPORT_MAGAZINE_LEVELS, normalizeSupportMagazineLevel, supportMagazineBonus, supportMagazineLevelKey } from '../calculation/support-magazines.ts';
 import { calculateBeneficiaryDefenseGain } from '../calculation/defense.ts';
@@ -19,6 +20,8 @@ function getAppRoot(): HTMLElement {
 const app = getAppRoot();
 
 let catalog: CoreCatalog;
+const effectDefinitions = new Map<EffectKey, CoreCatalog['effectTypes'][number]>();
+const loadoutOptions = new Map<string, CoreCatalog['loadoutOptions'][number]>();
 let skillReference: SkillReferenceCatalog | null = null;
 let skillReferenceRequest: Promise<void> | null = null;
 let mode: TeamMode = "single";
@@ -103,26 +106,37 @@ function bindBreakdown(card: HTMLElement, index: number, kind: 'control-times' |
   const key = `${mode}:${index}:${kind}`;
   const detail = card.querySelector<HTMLDetailsElement>(`details.${kind}`)!;
   const summary = detail.querySelector('summary')!;
-  const render = kind === 'control-times' ? controlTimeDetails : detailList;
   let current: TeamResult;
-  function sync() {
+  let grid: HTMLElement | undefined;
+  function sync(changed = false) {
     if (!detail.isConnected) return;
     resultDisclosureOpen[key] = detail.open;
     if (!detail.open) {
+      grid = undefined;
       while (summary.nextSibling) summary.nextSibling.remove();
-    } else if (!summary.nextSibling) {
-      detail.insertAdjacentHTML('beforeend', render(current));
+      return;
+    }
+    if (!changed && summary.nextSibling) return;
+    if (kind === 'control-times') {
+      while (summary.nextSibling) summary.nextSibling.remove();
+      detail.insertAdjacentHTML('beforeend', controlTimeDetails(current));
+    } else {
+      if (!grid) {
+        grid = document.createElement('div');
+        grid.className = 'detail-grid';
+        detail.append(grid);
+      }
+      updateDetailRows(grid, current);
     }
   }
-  detail.addEventListener('toggle', sync);
+  detail.addEventListener('toggle', () => sync());
   detail.open = Boolean(resultDisclosureOpen[key]);
   return (result: TeamResult) => {
     if (current === result) return;
     const unchanged = kind === 'control-times' && current?.resistanceReduction === result.resistanceReduction;
     current = result;
     if (unchanged) return;
-    while (summary.nextSibling) summary.nextSibling.remove();
-    sync();
+    sync(true);
   };
 }
 
@@ -233,7 +247,7 @@ function teamControls(panel: HTMLElement) {
   const disclosure = panel.querySelector<HTMLDetailsElement>('.option-disclosure')!;
   const magazines = [...panel.querySelectorAll<HTMLElement>('[data-support-magazine]')].map(row => {
     const id = row.dataset.supportMagazine!;
-    const definition = catalog.loadoutOptions.find(option => option.id === id)!;
+    const definition = loadoutOptions.get(id)!;
     if (definition.userInput?.kind !== 'support-magazine') throw Error('無效的支援彈匣設定');
     return {
       id, levelKey: supportMagazineLevelKey(id),
@@ -679,8 +693,8 @@ function saveCurrentInputs(): void {
   if (Number.isFinite(value) && value >= 0 && value < 1) bossReductions[mode] = value;
 }
 
-function formatEffectValue(key: EffectKey, value: number, definitions: Map<EffectKey, CoreCatalog["effectTypes"][number]>): string {
-  const unit = definitions.get(key)?.unit;
+function formatEffectValue(key: EffectKey, value: number): string {
+  const unit = effectDefinitions.get(key)?.unit;
   if (unit === "extra-seconds-per-second") return `${value.toFixed(2)} 秒／秒`;
   if (unit === "seconds") return `${value.toFixed(2)} 秒`;
   if (unit === "resistance-points") return `${value.toFixed(2)} 點`;
@@ -688,75 +702,98 @@ function formatEffectValue(key: EffectKey, value: number, definitions: Map<Effec
   return asPercent(value);
 }
 
-function formatResultValue(key: EffectKey, value: number | string, definitions: Map<EffectKey, CoreCatalog["effectTypes"][number]>): string {
+function formatResultValue(key: EffectKey, value: number | string): string {
   if (typeof value === "string") return supportRankLabel(value, key, catalog.parameters.superArmorRankLabels);
   if (key === "buff" || key === "debuff") return asMultiplier(value);
-  return formatEffectValue(key, value, definitions);
+  return formatEffectValue(key, value);
 }
 
 function damageSourceLabel(source: string): string {
   const id = source.startsWith('loadout:') ? source.slice('loadout:'.length) : source;
-  return catalog.loadoutOptions.find(option => option.id === id)?.label ?? id;
+  return loadoutOptions.get(id)?.label ?? id;
 }
 
 function additiveLabel(source: DamageAdditiveSource): string {
   return source.id.startsWith('loadout:') ? damageSourceLabel(source.id) : source.label;
 }
 
-function damageBaseDetails(result: ReturnType<typeof calculateTeam>) {
+type DetailRow = [label: string, expression: string, value: string];
+function damageBaseDetails(result: TeamResult) {
   const details = result.damageBuff;
-  if (!details) return { additive: '', rest: '' };
-  const row = (label: string, expression: string, value: string) =>
-    `<div class="detail-row"><span>${escapeHtml(label)}</span><code>${escapeHtml(expression)}</code><b>${escapeHtml(value)}</b></div>`;
-  const channel = (key: 'critDamageAdditive' | 'bossDamageAdditive', label: string, points: number, factor: number, denominator: number) => {
+  if (!details) return;
+  const channel = (key: 'critDamageAdditive' | 'bossDamageAdditive', label: string, points: number, factor: number, denominator: number): DetailRow => {
     const sources = details.sources.filter(source => source.key === key).map(source =>
       additiveLabel(source) + ' +' + attributePercent(source.value * 100));
-    return row(label, (sources.length ? sources.join(' ＋ ') + '；' : '')
-      + '(' + attributePercent(denominator) + ' ＋ ' + attributePercent(points) + ') ÷ ' + attributePercent(denominator), asMultiplier(factor));
+    const base = attributePercent(denominator);
+    return [label, (sources.length ? sources.join(' ＋ ') + '；' : '')
+      + '(' + base + ' ＋ ' + attributePercent(points) + ') ÷ ' + base, asMultiplier(factor)];
   };
-  const product = details.productSources.length ? row('基礎乘算暴傷',
-    details.productSources.map(({ label, value }) => damageSourceLabel(label) + ' +' + attributePercent(value * 100)).join(' × ')
-      + '；共同乘積 ' + asMultiplier(details.critProduct),
-    '+' + attributePercent(details.critProductPoints) + '（百分點）') : '';
-  const crit = details.productSources.length ? row('致命傷害合計換算',
-    '(' + attributePercent(details.base.critDamagePct) + ' ＋ ' + attributePercent(details.critPoints) + ' ＋ '
-      + attributePercent(details.critProductPoints) + ') ÷ ' + attributePercent(details.base.critDamagePct),
-    asMultiplier(details.critFactor)) : '';
-  const legacy = details.legacySources.length ? row('歷史合成增幅（固定）',
+  const rest: DetailRow[] = [];
+  if (details.productSources.length) {
+    rest.push(['基礎乘算暴傷',
+      details.productSources.map(({ label, value }) => damageSourceLabel(label) + ' +' + attributePercent(value * 100)).join(' × ')
+        + '；共同乘積 ' + asMultiplier(details.critProduct),
+      '+' + attributePercent(details.critProductPoints) + '（百分點）']);
+    rest.push(['致命傷害合計換算',
+      '(' + attributePercent(details.base.critDamagePct) + ' ＋ ' + attributePercent(details.critPoints) + ' ＋ '
+        + attributePercent(details.critProductPoints) + ') ÷ ' + attributePercent(details.base.critDamagePct),
+      asMultiplier(details.critFactor)]);
+  }
+  if (details.legacySources.length) rest.push(['歷史合成增幅（固定）',
     details.legacySources.map(source => damageSourceLabel(source.label) + ' +' + attributePercent(source.value * 100)).join(' × '),
-    asMultiplier(details.legacySources.reduce((total, source) => total * (1 + source.value), 1))) : '';
+    asMultiplier(details.legacySources.reduce((total, source) => total * (1 + source.value), 1))]);
+  rest.push(['Buff 合計', '獨立乘算 × 致命傷害合計換算 × Boss 傷害加算（含適用的歷史係數）', asMultiplier(result.buffMultiplier)]);
   return {
-    additive: channel('critDamageAdditive', '致命傷害加算', details.critPoints,
-      (details.base.critDamagePct + details.critPoints) / details.base.critDamagePct, details.base.critDamagePct)
-      + channel('bossDamageAdditive', 'Boss 傷害加算', details.bossPoints, details.bossFactor, 100 + details.base.bossDamagePct),
-    rest: product + crit + legacy + row('Buff 合計', '獨立乘算 × 致命傷害合計換算 × Boss 傷害加算（含適用的歷史係數）', asMultiplier(result.buffMultiplier)),
+    additive: [
+      channel('critDamageAdditive', '致命傷害加算', details.critPoints,
+        (details.base.critDamagePct + details.critPoints) / details.base.critDamagePct, details.base.critDamagePct),
+      channel('bossDamageAdditive', 'Boss 傷害加算', details.bossPoints, details.bossFactor, 100 + details.base.bossDamagePct),
+    ], rest,
   };
 }
 
-function detailList(result: TeamResult): string {
-  const magazineRows = (result.supportMagazineDetails ?? []).map(detail => {
-    const label = catalog.loadoutOptions.find(option => option.id === detail.optionId)?.label ?? detail.optionId;
-    const component = GREEN_CONTROL_BUFF_COMPONENTS[detail.target].label;
-    return `<div class="detail-row"><span>${escapeHtml(label)} Lv.${detail.level} · ${escapeHtml(detail.classCode)}</span><code>${escapeHtml(component)} ${asPercent(detail.baseValue)} → ${asPercent(detail.effectiveValue)}</code><b>+${((detail.effectiveValue - detail.baseValue) * 100).toFixed(1)}%</b></div>`;
-  }).join('');
-  const definitions = new Map(catalog.effectTypes.map((definition) => [definition.key, definition]));
+function updateDetailRows(grid: HTMLElement, result: TeamResult) {
+  let index = 0;
+  function writeRow([label, expression, value]: DetailRow) {
+    let row = grid.children[index++];
+    if (!row) {
+      row = document.createElement('div');
+      row.className = 'detail-row';
+      row.append(document.createElement('span'), document.createElement('code'), document.createElement('b'));
+      grid.append(row);
+    }
+    writeText(row.children[0], label);
+    writeText(row.children[1], expression);
+    writeText(row.children[2], value);
+  }
   const damageDetails = damageBaseDetails(result);
-  return `<div class="detail-grid">${result.breakdown.map((entry) => {
+  for (const entry of result.breakdown) {
     const inputs = entry.values.filter((value) => value !== 0);
     let expression = "無來源";
     if (inputs.length && (entry.aggregation === "sum" || entry.aggregation === "rank")) {
-      expression = inputs.map((value) => formatEffectValue(entry.key, value, definitions)).join(" + ");
+      expression = inputs.map((value) => formatEffectValue(entry.key, value)).join(" + ");
     } else if (inputs.length && entry.aggregation === "remaining-product") {
       expression = `1 − (${inputs.map((value) => asPercent(1 - value)).join(" × ")})`;
     } else if (inputs.length) {
-      const factors = inputs.map((value) => `(1 + ${formatEffectValue(entry.key, value, definitions)})`).join(" × ");
+      const factors = inputs.map((value) => `(1 + ${formatEffectValue(entry.key, value)})`).join(" × ");
       expression = entry.aggregation === "capped-multiply"
         ? `MIN(${asPercent(catalog.parameters.actionSpeedCap)}, ${factors} − 1)`
         : factors;
     }
     const isAttack = entry.key === 'buff' && result.damageBuff;
-    return `<div class="detail-row"><span>${isAttack ? 'Buff增幅' : escapeHtml(definitions.get(entry.key)?.label ?? entry.key)}</span><code>${escapeHtml(expression)}</code><b>${escapeHtml(formatResultValue(entry.key, isAttack ? result.damageBuff!.attackFactor : entry.result, definitions))}</b></div>${isAttack ? damageDetails.additive : ''}`;
-  }).join("")}${damageDetails.rest}${magazineRows}</div>`;
+    writeRow([isAttack ? 'Buff增幅' : effectDefinitions.get(entry.key)?.label ?? entry.key,
+      expression, formatResultValue(entry.key, isAttack ? result.damageBuff!.attackFactor : entry.result)]);
+    if (isAttack) damageDetails?.additive.forEach(writeRow);
+  }
+  damageDetails?.rest.forEach(writeRow);
+  for (const detail of result.supportMagazineDetails ?? []) {
+    const label = loadoutOptions.get(detail.optionId)?.label ?? detail.optionId;
+    const component = GREEN_CONTROL_BUFF_COMPONENTS[detail.target].label;
+    writeRow([`${label} Lv.${detail.level} · ${detail.classCode}`,
+      `${component} ${asPercent(detail.baseValue)} → ${asPercent(detail.effectiveValue)}`,
+      `+${((detail.effectiveValue - detail.baseValue) * 100).toFixed(1)}%`]);
+  }
+  while (grid.childElementCount > index) grid.lastElementChild!.remove();
 }
 
 let beneficiary: BeneficiaryDefense | null = null, beneficiaryRaw: string | null | undefined;
@@ -771,14 +808,13 @@ function refreshDefenseNotes(changedResults = false): void {
   }
   let raw: string | null = null;
   try {
-    const storage = window.localStorage;
-    // Wait for a profile switch to commit or roll back before reading the new draft.
-    if (storage.getItem(damageDraftJournalKey) !== null) {
+    const draft = readCommittedDraft(window.localStorage);
+    if (draft === undefined) {
       // A local team edit still needs the last committed rates during the switch.
       if (changedResults) for (const card of cards) card.updateNote();
       return;
     }
-    raw = storage.getItem(damageDraftKey);
+    raw = draft;
   } catch { /* Missing homepage data means zero equipment ignore. */ }
   if (raw !== beneficiaryRaw) {
     beneficiaryRaw = raw;
@@ -815,7 +851,7 @@ function beneficiaryDefenseNote(result: TeamResult, boss: number): string {
       detail = `${beneficiary.source === 'empty' ? '無首頁面板，以裝備無視防禦 0% 試算' : '引用傷害計算機配裝的裝備無視防禦 ' + beneficiary.rates.map(asPercent).join('／')}；本項相對提升 ${gains.map(asPercent).join('／')}。`;
     } catch (error) { detail = error instanceof Error ? error.message : '本項效益無法評估'; }
   }
-  return `<p class="roster-note">裝備無視防禦加算 +${asPercent(result.defenseIgnoreAdditive)}。${escapeHtml(detail)}此項獨立表示，上方增益未包含此條。</p>`;
+  return `裝備無視防禦加算 +${asPercent(result.defenseIgnoreAdditive)}。${detail}此項獨立表示，上方增益未包含此條。`;
 }
 window.addEventListener('storage', event => {
   if (event.key === damageDraftKey || event.key === damageDraftJournalKey || event.key === null) {
@@ -884,17 +920,33 @@ function bindResultCard(card: HTMLElement, index: number) {
   const metrics = [...damageMetrics, ...supportMetrics];
   const control = bindBreakdown(card, index, 'control-times');
   const calculation = bindBreakdown(card, index, 'calculation-details');
-  let note = '', boss = 0;
+  let note: HTMLParagraphElement | undefined;
+  let boss = 0, noteChanged = false;
+  let shownBeneficiary: BeneficiaryDefense | null = null;
+  let shownError = '';
   let current: TeamResult;
   function updateNote() {
-    const nextNote = beneficiaryDefenseNote(current, boss);
-    if (nextNote === note) return;
-    card.querySelector('.roster-note')?.remove();
-    if (nextNote) card.querySelector('.control-times')!.insertAdjacentHTML('beforebegin', nextNote);
-    note = nextNote;
+    if (!current.defenseIgnoreAdditive) {
+      note?.remove();
+      note = undefined;
+      shownBeneficiary = null;
+      return;
+    }
+    if (!noteChanged && shownBeneficiary === beneficiary && shownError === beneficiaryError) return;
+    if (!note) {
+      note = document.createElement('p');
+      note.className = 'roster-note';
+      card.querySelector('.control-times')!.before(note);
+    }
+    writeText(note, beneficiaryDefenseNote(current, boss));
+    shownBeneficiary = beneficiary;
+    shownError = beneficiaryError;
+    noteChanged = false;
   }
   function update(result: TeamResult, count: number, reduction: number) {
     if (result === current && boss === reduction) return;
+    noteChanged = noteChanged || boss !== reduction || current?.defenseBreak !== result.defenseBreak
+      || current?.defenseIgnoreAdditive !== result.defenseIgnoreAdditive;
     current = result;
     boss = reduction;
     if (note && !result.defenseIgnoreAdditive) updateNote();
@@ -909,6 +961,7 @@ function bindResultCard(card: HTMLElement, index: number) {
 }
 
 let cards: ReturnType<typeof bindResultCard>[] = [];
+let displayedNotices = '';
 function displayResults(results: HTMLElement, teams: TeamResult[], counts: number[], boss: number) {
   const notices = invalidMemberNote() + emptyRosterNote(counts[counts.length - 1]);
   if (!cards.length) {
@@ -916,10 +969,11 @@ function displayResults(results: HTMLElement, teams: TeamResult[], counts: numbe
       ? `<div class="results-heading"><div class="section-label"><strong>隊伍效益</strong></div></div>${damagePanel("單隊結果")}`
       : `<div class="results-heading"><div class="section-label"><strong>分路與八人同場</strong></div><span class="result-context">同場重複效果只計一次</span></div><div class="result-stack">${damagePanel("第一隊・分路")}${damagePanel("第二隊・分路")}${damagePanel("八人同場")}</div>`);
     cards = [...results.querySelectorAll<HTMLElement>('.result-card')].map(bindResultCard);
-  } else {
+  } else if (displayedNotices !== notices) {
     while (results.firstElementChild?.matches('.validation-note, .roster-note')) results.firstElementChild.remove();
     if (notices) results.insertAdjacentHTML('afterbegin', notices);
   }
+  displayedNotices = notices;
   cards.forEach((card, index) => card.update(teams[index], counts[index], boss));
   refreshDefenseNotes(true);
 }
@@ -968,6 +1022,8 @@ function updateResults(): void {
 
 async function start(): Promise<void> {
   catalog = await loadCoreCatalog(new URL("data/", document.baseURI));
+  for (const definition of catalog.effectTypes) effectDefinitions.set(definition.key, definition);
+  for (const option of catalog.loadoutOptions) loadoutOptions.set(option.id, option);
   for (const team of ["single", "first", "second"] as const) {
     optionsByTeam[team] = Object.fromEntries(catalog.loadoutOptions.filter(option => option.userInput?.kind !== 'support-magazine').map((option) => {
       if (option.userInput?.kind === "percentage") {

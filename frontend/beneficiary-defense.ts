@@ -1,12 +1,15 @@
 import type { DamageBase } from '../features/buff-simulator/calculation/types.ts';
 import { validDamageBase } from '../features/buff-simulator/frontend/damage-basis-state.ts';
-import { createCatalogIndex } from './catalog-index.ts';
+import { createCatalogIndex, type CatalogIndex } from './catalog-index.ts';
 import { invalidLoadoutFields } from './loadout-transfer.ts';
 import type { GameData } from './data.ts';
-import { parseState } from './state.ts';
+import { parseState, type LoadoutState } from './state.ts';
 import { equipmentDefenseRates, evaluateLoadout, projectDamage } from './projection.ts';
 
-let cached: { url: string; request: Promise<GameData> } | undefined;
+// Keep just one draft's small outputs. A usable equipment rate does not imply a valid damage draft.
+type DraftSummary = { raw: string; rates: number[]; damage: DamageBase | { error: unknown }; validated: boolean };
+type DataSource = { url: string; request: Promise<GameData>; catalog?: CatalogIndex; latest?: DraftSummary };
+let cached: DataSource | undefined;
 function loadBeneficiaryData(dataUrl: string) {
   if (!cached || cached.url !== dataUrl) {
     const request = fetch(dataUrl, { cache: 'force-cache' }).then(async response => {
@@ -16,32 +19,50 @@ function loadBeneficiaryData(dataUrl: string) {
     cached = { url: dataUrl, request };
     request.catch(() => { if (cached?.request === request) cached = undefined; });
   }
-  return cached.request;
+  return cached;
 }
 
 /** Readonly bridge to the homepage engine; no second loadout format or persisted totals. */
 export async function readBeneficiaryDefense(dataUrl: string, raw: string | null): Promise<{ rates: number[]; source: 'loadout' | 'empty' }> {
   if (!raw) return { rates: [0], source: 'empty' };
+  if (cached?.url === dataUrl && cached.latest?.raw === raw) {
+    return { rates: cached.latest.rates.slice(), source: 'loadout' };
+  }
   const state = parseState(raw);
   if (!state) throw new Error('首頁配裝格式無效');
-  const data = await loadBeneficiaryData(dataUrl);
+  const source = loadBeneficiaryData(dataUrl);
+  const data = await source.request;
+  if (source.latest?.raw !== raw) source.latest = summarize(data, state, raw, false);
+  return { rates: source.latest.rates.slice(), source: 'loadout' };
+}
+
+function summarize(data: GameData, state: LoadoutState, raw: string, validated: boolean): DraftSummary {
   const evaluation = evaluateLoadout(data, state, false);
   if (!evaluation.attributes) throw evaluation.attributeError;
   const rates = equipmentDefenseRates(evaluation);
-  return { rates: rates.length ? rates : [0], source: 'loadout' };
+  // Partial drafts and ambiguous lowerwear may still supply usable defense rates.
+  let damage: DraftSummary['damage'];
+  try {
+    damage = evaluation.damage ? damageBase(state, evaluation.damage.result) : { error: evaluation.damageError };
+  } catch (error) {
+    damage = { error };
+  }
+  return { raw, rates: rates.length ? rates : [0], damage, validated };
 }
 
-/** Read the working draft with the same rules and effective totals as the calculator. */
-export function projectBeneficiaryDamage(data: GameData, raw: string): DamageBase {
+function validatedDraft(data: GameData, raw: string, source?: DataSource) {
   let state;
   try { state = parseState(raw); } catch { throw new Error('首頁工作草稿格式無效。'); }
   if (!state) throw new Error('首頁工作草稿格式無效。');
-  const catalog = createCatalogIndex(data);
+  const catalog = source ? source.catalog ??= createCatalogIndex(data) : createCatalogIndex(data);
   const role = catalog.classById(state.Job);
   if (!role?.active || invalidLoadoutFields(state, data, catalog).length) {
     throw new Error('首頁工作草稿含無效或已變更的選項，請在傷害計算機確認並保存後再引用。');
   }
-  const result = projectDamage(data, state).result;
+  return state;
+}
+
+function damageBase(state: LoadoutState, result: ReturnType<typeof projectDamage>['result']): DamageBase {
   if (!Number.isFinite(result.finalDamage.finalDamage) || result.finalDamage.finalDamage <= 0) {
     throw new Error('首頁工作草稿未能計算有效傷害。');
   }
@@ -67,6 +88,22 @@ export function projectBeneficiaryDamage(data: GameData, raw: string): DamageBas
   return base;
 }
 
+/** Read the working draft with the same rules and effective totals as the calculator. */
+export function projectBeneficiaryDamage(data: GameData, raw: string): DamageBase {
+  const state = validatedDraft(data, raw);
+  return damageBase(state, projectDamage(data, state).result);
+}
+
 export async function readBeneficiaryDamage(dataUrl: string, raw: string): Promise<DamageBase> {
-  return projectBeneficiaryDamage(await loadBeneficiaryData(dataUrl), raw);
+  const source = loadBeneficiaryData(dataUrl);
+  const data = await source.request;
+  if (source.latest?.raw !== raw) {
+    source.latest = summarize(data, validatedDraft(data, raw, source), raw, true);
+  } else if (!source.latest.validated) {
+    validatedDraft(data, raw, source);
+    source.latest.validated = true;
+  }
+  const { damage } = source.latest;
+  if ('error' in damage) throw damage.error;
+  return { ...damage };
 }

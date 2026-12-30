@@ -50,34 +50,55 @@ export function createBattleDefenseEditor(store: BattleDefenseStore, teamUrl: UR
   const referenceTabs = [...root.querySelectorAll<HTMLButtonElement>('[data-reference-mode]')];
   const referenceStatus = root.querySelector<HTMLElement>('.defense-reference-status')!;
   // Only a preselection hint; actual imports use the simulator's validated parser.
+  type TeamHint = { raw: string | null; mode?: string; single?: boolean; challenge?: boolean; revision?: string };
+  let lastHint: TeamHint | undefined;
   const savedReference = () => {
-    try { return JSON.parse(localStorage.getItem(TEAM_STATE_KEY) ?? 'null') as { version?: number; mode?: string; membersByTeam?: Record<string, unknown> } | null; }
-    catch { return null; }
+    let raw: string | null;
+    try { raw = localStorage.getItem(TEAM_STATE_KEY); }
+    catch { return; }
+    if (lastHint?.raw === raw) return lastHint;
+    const hint: TeamHint = { raw };
+    if (raw) {
+      try {
+        const saved = JSON.parse(raw);
+        hint.mode = saved?.mode;
+        if (saved?.version === 1) {
+          const hasMembers = (names: unknown) => Array.isArray(names) && names.some(name => typeof name === 'string' && name.trim());
+          hint.single = hasMembers(saved.membersByTeam?.single);
+          hint.challenge = hasMembers(saved.membersByTeam?.first) || hasMembers(saved.membersByTeam?.second);
+        }
+      } catch { /* An invalid roster has no selectable teams. */ }
+    }
+    lastHint = hint;
+    return hint;
   };
   const currentTeam = () => findTeamDefenseSource(store.value.sources);
   const initialSnapshot = currentTeam()?.snapshot;
-  let referenceMode: ReferenceMode = initialSnapshot?.mode ?? (savedReference()?.mode === 'challenge' ? 'challenge' : 'single');
+  let referenceMode: ReferenceMode = initialSnapshot?.mode ?? 'single';
   const referenceTargets: Record<ReferenceMode, string> = { single: 'single', challenge: initialSnapshot?.mode === 'challenge' ? initialSnapshot.target : '' };
   let selectionSnapshot = JSON.stringify(initialSnapshot), renderedMode: typeof store.value.mode | undefined;
   let importRequest = 0;
   const cancelImport = () => { importRequest++; importButton.disabled = false; importStatus.textContent = ''; };
   const targetLabels: Record<string, string> = { single: '單隊', firstTeam: '第一隊', secondTeam: '第二隊', sharedArena: '雙隊共用場地' };
-  const renderReferenceSelection = () => {
-    referenceTabs.forEach(button => {
-      const selected = button.dataset.referenceMode === referenceMode;
-      button.setAttribute('aria-selected', String(selected)); button.tabIndex = selected ? 0 : -1;
-    });
-    root.querySelector('#battle-defense-reference-options')!.setAttribute('aria-labelledby', 'battle-defense-reference-' + referenceMode);
-    target.parentElement!.hidden = referenceMode === 'single';
-    target.value = referenceMode === 'challenge' ? referenceTargets.challenge : '';
+  let displayedMode: ReferenceMode | undefined;
+  const renderReferenceSelection = (saved = savedReference()) => {
+    if (displayedMode !== referenceMode) {
+      displayedMode = referenceMode;
+      referenceTabs.forEach(button => {
+        const selected = button.dataset.referenceMode === referenceMode;
+        button.setAttribute('aria-selected', String(selected)); button.tabIndex = selected ? 0 : -1;
+      });
+      root.querySelector('#battle-defense-reference-options')!.setAttribute('aria-labelledby', 'battle-defense-reference-' + referenceMode);
+      target.parentElement!.hidden = referenceMode === 'single';
+    }
+    const selection = referenceMode === 'challenge' ? referenceTargets.challenge : '';
+    if (target.value !== selection) target.value = selection;
     const label = referenceMode === 'single' ? '單隊配置' : '挑戰雙隊配置';
-    const saved = savedReference();
-    const keys = referenceMode === 'single' ? ['single'] : ['first', 'second'];
-    const hasMembers = keys.some(key => Array.isArray(saved?.membersByTeam?.[key]) && (saved!.membersByTeam![key] as unknown[]).some(name => typeof name === 'string' && name.trim()));
-    referenceStatus.textContent = !saved || saved.version !== 1
+    const hasMembers = saved?.[referenceMode];
+    setText(referenceStatus, hasMembers === undefined
       ? '目前沒有可引用的有效隊伍配置。請先至隊伍增益模擬完成設定。'
       : !hasMembers ? `目前尚無已保存的${label}。`
-      : `準備引用：${label}${referenceMode === 'challenge' ? ' · ' + (targetLabels[referenceTargets.challenge] ?? '請選擇引用目標') : ''}。按下引用後才生效。`;
+      : `準備引用：${label}${referenceMode === 'challenge' ? ' · ' + (targetLabels[referenceTargets.challenge] ?? '請選擇引用目標') : ''}。按下引用後才生效。`);
   };
   let equipment: number[] = [];
   const rows = new Map<string, HTMLElement>();
@@ -105,39 +126,43 @@ export function createBattleDefenseEditor(store: BattleDefenseStore, teamUrl: UR
   const summary = root.querySelector<HTMLElement>('.defense-summary-values')!;
   const totals = root.querySelector<HTMLElement>('.defense-totals')!;
   const additiveInfo = root.querySelector<HTMLElement>('.defense-additive-info')!;
-  for (const title of titles) {
+  const totalCells = titles.map(title => {
     const item = document.createElement('span'); const label = document.createElement('span'); label.textContent = title;
     const value = document.createElement('strong'); item.append(label, value); summary.append(item);
     const group = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = title; group.append(dt, dd); totals.append(group);
-  }
-  const renderTotals = () => {
+    return { summary: value, detail: dd };
+  });
+  let renderedRate: number | null | undefined, renderedAdditive: number | null | undefined;
+  const renderTotals = (equipmentChanged = false) => {
     const rate = store.rate, additive = store.defenseIgnoreAdditive;
+    if (!equipmentChanged && rate === renderedRate && additive === renderedAdditive) return;
+    renderedRate = rate; renderedAdditive = additive;
     const displayRates = (values: number[]) => !values.length ? '—' : values.every(v => v === values[0]) ? shown(values[0]) : values.map((v, i) => `${i === 0 ? '下衣' : '強/排褲'} ${shown(v)}`).join('／');
     let effective = '—';
     try { if (rate !== null && additive !== null) effective = displayRates(equipment.map(value => combineDefenseRates(value, rate, additive))); } catch { effective = '無法計算'; }
+    const equipmentText = displayRates(equipment);
     setText(additiveInfo, additive && equipment.length
-      ? `原始裝備 ${displayRates(equipment)} + 隊伍無視防禦加算 ${shown(additive)} = 加算後 ${displayRates(equipment.map(value => value + additive))}` : '');
-    const values = [displayRates(equipment), shown(rate), effective];
+      ? `原始裝備 ${equipmentText} + 隊伍無視防禦加算 ${shown(additive)} = 加算後 ${displayRates(equipment.map(value => value + additive))}` : '');
+    const values = [equipmentText, shown(rate), effective];
     values.forEach((value, i) => {
-      setText(summary.children[i].querySelector('strong')!, value);
-      setText(totals.children[i].querySelector('dd')!, value);
+      setText(totalCells[i].summary, value);
+      setText(totalCells[i].detail, value);
     });
   };
 
   let currentDataRevision: string | undefined, checkedSnapshotRevision: string | undefined;
   let versionRequest: Promise<string> | undefined, disposed = false, versionCheckFailed = false;
-  const updateSnapshotNotice = () => {
+  const updateSnapshotNotice = (saved = savedReference()) => {
     const team = currentTeam();
     if (!team) return;
     const snapshotStatus = rows.get(team.id)?.querySelector<HTMLElement>('.defense-snapshot-status');
     if (!snapshotStatus) return;
     const { snapshot } = team;
-    let sourceRevision = snapshot.sourceRevision;
-    try { sourceRevision = teamRevision(localStorage.getItem(TEAM_STATE_KEY)); } catch { /* Keep the snapshot when storage is unavailable. */ }
+    const sourceRevision = saved ? saved.revision ??= teamRevision(saved.raw) : snapshot.sourceRevision;
     const reason = teamSnapshotUpdateReason(snapshot, sourceRevision, currentDataRevision);
-    snapshotStatus.textContent = reason === 'data' ? '隊伍效果資料已有更新，請重新引用破防量。目前仍使用原快照。'
+    setText(snapshotStatus, reason === 'data' ? '隊伍效果資料已有更新，請重新引用破防量。目前仍使用原快照。'
       : reason === 'team' ? '隊伍配置已有更新，可重新引用破防量。目前仍使用原快照。'
-      : versionCheckFailed ? '目前無法確認隊伍效果資料版本，仍使用原快照；可稍後重新引用。' : '';
+      : versionCheckFailed ? '目前無法確認隊伍效果資料版本，仍使用原快照；可稍後重新引用。' : '');
   };
   const checkSnapshotVersion = async (force = false) => {
     const snapshot = currentTeam()?.snapshot;
@@ -248,8 +273,13 @@ export function createBattleDefenseEditor(store: BattleDefenseStore, teamUrl: UR
       if (renderedMode !== undefined) cancelImport();
       if (selectionSnapshot !== snapshotKey && snapshot) { referenceMode = snapshot.mode; referenceTargets[snapshot.mode] = snapshot.target; }
       selectionSnapshot = snapshotKey; renderedMode = value.mode;
-      updateSnapshotNotice();
-      if (value.mode === 'sources') { renderReferenceSelection(); checkSnapshotVersion(); }
+      if (value.mode === 'sources') {
+        const saved = savedReference();
+        if (!displayedMode && !snapshot && saved?.mode === 'challenge') referenceMode = 'challenge';
+        updateSnapshotNotice(saved);
+        renderReferenceSelection(saved);
+        checkSnapshotVersion();
+      } else lastHint = undefined;
     }
     setText(importButton, snapshot ? '重新引用' : '引用隊伍增益破防量');
     renderTotals();
@@ -265,13 +295,12 @@ export function createBattleDefenseEditor(store: BattleDefenseStore, teamUrl: UR
       input.setSelectionRange(previous?.start ?? input.value.length, previous?.end ?? input.value.length);
       rejectedPercentage(input); return;
     }
-    if (input === manual) set({ manualPercentage: input.value });
+    if (input === manual) store.editField({ field: 'manualPercentage', text: input.value });
     else {
       const id = input.closest<HTMLElement>('[data-source-id]')?.dataset.sourceId;
       const isName = input.hasAttribute('data-source-name');
       if (!id) return;
-      if (isName) set({ sources: store.value.sources.map(source => source.id === id ? { ...source, name: input.value } : source) });
-      else set({ sources: store.value.sources.map(source => source.kind === 'manual' && source.id === id ? { ...source, percentage: input.value } : source) });
+      store.editField({ field: isName ? 'name' : 'percentage', id, text: input.value });
     }
   });
   root.addEventListener('click', event => {
@@ -347,20 +376,38 @@ export function createBattleDefenseEditor(store: BattleDefenseStore, teamUrl: UR
       }
     }
   });
-  const stale = (event: StorageEvent) => {
-    if (event.key !== TEAM_STATE_KEY && event.key !== null) return;
-    refreshSnapshotVersion();
-  };
-  const refreshSnapshotVersion = () => {
+  const refreshSnapshotVersion = (event?: Event) => {
     if (store.value.mode !== 'sources') return;
-    updateSnapshotNotice(); checkSnapshotVersion(true); renderReferenceSelection();
+    const saved = savedReference();
+    updateSnapshotNotice(saved);
+    renderReferenceSelection(saved);
+    // A roster write changes local team data, not the deployed catalog revision.
+    if (event?.type !== 'storage') checkSnapshotVersion(true);
+  };
+  const stale = (event: StorageEvent) => {
+    if (event.key === TEAM_STATE_KEY || event.key === null) refreshSnapshotVersion(event);
   };
   const onToggle = () => { if (root.open) refreshSnapshotVersion(); };
   window.addEventListener('storage', stale);
   window.addEventListener('pageshow', refreshSnapshotVersion);
   window.addEventListener('focus', refreshSnapshotVersion);
   root.addEventListener('toggle', onToggle);
-  const unsubscribe = store.subscribe(render); render();
-  return { root, setEquipment(values: number[]) { equipment = values; renderTotals(); },
+  const unsubscribe = store.subscribe(edit => {
+    // Structural changes, external writes and error recovery need a full reconciliation.
+    if (!edit || store.error || error.textContent) return render();
+    const input = edit.field === 'manualPercentage' ? manual
+      : rows.get(edit.id)?.querySelector<HTMLInputElement>(`[data-source-${edit.field}]`);
+    if (!input) return render();
+    if (input.value !== edit.text) input.value = edit.text;
+    if (edit.field !== 'name') {
+      rememberPercentage(input);
+      renderTotals();
+    }
+  });
+  render();
+  return { root, setEquipment(values: number[]) {
+      if (values.length === equipment.length && values.every((value, i) => value === equipment[i])) return;
+      equipment = values.slice(); renderTotals(true);
+    },
     dispose() { disposed = true; importRequest++; unsubscribe(); window.removeEventListener('storage', stale); window.removeEventListener('pageshow', refreshSnapshotVersion); window.removeEventListener('focus', refreshSnapshotVersion); root.removeEventListener('toggle', onToggle); } };
 }

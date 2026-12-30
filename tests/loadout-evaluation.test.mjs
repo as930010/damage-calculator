@@ -14,6 +14,35 @@ const stateFor = id => structuredClone(scenarios.find(s => s.id === id).state);
 const aggregations = () => runtime.counts.aggregateCharacterAttributes ?? 0;
 const evaluations = () => runtime.counts.evaluateLoadout ?? 0;
 
+test('Beneficiary reads share one projection per data URL and draft without sharing mutable outputs', async () => {
+  const bridge = await createRuntime({ globals: { fetch: async () => ({ ok: true, json: async () => gameData }) } });
+  const { readBeneficiaryDefense, readBeneficiaryDamage } = await bridge.load('frontend/beneficiary-defense.ts');
+  const draft = { ...sample, lowerwearAlternativeEnabled: false };
+  const raw = JSON.stringify(draft);
+  const defense = await readBeneficiaryDefense('one', raw);
+  const damage = await readBeneficiaryDamage('one', raw);
+  const expected = { rates: [...defense.rates], base: { ...damage } };
+  defense.rates[0] = -1;
+  damage.critDamagePct = -1;
+  assert.deepEqual([...(await readBeneficiaryDefense('one', raw)).rates], expected.rates);
+  assert.deepEqual({ ...await readBeneficiaryDamage('one', raw) }, expected.base);
+  assert.equal(bridge.counts.evaluateLoadout, 1);
+  await Promise.all([readBeneficiaryDamage('two', raw), readBeneficiaryDefense('two', raw)]);
+  assert.equal(bridge.counts.evaluateLoadout, 2);
+  const partial = structuredClone(draft);
+  delete partial.values['Weapon.ENHC'];
+  const incomplete = JSON.stringify(partial);
+  await readBeneficiaryDefense('two', incomplete);
+  assert.equal(bridge.counts.evaluateLoadout, 3);
+  await assert.rejects(readBeneficiaryDamage('two', incomplete));
+  assert.equal(bridge.counts.evaluateLoadout, 3, 'partial drafts reuse the same failure');
+  const invalid = JSON.stringify({ ...draft, values: { ...draft.values, 'Weapon.Transform.1.Value': 9999 } });
+  await readBeneficiaryDefense('two', invalid);
+  await assert.rejects(readBeneficiaryDamage('two', invalid), /無效或已變更的選項/);
+  assert.equal(bridge.counts.createCatalogIndex, 2, 'one validation index per data load');
+  await assert.rejects(readBeneficiaryDamage('two', '{'), /格式無效/);
+});
+
 test('Startup and baseline normalize only illegal weapon rolls before creating history snapshots', async () => {
   const state = structuredClone(sample), baseline = structuredClone(sample);
   state.values['Weapon.Transform.1.Stat'] = '流血%';

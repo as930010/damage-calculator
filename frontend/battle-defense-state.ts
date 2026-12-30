@@ -139,11 +139,15 @@ export function teamDefenseIgnoreAdditive(value: BattleDefenseEnvironment): numb
   return requireDefenseRate(source?.snapshot.defenseIgnoreAdditive ?? 0, '隊伍無視防禦加算');
 }
 
+type FieldEdit = { field: 'manualPercentage'; text: string }
+  | { field: 'name' | 'percentage'; id: string; text: string };
+type Listener = (edit?: FieldEdit) => void;
+
 /** One page store, with explicit same-document notifications and cross-document storage sync. */
 export function createBattleDefenseStore(host: Window) {
   let lastRaw: string | null | undefined;
   let value = defaultBattleDefense(); let readError = ''; let storageError = ''; let rateError = '';
-  const listeners = new Set<() => void>();
+  const listeners = new Set<Listener>();
   const calculationListeners = new Set<() => void>();
   const read = (onResume = false) => {
     let raw: string | null;
@@ -168,12 +172,22 @@ export function createBattleDefenseStore(host: Window) {
   const additive = (): number | null => { try { return readError ? null : teamDefenseIgnoreAdditive(value); } catch { return null; } };
   read();
   let currentRate = rate(), currentAdditive = additive();
-  const notify = () => {
+  const notify = (edit?: FieldEdit) => {
+    if (edit?.field === 'name') {
+      listeners.forEach(listener => listener(edit));
+      return;
+    }
     const nextRate = rate(), nextAdditive = additive();
     const calculationChanged = nextRate !== currentRate || nextAdditive !== currentAdditive;
     currentRate = nextRate; currentAdditive = nextAdditive;
-    listeners.forEach(listener => listener());
+    listeners.forEach(listener => listener(edit));
     if (calculationChanged) calculationListeners.forEach(listener => listener());
+  };
+  const save = (next: BattleDefenseEnvironment, edit?: FieldEdit) => {
+    value = next; readError = ''; storageError = '';
+    try { lastRaw = JSON.stringify(value); host.localStorage.setItem(BATTLE_DEFENSE_KEY, lastRaw); }
+    catch { storageError = '此瀏覽器無法保存戰鬥破防設定；目前只在本頁生效。'; }
+    notify(edit);
   };
   const synchronize = (event: StorageEvent) => { if ((event.key === BATTLE_DEFENSE_KEY || event.key === null) && read()) notify(); };
   host.addEventListener('storage', synchronize);
@@ -188,12 +202,30 @@ export function createBattleDefenseStore(host: Window) {
     set(next: BattleDefenseEnvironment) {
       const raw = JSON.stringify(next);
       if (raw === lastRaw && !readError && !storageError) return;
-      value = parseBattleDefense(raw); readError = ''; storageError = '';
-      try { lastRaw = JSON.stringify(value); host.localStorage.setItem(BATTLE_DEFENSE_KEY, lastRaw); }
-      catch { storageError = '此瀏覽器無法保存戰鬥破防設定；目前只在本頁生效。'; }
-      notify();
+      save(parseBattleDefense(raw));
     },
-    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    // Only replace editable strings in the already validated environment.
+    editField(edit: FieldEdit) {
+      if (typeof edit.text !== 'string') invalidEnvironment();
+      const retry = readError || storageError;
+      if (edit.field === 'manualPercentage') {
+        if (retry || value.manualPercentage !== edit.text) save({ ...value, manualPercentage: edit.text }, edit);
+        return;
+      }
+      const index = value.sources.findIndex(source => source.id === edit.id);
+      const source = value.sources[index];
+      if (!source) return;
+      const sources = value.sources.slice();
+      if (edit.field === 'name') {
+        if (!retry && source.name === edit.text) return;
+        sources[index] = { ...source, name: edit.text };
+      } else {
+        if (source.kind !== 'manual' || (!retry && source.percentage === edit.text)) return;
+        sources[index] = { ...source, percentage: edit.text };
+      }
+      save({ ...value, sources }, readError ? undefined : edit);
+    },
+    subscribe(listener: Listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     subscribeCalculation(listener: () => void) { calculationListeners.add(listener); return () => { calculationListeners.delete(listener); }; },
     dispose() { host.removeEventListener('storage', synchronize); host.removeEventListener('pageshow', resume); listeners.clear(); calculationListeners.clear(); },
   };
