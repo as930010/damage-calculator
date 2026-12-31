@@ -1,6 +1,6 @@
 import { build, transformSync } from 'esbuild';
 import { coreCatalogFiles, teamDataFile, teamManifestFile } from '../features/buff-simulator/frontend/catalog-files.ts';
-import { DISCLOSURE_STORAGE_KEY } from '../features/buff-simulator/frontend/storage-keys.ts';
+import { DISCLOSURE_STORAGE_KEY, draftJournalKey } from '../features/buff-simulator/frontend/storage-keys.ts';
 import { createHash } from 'node:crypto';
 import { readFile, readdir, mkdir, writeFile, rm, lstat } from 'node:fs/promises';
 import { dirname, resolve, relative, join, posix } from 'node:path';
@@ -41,20 +41,23 @@ function dataHint(path, prefix, lowPriority = false) {
 }
 
 // 首次開啟與跨頁預取共用相同條件。儲存空間無法讀取時仍可由功能本身載入。
-export function needsPreload(key, flag) {
+export function needsPreload(key, flag, pendingKey) {
   try {
-    const raw = localStorage.getItem(key);
-    return !!raw && (!flag || JSON.parse(raw)?.[flag] === true);
+    const storage = localStorage;
+    const raw = storage.getItem(key);
+    if (!raw || (pendingKey && storage.getItem(pendingKey) !== null)) return false;
+    return !flag || JSON.parse(raw)?.[flag] === true;
   } catch { return false; }
 }
 
-function conditionalPreload(id, links, key, flag = '') {
+function conditionalPreload(id, links, key, { flag = '', pendingKey } = {}) {
   const { code } = transformSync(`{
     const template = document.getElementById("${id}");
-    const { storageKey, openFlag } = template.dataset;
-    if ((${needsPreload})(storageKey, openFlag)) document.head.append(template.content);
+    const { storageKey, openFlag, pendingKey } = template.dataset;
+    if ((${needsPreload})(storageKey, openFlag, pendingKey)) document.head.append(template.content);
   }`, { target: 'es2022', minify: true });
-  return `<template id="${id}" data-storage-key="${key}" data-open-flag="${flag}">${links}</template><script>${code}</script>`;
+  const pending = pendingKey ? ` data-pending-key="${pendingKey}"` : '';
+  return `<template id="${id}" data-storage-key="${key}" data-open-flag="${flag}"${pending}>${links}</template><script>${code}</script>`;
 }
 
 export function preloadLinks(js, entry, dataPaths, prefix = './') {
@@ -69,14 +72,16 @@ export function preloadStartup(html, js, entry, dataPaths, prefix = './', loadou
     const engine = preloadLinks(js, loadout.entry, [], prefix);
     const conditionalHints = engine.hints.filter(link => !hints.includes(link));
     // Decide before stylesheets block inline scripts. The app still works if storage is unavailable.
-    const conditional = conditionalPreload('loadout-preloads', conditionalHints.join('') + dataHints.join(''), loadout.stateKey);
+    // 切換配置完成前，評分頁和跨頁預取都不使用過渡中的草稿。
+    const conditional = conditionalPreload('loadout-preloads', dataHints.join('') + conditionalHints.join(''),
+      loadout.stateKey, { pendingKey: draftJournalKey });
     html = html.replace('<link rel="stylesheet"', conditional + '\n    <link rel="stylesheet"');
   } else {
     // Queue the game catalog alongside the entry, before the shared engine chunks.
     hints.unshift(...dataHints);
   }
-  // Let supporting browsers fetch the destination HTML on intent, without executing the other page.
-  hints.push('<script type="speculationrules">{"prefetch":[{"where":{"selector_matches":".site-tabs a:not([aria-current])"},"eagerness":"moderate"}]}</script>');
+  // 背景預取中或近期已成功的網址，不再因滑鼠停留重複要求 HTML。
+  hints.push('<script type="speculationrules">{"prefetch":[{"where":{"selector_matches":".site-tabs a:not([aria-current]):not([data-tab-prefetch])"},"eagerness":"moderate"}]}</script>');
   // Module scripts run after parsing. Queue the entry before the deferred theme
   // controller so a slow picker download cannot hold up the calculator.
   html = html.replace(/<script type="module" src="[^"]+"><\/script>/, entryScript => {
@@ -114,17 +119,33 @@ function packTeamData(files, data) {
   return teamRevision;
 }
 
+// 歷史名稱仍隨程式提供，離線也能轉換。所有內容直接取自原始對照表。
+export const legacyCatalogPlugin = {
+  name: 'legacy-catalog',
+  setup(builder) {
+    builder.onLoad({ filter: /[\\/]legacy-catalog-v3\.json$/ }, async ({ path }) => {
+      const groups = JSON.parse(await readFile(path, 'utf8'));
+      const emblem = groups.find(group => group.fields.includes('Effect.Emblem'));
+      if (!emblem) throw new Error('舊版配裝缺少徽章名稱對照表');
+      return {
+        loader: 'js',
+        contents: `export default { emblemNames: ${JSON.stringify(emblem.names)}, get groups() { return ${JSON.stringify(groups)}; } };`,
+      };
+    });
+  },
+};
+
 // esbuild groups files reached by the same entries. Give the small, browser-independent
 // helpers common importers so they don't become a dozen separate network requests.
 // Only entries that already process a loadout share the heavier projection engine.
 function groupSharedModules(compiled, entries, scriptOverrides) {
   const shared = [
-    'frontend/battle-defense-state', 'frontend/damage-summary-view', 'frontend/ice-optimizer-handoff',
-    'frontend/attribute-label', 'features/buff-simulator/frontend/boss-defense-migration',
+    'frontend/battle-defense-state', 'frontend/damage-number', 'frontend/ice-optimizer-handoff',
+    'features/buff-simulator/frontend/boss-defense-migration',
     'features/buff-simulator/frontend/catalog-files', 'features/buff-simulator/calculation/aggregation',
     'features/buff-simulator/calculation/class-skill-definitions',
   ];
-  const loadout = [...shared, 'frontend/projection', 'frontend/right-ice-cooldown'];
+  const loadout = [...shared, 'frontend/attribute-label', 'frontend/projection', 'frontend/right-ice-cooldown'];
   const groups = new Map(Object.values(entries).map(path => [path, loadout]));
   groups.set(join(compiled, 'frontend/loadout-transfer.js'), loadout);
   // Keep profile storage and the catalog index in their existing shared request.
@@ -162,7 +183,7 @@ async function bundleScripts({ root, compiled, buff, files, js, treeShaking, scr
   const result = await build({ absWorkingDir: root, entryPoints, outdir: join(site, 'assets'),
     bundle: true, minify: true, treeShaking, splitting: true, format: 'esm', target: 'es2022',
     charset: 'utf8', entryNames: '[name]-[hash]', chunkNames: 'chunks/[name]-[hash]',
-    metafile: true, write: false, plugins: buff ? [] : [groupSharedModules(compiled, entryPoints, scriptOverrides)] });
+    metafile: true, write: false, plugins: buff ? [] : [legacyCatalogPlugin, groupSharedModules(compiled, entryPoints, scriptOverrides)] });
   const bySource = new Map();
   for (const output of result.outputFiles) {
     const path = slash(relative(site, output.path));
@@ -248,7 +269,7 @@ export async function productionAssets({ root, compiled, buff = false, html, css
   const links = dataLinks(data);
   if (buff) {
     links.push(conditionalPreload('skill-preloads', dataHint(data['data/skill-reference.json'], './', true),
-      DISCLOSURE_STORAGE_KEY, 'skillReferenceOpen'));
+      DISCLOSURE_STORAGE_KEY, { flag: 'skillReferenceOpen' }));
   } else {
     html = html.replace('content="__BUILD_REVISION__"', `content="${contentHash(files.get(data['data/game-data.json']))}"`);
     links.push(`<meta name="loadout-transfer-url" content="./${transfer}">`);

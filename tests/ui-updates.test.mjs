@@ -16,6 +16,11 @@ function openEditor(page, selector = '#global-source-settings') {
   return panel;
 }
 
+function openFormula(page) {
+  openEditor(page, '#damage-detail-heading');
+  return openEditor(page, '.formula-detail');
+}
+
 
 test('Battle defense editor has its own disclosure key and does not change loadout/history', async () => {
   const page = await uiPage();
@@ -44,6 +49,11 @@ test('Battle defense editor has its own disclosure key and does not change loado
     assert.equal(details.id, 'score-details');
     assert.equal(details.nextElementSibling.className, 'equipment-workspace');
     assert.equal(panel.open,false);
+    assert.equal(panel.querySelector('.defense-body'), null);
+    const summary = panel.querySelector('summary');
+    summary.focus();
+    openEditor(page, '#battle-defense-context');
+    assert.equal(document.activeElement, summary);
     assert.deepEqual([...panel.querySelectorAll('[data-defense-mode]')].map(button=>button.textContent),['直接輸入','逐項設定']);
     assert.equal(panel.querySelector('.defense-summary-values').children[1].querySelector('span').textContent,'裝備以外的破防來源');
     assert.equal(panel.querySelector('.defense-totals').children[1].querySelector('dt').textContent,'裝備以外的破防來源');
@@ -52,7 +62,6 @@ test('Battle defense editor has its own disclosure key and does not change loado
     const before=page.dom.window.localStorage.getItem('dab-loadout-v1');
     const baseline=page.dom.window.localStorage.getItem('dab-baseline-v1');
     const undo=document.querySelector('#undo').disabled;
-    panel.open=true;
     const input=panel.querySelector('[data-defense-manual]');input.focus();input.value='89.6';input.dispatchEvent(new Event('input',{bubbles:true}));
     assert.equal(document.activeElement,input);assert.equal(panel.querySelector('[data-defense-manual]'),input);
     assert.match(panel.querySelector('.defense-summary-values').textContent,/90.4008%/);
@@ -97,10 +106,10 @@ test('Defense-only changes reuse equipment preparation and match a full calculat
   const page = await uiPage(stateA, null);
   try {
     const { document, Event, localStorage } = page.dom.window;
-    const input = document.querySelector('[data-defense-manual]');
+    const input = openEditor(page, '#battle-defense-context').querySelector('[data-defense-manual]');
     const results = document.querySelector('#results');
     const card = results.querySelector('details');
-    const formula = document.querySelector('.formula-detail');
+    const formula = openFormula(page);
     const number = document.querySelector('.final-damage .damage-integer');
     const output = doc => ['#damage-result', '#equipment-damage-summary', '#calculation-details', '#results']
       .map(selector => doc.querySelector(selector).innerHTML);
@@ -119,7 +128,10 @@ test('Defense-only changes reuse equipment preparation and match a full calculat
     assert.equal(document.querySelector('.final-damage .damage-integer'), number);
     assert.notEqual(output(document)[0], initial[0]);
     const fresh = await uiPage(stateA, null, { storage: { [key]: localStorage.getItem(key) } });
-    try { assert.deepEqual(output(document), output(fresh.dom.window.document)); }
+    try {
+      openFormula(fresh);
+      assert.deepEqual(output(document), output(fresh.dom.window.document));
+    }
     finally { fresh.close(); }
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -127,15 +139,52 @@ test('Defense-only changes reuse equipment preparation and match a full calculat
   } finally { page.close(); }
 });
 
+test('背景破防設定即時同步，切回只重算最終值，改回原值不重算', async () => {
+  const page = await uiPage(stateA, null);
+  try {
+    const { document, localStorage, Event, StorageEvent } = page.dom.window;
+    const input = openEditor(page, '#battle-defense-context').querySelector('[data-defense-manual]');
+    const damage = () => document.querySelector('#damage-result').textContent;
+    const initial = damage();
+    const key = 'damage-calculator.battle-defense.v1';
+    let visibility = 'hidden';
+    Object.defineProperty(document, 'visibilityState', { get: () => visibility });
+    const show = () => {
+      visibility = 'visible';
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const edit = manualPercentage => {
+      const newValue = JSON.stringify({schemaVersion:2, mode:'manual', manualPercentage, sources:[]});
+      localStorage.setItem(key, newValue);
+      page.dom.window.dispatchEvent(new StorageEvent('storage', {key, newValue}));
+      assert.equal(input.value, manualPercentage);
+    };
+    page.runtime.resetCounts();
+    edit('4'); edit('45.'); edit('45.5');
+    assert.equal(damage(), initial);
+    assert.equal(page.runtime.counts.renderResults ?? 0, 0);
+    show();
+    assert.equal(page.runtime.counts.renderResults, 1);
+    assert.notEqual(damage(), initial);
+    assert.equal(page.runtime.counts.resolveLoadoutSources ?? 0, 0);
+    visibility = 'hidden';
+    edit('50'); edit('45.50');
+    show();
+    assert.equal(page.runtime.counts.renderResults, 1);
+    edit('0');
+    assert.equal(damage(), initial);
+    assert.equal(page.runtime.counts.renderResults, 2);
+  } finally { page.close(); }
+});
+
 test('破防逐項設定首次切換時才建立，鍵盤切換及跨分頁還原沿用相同欄位', async () => {
   const page = await uiPage();
   try {
     const { document, KeyboardEvent, StorageEvent, localStorage } = page.dom.window;
-    const panel = document.querySelector('#battle-defense-context');
+    const panel = openEditor(page, '#battle-defense-context');
     const manual = panel.querySelector('[data-defense-manual]');
     const sources = panel.querySelector('[data-defense-mode="sources"]');
     const sourcePanel = document.getElementById(sources.getAttribute('aria-controls'));
-    panel.open = true;
     assert.ok(manual);
     assert.equal(sourcePanel.childElementCount, 0);
     const arrow = (tab, key) => tab.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
@@ -158,10 +207,57 @@ test('破防逐項設定首次切換時才建立，鍵盤切換及跨分頁還�
   } finally { page.close(); }
 });
 
+test('破防草稿只更新異動欄位，跨分頁修正後依序提示下一個未完成的來源', async () => {
+  const key = 'damage-calculator.battle-defense.v1';
+  const initial = { schemaVersion: 2, mode: 'sources', manualPercentage: '30',
+    sources: ['12', '20', '25'].map((percentage, i) => ({ kind: 'manual', id: String(i), name: '', percentage })) };
+  const page = await uiPage(stateA, null, { storage: { [key]: JSON.stringify(initial) } });
+  try {
+    const { Event, StorageEvent, MutationObserver, localStorage } = page.dom.window;
+    const panel = openEditor(page, '#battle-defense-context');
+    const [first, second, last] = panel.querySelectorAll('[data-source-percentage]');
+    const message = panel.querySelector('.defense-error');
+    const input = (field, text) => {
+      field.value = text;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const sync = raw => {
+      localStorage.setItem(key, raw);
+      page.dom.window.dispatchEvent(new StorageEvent('storage', { key }));
+    };
+    const edits = new MutationObserver(() => {});
+    for (const node of [last.parentElement, panel.querySelector('[data-defense-mode]').parentElement]) {
+      edits.observe(node, { attributes: true, childList: true, characterData: true, subtree: true });
+    }
+    input(second, '.');
+    input(first, '12.');
+    assert.equal(first.getAttribute('aria-describedby'), message.id);
+    assert.equal(second.hasAttribute('aria-describedby'), false);
+    assert.equal(second.getAttribute('aria-invalid'), 'true');
+    const remote = JSON.parse(localStorage.getItem(key));
+    remote.sources[0].percentage = '12.5';
+    sync(JSON.stringify(remote));
+    assert.equal(first.value, '12.5');
+    assert.equal(first.hasAttribute('aria-invalid'), false);
+    assert.equal(second.getAttribute('aria-describedby'), message.id);
+    assert.match(message.textContent, /第 2 條/);
+    input(second, '20');
+    assert.equal(message.textContent, '');
+    assert.equal(second.hasAttribute('aria-describedby'), false);
+    assert.equal(edits.takeRecords().length, 0);
+    edits.disconnect();
+    sync('{');
+    assert.ok(message.textContent);
+    input(first, '10');
+    assert.equal(message.textContent, '');
+    assert.equal(panel.querySelectorAll('.defense-summary-values strong')[1].textContent, '46%');
+  } finally { page.close(); }
+});
+
 test('Independent source rows retain editing nodes, validate drafts and combine remaining defense', async () => {
   const page=await uiPage();
   try {
-    const {document,Event}=page.dom.window,panel=document.querySelector('#battle-defense-context');panel.open=true;
+    const {document,Event}=page.dom.window,panel=openEditor(page, '#battle-defense-context');
     panel.querySelector('[data-defense-mode="sources"]').click();
     for(const [i,rate]of [48,50,50,20].entries()){
       panel.querySelector('[data-defense-add]').click();
@@ -210,6 +306,8 @@ test('Independent source rows retain editing nodes, validate drafts and combine 
     percentage.value='48';percentage.dispatchEvent(new Event('input',{bubbles:true}));
     rows[1].querySelector('button').click();
     assert.equal(panel.querySelectorAll('.defense-source-row')[0],rows[0]);assert.equal(panel.querySelectorAll('.defense-source-row')[1],rows[2]);
+    assert.equal(rates[2].getAttribute('aria-label'), '破防來源 2 破防率（%）');
+    assert.equal(rows[2].querySelector('button').getAttribute('aria-label'), '刪除破防來源 2');
     while(panel.querySelector('.defense-source-row'))panel.querySelector('.defense-source-row button').click();
     assert.match(panel.querySelector('.defense-summary-values').textContent,/裝備以外的破防來源0%/);
   }finally{page.close();}
@@ -798,7 +896,7 @@ test('Grett medal magazine sources and factors update immediately when magazines
     openStatCards(page, 'multiplicative-effect', 'stat:critDamagePct');
     assert.deepEqual(bonusFactors('超級彈匣'), ['×1.01', '×1.005']);
     assert.deepEqual(bonusFactors('經典／戰鬥彈匣'), ['×1.005', '×1.01']);
-    assert.match(page.dom.window.document.querySelector('#calculation-details').textContent, /兩套配置分別套用勳章加成後，最終傷害取平均/);
+    assert.match(openFormula(page).textContent, /兩套配置分別套用勳章加成後，最終傷害取平均/);
     clearMagazine('upper');
     assert.deepEqual(bonusFactors('超級彈匣'), ['×1.005']);
     clearMagazine('lowerwear'); assert.deepEqual(bonusFactors('超級彈匣'), []);
@@ -1183,7 +1281,7 @@ test('戰鬥設定局部更新與完整重算一致，包含雙下衣、致命�
   const page = await uiPage(initial, null);
   t.after(() => page.close());
   const { document, Event } = page.dom.window;
-  const formula = document.querySelector('.formula-detail');
+  const formula = openFormula(page);
   assert.equal(formula.querySelectorAll('.damage-integer').length, 2);
   openStatCards(page, 'combat:critRate', 'combat:extremization');
   const detail = document.querySelector('[data-disclosure-key="combat:extremization"] .stat-details').firstChild;
@@ -1205,6 +1303,7 @@ test('戰鬥設定局部更新與完整重算一致，包含雙下衣、致命�
     assert.ok(detail.isConnected);
     const fresh = await uiPage(page.readState(), null);
     try {
+      openFormula(fresh);
       openStatCards(fresh, 'combat:critRate', 'combat:extremization');
       assert.deepEqual(output(document), output(fresh.dom.window.document), label);
     } finally { fresh.close(); }
@@ -1285,6 +1384,45 @@ test('結果清單首次寫入就包含標題，修改裝備沿用卡片', async
     assert.ok(titles > 0 && titles < initial.length);
     assert.deepEqual(cards(), initial);
   } finally { page.close(); }
+});
+
+test('收合屬性清單時只更新評分，捷徑立即顯示最新卡片且不重算配裝', async t => {
+  const page = await uiPage(stateA, stateA, { storage: {
+    'damage-calculator.disclosures.v1': JSON.stringify({ 'filled-attributes': false }),
+  } });
+  t.after(() => page.close());
+  const { document, Event } = page.dom.window;
+  const panel = document.querySelector('.results-panel');
+  const results = document.querySelector('#results');
+  const score = document.querySelector('#equipment-damage-summary');
+  const original = score.textContent;
+  assert.equal(panel.open, false);
+  await workloadActions.equipment(page);
+  await workloadActions.stage(page);
+  assert.notEqual(score.textContent, original);
+  assert.equal(page.runtime.counts.renderCards ?? 0, 0);
+  assert.equal(results.childElementCount, 0);
+  page.runtime.resetCounts();
+  document.querySelector('a[href="#damage-detail-heading"]').click();
+  assert.ok(panel.open);
+  assert.equal(page.runtime.counts.renderCards, 1);
+  assert.ok(document.querySelector('#calculation-comparison table'));
+  assert.equal(page.runtime.counts.evaluateLoadout ?? 0, 0);
+  const fresh = await uiPage(page.readState(), stateA);
+  t.after(() => fresh.close());
+  assert.equal(results.innerHTML, fresh.dom.window.document.querySelector('#results').innerHTML);
+  const card = () => results.querySelector('[data-disclosure-key="stat:bossDamagePct"]');
+  // 在子卡的原生 toggle 送達前就收起整區。
+  card().open = true;
+  panel.open = false;
+  panel.dispatchEvent(new Event('toggle'));
+  assert.equal(results.childElementCount, 0);
+  page.runtime.resetCounts();
+  openEditor(page, '.results-panel');
+  assert.ok(card().open && card().querySelector('.stat-details').childElementCount);
+  card().dispatchEvent(new Event('toggle'));
+  assert.equal(page.runtime.counts.cardBody, 1, '恢復偏好後的 toggle 不應重建明細');
+  assert.equal(page.runtime.counts.evaluateLoadout ?? 0, 0);
 });
 
 test('屬性總值相同時，明細仍改用最新來源', async () => {
@@ -1446,13 +1584,57 @@ test('beast color updates its committed control and results without replacing ot
   } finally { page.close(); }
 });
 
+test('收合驗算及公式時不產生明細，重新展開直接使用最新結果', async t => {
+  const page = await uiPage();
+  t.after(() => page.close());
+  const { document, Event } = page.dom.window;
+  const inspection = document.querySelector('#damage-detail-heading');
+  const formula = document.querySelector('.formula-detail');
+  const table = () => inspection.querySelector('#calculation-comparison table');
+  const counts = () => [page.runtime.counts.comparisonRows ?? 0, page.runtime.counts.formulaHtml ?? 0];
+  const toggle = (panel, open) => {
+    panel.open = open;
+    panel.dispatchEvent(new Event('toggle'));
+  };
+  const change = value => {
+    const input = document.querySelector('#transcendence-skill-share-number');
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  change('45');
+  change('55');
+  assert.deepEqual(counts(), [0, 0]);
+  assert.equal(formula.childElementCount, 1);
+  toggle(inspection, true);
+  assert.ok(table());
+  assert.deepEqual(counts(), [1, 0]);
+  toggle(formula, true);
+  assert.match(formula.textContent, /超越 55%/);
+  assert.deepEqual(counts(), [1, 1]);
+  toggle(inspection, false);
+  assert.equal(table(), null);
+  assert.equal(formula.querySelector('p'), null);
+  assert.equal(formula.open, true);
+  change('65');
+  change('75');
+  assert.deepEqual(counts(), [1, 1]);
+  page.runtime.resetCounts();
+  toggle(inspection, true);
+  assert.match(formula.textContent, /超越 75%/);
+  assert.deepEqual(counts(), [1, 1]);
+  assert.equal(page.runtime.counts.evaluateLoadout ?? 0, 0);
+  toggle(formula, false);
+  assert.equal(formula.querySelector('p'), null);
+  assert.ok(table());
+});
+
 test('expanded result cards remain expanded and formula sources refresh after a parameter change', async () => {
   const page = await uiPage();
   try {
     const { document } = page.dom.window;
     const card = document.querySelector('#results details'); card.open = true;
     const name = card.querySelector('summary span').textContent;
-    const formula = document.querySelector('#calculation-details details'); formula.open = true;
+    const formula = openFormula(page);
     const oldFormula = formula.textContent;
     await workloadActions.percentage(page);
     assert.ok([...document.querySelectorAll('#results details[open]')].some(item => item.querySelector('summary span')?.textContent === name));
@@ -1755,6 +1937,7 @@ test('clearing and restoring the original class cannot leave stale error HTML or
   try {
     const { document } = page.dom.window;
     const original = document.querySelector('#damage-result').innerHTML;
+    openFormula(page);
     const formula = document.querySelector('#calculation-details').innerHTML;
     document.querySelector('#class-picker .picker-clear').click();
     assert.match(document.querySelector('#damage-result').textContent, /尚未計算/);
@@ -2035,7 +2218,7 @@ test('canvas completion refreshes stone dependencies while retaining buttons, In
 test('old team-data snapshots warn without changing loadout/history; only explicit re-import updates damage',async()=>{
   const buffRoot=new URL('../dist/buff-simulator/data/',import.meta.url),payloads={};
   const names={classes:'classes',classEffects:'class-effects',effectTypes:'effect-types',loadoutOptions:'loadout-options',calculationParameters:'calculation-parameters'};
-  const bundle = 'data/team-data.0123456789abcdef.json';
+  let bundle = 'data/team-data.0123456789abcdef.json';
   const revision = Object.values(names).map(name => 'data/' + name + '.current.json').join('|');
   for(const[key,name]of Object.entries(names))payloads[key]=referenceBuff(name, JSON.parse(await readFile(new URL(name+'.json',buffRoot),'utf8')));
   const raw=JSON.stringify({version:1,mode:'single',membersByTeam:{single:['VI']},optionsByTeam:{single:{}},bossReductions:{single:.7192}});
@@ -2061,13 +2244,38 @@ test('old team-data snapshots warn without changing loadout/history; only explic
     throw new Error('Unexpected '+path);
   }}});
   const wait=async check=>{for(let i=0;i<200;i++){if(check())return;await new Promise(r=>setTimeout(r,5));}assert.fail('snapshot notice/import did not settle');};
-  try{const {document,localStorage}=page.dom.window,panel=document.querySelector('#battle-defense-context'),notice=panel.querySelector('.defense-snapshot-status');await wait(()=>notice.textContent.includes('效果資料已有更新'));
+  try {
+    const { document, localStorage } = page.dom.window;
+    const panel = document.querySelector('#battle-defense-context');
+    assert.equal(panel.querySelector('.defense-body'), null);
+    assert.equal(requests.some(path => path.includes('buff-simulator')), false, '收合時只套用快照，不下載版本資料');
+    panel.querySelector('summary').click();
+    await wait(() => panel.querySelector('.defense-snapshot-status')?.textContent.includes('效果資料已有更新'));
+    const notice = panel.querySelector('.defense-snapshot-status');
     const stored=localStorage.getItem('damage-calculator.battle-defense.v1'),loadout=localStorage.getItem('dab-loadout-v1'),baseline=localStorage.getItem('dab-baseline-v1'),undo=document.querySelector('#undo').disabled,damage=document.querySelector('#damage-result').textContent;
     assert.equal(JSON.parse(stored).teamSnapshot.rate,.354);
     assert.deepEqual(requests.filter(p=>p.includes('buff-simulator')), ['/buff-simulator/team-asset-manifest.json'], 'freshness check reads only the small manifest');
     assert.equal(teamModuleLoaded,false,'checking the snapshot does not load the team engine');
     const teamKey = 'buff-team-simulator.state.v1';
     const notifyTeam = () => page.dom.window.dispatchEvent(new page.dom.window.StorageEvent('storage', { key: teamKey }));
+    const shown = persisted => page.dom.window.dispatchEvent(new page.dom.window.PageTransitionEvent('pageshow', { persisted }));
+    const initialRequests = requests.length;
+    shown(false);
+    panel.open = false;
+    panel.dispatchEvent(new page.dom.window.Event('toggle'));
+    localStorage.removeItem(teamKey);
+    notifyTeam();
+    page.dom.window.dispatchEvent(new page.dom.window.Event('focus'));
+    shown(true);
+    assert.equal(requests.length, initialRequests, '收合時不因切回分頁或還原頁面重抓版本');
+    assert.match(panel.querySelector('.defense-reference-status').textContent, /準備引用/);
+    openEditor(page, '#battle-defense-context');
+    assert.match(panel.querySelector('.defense-reference-status').textContent, /沒有可引用/);
+    assert.equal(requests.length, initialRequests + 1, '重新展開只檢查一次版本');
+    assert.equal(panel.querySelector('.defense-snapshot-status'), notice);
+    localStorage.setItem(teamKey, raw);
+    notifyTeam();
+    await new Promise(resolve => setTimeout(resolve, 0));
     const beforeNotify = requests.length;
     const changes = new page.dom.window.MutationObserver(() => {});
     changes.observe(panel, { subtree: true, attributes: true, childList: true, characterData: true });
@@ -2085,7 +2293,7 @@ test('old team-data snapshots warn without changing loadout/history; only explic
     delayedCheck = new Promise(resolve => { finishOlderCheck = resolve; });
     page.dom.window.dispatchEvent(new page.dom.window.Event('focus'));
     assert.equal(delayedCheck, undefined);
-    panel.open=true;panel.querySelector('[data-defense-import]').click();await wait(()=>panel.querySelector('.defense-import-status:not(.defense-snapshot-status)').textContent.includes('已引用'));
+    panel.querySelector('[data-defense-import]').click();await wait(()=>panel.querySelector('.defense-import-status:not(.defense-snapshot-status)').textContent.includes('已引用'));
     assert.equal(teamModuleLoaded,true,'explicit import loads the team engine');
     finishOlderCheck('earlier-revision');
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -2094,6 +2302,32 @@ test('old team-data snapshots warn without changing loadout/history; only explic
     assert.equal(localStorage.getItem('dab-loadout-v1'),loadout);assert.equal(localStorage.getItem('dab-baseline-v1'),baseline);assert.equal(document.querySelector('#undo').disabled,undo);
     failed=true;page.dom.window.dispatchEvent(new page.dom.window.Event('focus'));await wait(()=>notice.textContent.includes('無法確認'));assert.equal(localStorage.getItem('damage-calculator.battle-defense.v1'),JSON.stringify(updated));
     failed=false;page.dom.window.dispatchEvent(new page.dom.window.Event('focus'));await wait(()=>notice.textContent==='');
+    const repeat = async () => {
+      const first = requests.length;
+      const button = panel.querySelector('[data-defense-import]');
+      button.click();
+      await wait(() => !button.disabled);
+      assert.match(panel.querySelector('.defense-import-status:not(.defense-snapshot-status)').textContent, /已引用/);
+      return requests.slice(first);
+    };
+    const manifest = '/buff-simulator/team-asset-manifest.json';
+    assert.deepEqual(await repeat(), [manifest], '相同隊伍仍重新確認版本，但不重讀整份資料');
+    const prior = localStorage.getItem('damage-calculator.battle-defense.v1');
+    failed = true;
+    const button = panel.querySelector('[data-defense-import]');
+    button.click();
+    await wait(() => !button.disabled);
+    assert.doesNotMatch(panel.querySelector('.defense-import-status:not(.defense-snapshot-status)').textContent, /已引用/);
+    assert.equal(localStorage.getItem('damage-calculator.battle-defense.v1'), prior, '版本查詢失敗不得覆寫快照');
+    failed = false;
+    bundle = 'data/team-data.fedcba9876543210.json';
+    assert.deepEqual(await repeat(), [manifest, '/buff-simulator/' + bundle], '換檔後重新載入');
+    delayedCheck = Promise.resolve('updated-revision');
+    assert.deepEqual(await repeat(), [manifest, '/buff-simulator/' + bundle], '版本不同時不得沿用同路徑的舊結果');
+    assert.deepEqual(await repeat(), [manifest, '/buff-simulator/' + bundle]);
+    localStorage.setItem(teamKey, raw.replace('"VI"', '"LA"'));
+    assert.deepEqual(await repeat(), [manifest, '/buff-simulator/' + bundle], '同模式下更換隊員也要重讀');
+    assert.equal(JSON.parse(localStorage.getItem('damage-calculator.battle-defense.v1')).sources.find(s => s.kind === 'team').snapshot.defenseIgnoreAdditive, .05);
   }finally{page.close();}
 });
 
@@ -2101,14 +2335,20 @@ test('LA snapshot summary and damage update together; switching away removes add
   const env={schemaVersion:1,mode:'team',manualPercentage:'91.5',sources:[{id:'one',name:'',percentage:'91.5'}],
     teamSnapshot:{mode:'single',target:'single',rate:.915,sources:['break'],sourceRevision:'x',dataRevision:'x',importedAt:'2026-11-08',defenseIgnoreAdditive:.05,defenseIgnoreSources:['職業：LA']}};
   const page=await uiPage(stateA,stateA,{storage:{'damage-calculator.battle-defense.v1':JSON.stringify(env)}});
-  try{const{document,localStorage}=page.dom.window,panel=document.querySelector('#battle-defense-context'),before=document.querySelector('#damage-result').textContent;
+  try{const{document,localStorage}=page.dom.window,panel=openEditor(page, '#battle-defense-context'),before=document.querySelector('#damage-result').textContent;
     assert.match(panel.querySelector('.defense-additive-info').textContent,/隊伍無視防禦加算 5%/);assert.doesNotMatch(panel.querySelector('.defense-additive-info').textContent,/職業：LA|[（）]/);
     const gear=localStorage.getItem('dab-loadout-v1'),baseline=localStorage.getItem('dab-baseline-v1'),undo=document.querySelector('#undo').disabled;
     panel.querySelector('[data-defense-mode="manual"]').click();const manual=document.querySelector('#damage-result').textContent;assert.notEqual(manual,before);assert.equal(panel.querySelector('.defense-additive-info').textContent,'');
     panel.querySelector('[data-defense-mode="sources"]').click();assert.equal(document.querySelector('#damage-result').textContent,before);
     assert.equal(panel.querySelectorAll('.defense-source-row').length,1);
     assert.match(panel.querySelector('[data-defense-legacy]').textContent,/1 筆手動來源/);
+    const team = panel.querySelector('[data-source-kind="team"]');
+    const changes = new page.dom.window.MutationObserver(() => {});
+    changes.observe(team, { attributes: true, childList: true, characterData: true, subtree: true });
     panel.querySelector('[data-defense-restore]').click();
+    assert.equal(panel.querySelector('[data-source-kind="team"]'), team);
+    assert.equal(changes.takeRecords().length, 0, '加入手動來源時不重寫隊伍快照');
+    changes.disconnect();
     const restored=panel.querySelector('[data-source-kind="manual"]');
     assert.equal(restored.querySelector('[data-source-percentage]').value,'91.5');
     assert.equal(document.activeElement,restored.querySelector('[data-source-name]'));
@@ -2144,7 +2384,7 @@ const waitForReference=async (check,detail=()=> '')=>{for(let i=0;i<200;i++){if(
 
 test('Reference mode is independent of last Buff mode; only explicit import changes snapshots and LA',async()=>{
   const page=await referenceTestPage();try{
-    const {document,localStorage,Event,KeyboardEvent}=page.dom.window,panel=document.querySelector('#battle-defense-context');panel.open=true;
+    const {document,localStorage,Event,KeyboardEvent}=page.dom.window,panel=openEditor(page, '#battle-defense-context');
     const snapshot=()=>JSON.parse(localStorage.getItem('damage-calculator.battle-defense.v1')).sources.find(source=>source.kind==='team').snapshot;
     const status=panel.querySelector('.defense-import-status:not(.defense-snapshot-status)'),importButton=panel.querySelector('[data-defense-import]'),target=panel.querySelector('.defense-target select'),manual=panel.querySelector('[data-defense-manual]');
     const importNow=async()=>{importButton.click();await waitForReference(()=>!importButton.disabled&&status.textContent.includes('已引用'));};
@@ -2202,7 +2442,7 @@ test('Reference mode is independent of last Buff mode; only explicit import chan
 test('Snapshot selection restores before last mode; missing sources preserve snapshot until explicit valid import',async()=>{
   const old={mode:'challenge',target:'secondTeam',rate:.2,sources:['retained'],sourceIds:['retained-id'],sourceRevision:'old',dataRevision:'old',importedAt:'2026-11-08',defenseIgnoreAdditive:.05,defenseIgnoreSources:['職業：LA']};
   const page=await referenceTestPage({snapshot:old,single:[],second:[]});try{
-    const{document,localStorage,Event}=page.dom.window,panel=document.querySelector('#battle-defense-context');panel.open=true;
+    const{document,localStorage,Event}=page.dom.window,panel=openEditor(page, '#battle-defense-context');
     const target=panel.querySelector('.defense-target select'),status=panel.querySelector('.defense-import-status:not(.defense-snapshot-status)'),button=panel.querySelector('[data-defense-import]'),stored=localStorage.getItem('damage-calculator.battle-defense.v1');
     assert.equal(panel.querySelector('[data-reference-mode="challenge"]').getAttribute('aria-selected'),'true');assert.equal(target.value,'secondTeam');
     assert.match(panel.querySelector('.defense-team-sources').textContent,/retained.*重新引用/);
@@ -2227,7 +2467,7 @@ test('Team row stays below five newer manual rows, on deletion, reload and stora
   const page=await referenceTestPage({snapshot});let reloaded;
   try {
     const { document,localStorage,Event,StorageEvent }=page.dom.window;
-    const panel=document.querySelector('#battle-defense-context');panel.open=true;
+    const panel=openEditor(page, '#battle-defense-context');
     const sources=panel.querySelector('.defense-sources'),teamRow=sources.querySelector('[data-source-kind=team]');
     const teamName=teamRow.querySelector('[data-source-name]'), teamRate=teamRow.querySelector('[data-source-percentage]');
     assert.equal(teamRate.value,'86.34800125');
@@ -2249,7 +2489,7 @@ test('Team row stays below five newer manual rows, on deletion, reload and stora
     assert.equal(saved.sources[0].kind,'team','persisted calculation order remains untouched');
     assert.deepEqual(saved.sources[0].snapshot,snapshot);
     reloaded=await uiPage(stateA,stateA,{storage:{[key]:raw}});
-    const reloadPanel=reloaded.dom.window.document.querySelector('#battle-defense-context');
+    const reloadPanel=openEditor(reloaded, '#battle-defense-context');
     const reloadSources=reloadPanel.querySelector('.defense-sources');
     assert.deepEqual([...reloadSources.children].map(row=>row.dataset.sourceKind),['manual','manual','manual','team']);
     assert.equal(reloadSources.lastElementChild.querySelector('[data-source-name]').value,'團本破防配置');
@@ -2270,7 +2510,7 @@ test('Team row stays below five newer manual rows, on deletion, reload and stora
 test('Switching reference mode cancels an in-flight import without touching the active environment',async()=>{
   let release,requested=false;const gate=new Promise(resolve=>release=resolve);
   const page=await referenceTestPage({fetchGate:async name=>{if(name==='class-effects'){requested=true;await gate;}}});
-  try{const{document,localStorage,Event}=page.dom.window,panel=document.querySelector('#battle-defense-context'),button=panel.querySelector('[data-defense-import]');
+  try{const{document,localStorage,Event}=page.dom.window,panel=openEditor(page, '#battle-defense-context'),button=panel.querySelector('[data-defense-import]');
     const before=localStorage.getItem('damage-calculator.battle-defense.v1');button.click();await waitForReference(()=>requested);
     panel.querySelector('[data-reference-mode][aria-selected="true"]').click();
     assert.equal(button.disabled,true,'reselecting the active mode must not cancel the pending import');

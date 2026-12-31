@@ -205,11 +205,13 @@ export function createBattleDefenseStore(host: Window) {
   read();
   let currentRate = rate(), currentAdditive = additive();
   const notify = (edit?: FieldEdit) => {
-    if (edit?.field === 'name') {
+    // 名稱和非使用中模式的草稿只需同步欄位。單欄編輯不會改到隊伍快照。
+    const activeField = value.mode === 'manual' ? 'manualPercentage' : 'percentage';
+    if (edit && edit.field !== activeField) {
       listeners.forEach(listener => listener(edit));
       return;
     }
-    const nextRate = rate(), nextAdditive = additive();
+    const nextRate = rate(), nextAdditive = edit ? currentAdditive : additive();
     const calculationChanged = nextRate !== currentRate || nextAdditive !== currentAdditive;
     currentRate = nextRate; currentAdditive = nextAdditive;
     listeners.forEach(listener => listener(edit));
@@ -228,7 +230,11 @@ export function createBattleDefenseStore(host: Window) {
   };
   const synchronize = (event: StorageEvent) => { if (event.key === BATTLE_DEFENSE_KEY || event.key === null) readChanges(); };
   host.addEventListener('storage', synchronize);
-  const resume = () => readChanges(true);
+  const resume = (event: PageTransitionEvent) => {
+    // 首次顯示前已讀取並監聽 storage。從快取返回或上次存取失敗才需重讀。
+    if (event.persisted === false && !readError && !storageError) return;
+    readChanges(true);
+  };
   host.addEventListener('pageshow', resume);
   return {
     get value() { return value; },
@@ -241,12 +247,32 @@ export function createBattleDefenseStore(host: Window) {
       if (raw === lastRaw && !readError && !storageError) return;
       save(parseBattleDefense(raw));
     },
+    // 本頁增刪與切換只沿用已驗證的內容。外部設定和新快照仍由完整解析流程檢查。
+    selectMode(mode: BattleDefenseEnvironment['mode']) {
+      if (mode !== 'manual' && mode !== 'sources') invalidEnvironment();
+      if (mode !== value.mode || readError || storageError) save({ ...value, mode });
+    },
+    addManualSource(id: string) {
+      if (typeof id !== 'string' || value.sources.some(source => source.id === id)
+        || value.legacyManualSources?.some(source => source.id === id)) invalidEnvironment();
+      save({ ...value, sources: [...value.sources, { kind: 'manual', id, name: '', percentage: '' }] });
+    },
+    restoreManualSources() {
+      const { legacyManualSources, ...active } = value;
+      if (!legacyManualSources?.length) return;
+      save({ ...active, sources: [...active.sources, ...legacyManualSources] });
+      return legacyManualSources[0].id;
+    },
+    removeSource(id: string) {
+      const sources = value.sources.filter(source => source.id !== id);
+      if (sources.length !== value.sources.length) save({ ...value, sources });
+    },
     // Only replace editable strings in the already validated environment.
     editField(edit: FieldEdit) {
       if (typeof edit.text !== 'string') invalidEnvironment();
       const retry = readError || storageError;
       if (edit.field === 'manualPercentage') {
-        if (retry || value.manualPercentage !== edit.text) save({ ...value, manualPercentage: edit.text }, edit);
+        if (retry || value.manualPercentage !== edit.text) save({ ...value, manualPercentage: edit.text }, readError ? undefined : edit);
         return;
       }
       const index = value.sources.findIndex(source => source.id === edit.id);

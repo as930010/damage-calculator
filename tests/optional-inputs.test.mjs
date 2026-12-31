@@ -379,7 +379,9 @@ test('未設基準時，藍套與單列上衣重置評分沿用破防更新結�
   const state = structuredClone(stateA);
   state.values['Left.Armor.SetColor'] = '藍';
   state.values[upperAttribute] = '重置機率%';
-  const page = await uiPage(state, null);
+  const page = await uiPage(state, null, {
+    storage: { 'damage-calculator.disclosures.v1': JSON.stringify({ 'battle-defense-context': true }) },
+  });
   try {
     const { document } = page.dom.window;
     const [before, current, gain] = document.querySelectorAll('#equipment-damage-summary strong');

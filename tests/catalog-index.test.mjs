@@ -338,6 +338,38 @@ test('each dropdown has a single source for choices, including dependent fields'
   }
 });
 
+test('空裝備欄位不建立物品清單，點選部位才載入，已選 ID 仍須驗證', async () => {
+  const data = structuredClone(gameData);
+  const reads = new Map();
+  for (const [file, catalog] of Object.entries(data.catalogs)) {
+    const items = catalog.items;
+    Object.defineProperty(catalog, 'items', { get() {
+      reads.set(file, (reads.get(file) ?? 0) + 1);
+      return items;
+    } });
+  }
+  const field = 'Right.Ice.FaceTop';
+  const values = { [field]: '', 'Accessory.Top': '', 'Left.Ice.Set': '', 'Costume.OnePiece': '' };
+  const state = { ...upgradeCatalogState(structuredClone(complete)), values, lowerwearAlternativeEnabled: false };
+  const page = await createPage(state, null, { globals: { fetch: async () => ({ok: true, json: async () => data}) } });
+  try {
+    const { assertCatalogSelections } = await page.runtime.load('frontend/catalog-identity.ts');
+    const { projectEquipmentDefenseRates } = await page.runtime.load('frontend/projection.ts');
+    const { rightIceCooldown } = await page.runtime.load('frontend/right-ice-cooldown.ts');
+    assertCatalogSelections(data, values);
+    projectEquipmentDefenseRates(data, state);
+    assert.throws(() => rightIceCooldown(data, values, ['missing']), /未知的右冰套效/);
+    assert.deepEqual([...reads.keys()], [data.mapping.magicStoneSelections.catalogFile]);
+    const slot = page.dom.window.document.querySelector('[data-slot-id="Right.Ice.FaceTop"]');
+    assert.equal(slot.dataset.configuration, 'empty');
+    slot.click();
+    assert.equal(reads.get('equipment/right-ice.json'), 1);
+    assert.throws(() => assertCatalogSelections(data, { [field]: 'missing' }), /無效的識別碼/);
+    assert.equal(reads.get('equipment/right-ice.json'), 1);
+    assert.equal(reads.size, 2);
+  } finally { page.close(); }
+});
+
 test('normalizing optional defaults leaves equipment catalogs unloaded', () => {
   const data = structuredClone(gameData);
   for (const catalog of Object.values(data.catalogs)) {

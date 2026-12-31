@@ -191,17 +191,21 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
     }
     return choices;
   }
+  // 匯入、匯出才需要一份獨立的欄位清單。一般畫布直接使用原始設定與規則索引。
+  let transferDocument: CatalogData['transformations'] | undefined;
   return Object.freeze({
     circuitAttributes: new Map(data.circuits.inputs.map(input => [input.attributeField, new Set(input.attributeOptions)])),
     contextualAppraisals: contextualAppraisals as ReadonlySet<string>,
     transformationRules: new Map(data.transformations.rules.map(rule => [rule.choice, rule])),
-    transformationDocument: { ...data.transformations, slots: data.transformations.slots.map(slot => ({ ...slot })) },
+    get transformationDocument() {
+      return transferDocument ??= { ...data.transformations, slots: data.transformations.slots.map(slot => ({ ...slot })) };
+    },
     data, revision, activeClasses, spiritClassCodes, resolveActiveClassCode, resolveSpiritClassCode,
     classById: (id: string) => classById.get(id), isActiveClass: (id: string) => (activeIds ??= new Set(activeCodes)).has(id),
     innerwearById: (id: string) => innerwearById.get(id), gloveCircuit, validationCatalog,
     hasIdChoices: identity.fields.has, get equipmentMappings() { return identity.mappings; }, equipmentItems,
     equipmentCode: codeForItem,
-    equipmentById, matchEquipment, resolveEquipmentCode,
+    equipmentById, equipmentEntry: identity.equipmentEntry, matchEquipment, resolveEquipmentCode,
     resolveFieldChoices,
   });
 }

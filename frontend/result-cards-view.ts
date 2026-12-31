@@ -56,7 +56,11 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
     const attackKey = currentClass?.attackType === 'physical' ? 'physicalAttack' : 'magicalAttack';
     const baselineAttackKey = baselineClass?.attackType === 'physical' ? 'physicalAttack' : 'magicalAttack';
     const percentFormat = (value: number) => visibleNumberFormatter.format(value);
-    const signedDelta = (value: number, format: (value: number) => string, suffix = '') => { const magnitude = format(Math.abs(value)); return magnitude === format(0) ? '' : (value > 0 ? '+' : '−') + magnitude + suffix; };
+    const signedDelta = (value: number, format: (value: number) => string, suffix = '') => {
+      if (value === 0) return '';
+      const magnitude = format(Math.abs(value));
+      return magnitude === format(0) ? '' : (value > 0 ? '+' : '−') + magnitude + suffix;
+    };
     const overflowAmount = (raw: number, cap: number, unit: string) => {
       const overflow = capOverflowPercentage(raw, cap);
       if (overflow === null) return '';
@@ -282,7 +286,54 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
   };
 }
 
-export function renderDamageFormula(result: NonNullable<ReturnType<typeof projectDamage>>['result'], sourceLabel: (id: string) => string, formulaWasOpen: boolean, formatter: Intl.NumberFormat): string {
+type DamageResult = ReturnType<typeof projectDamage>['result'];
+
+/** 明細收合時只保留標題。原有計算結果供再次展開使用，不另做一次試算。 */
+export function createDamageFormula(target: HTMLElement, sourceLabel: (id: string) => string, formatter: Intl.NumberFormat,
+  initiallyOpen: boolean, inspectionVisible: () => boolean) {
+  const details = document.createElement('details');
+  details.className = details.dataset.disclosureKey = 'formula-detail';
+  details.open = initiallyOpen;
+  const summary = document.createElement('summary');
+  summary.textContent = '展開傷害計算明細';
+  details.append(summary);
+  let latest: DamageResult | undefined;
+  let lastHtml: string | undefined;
+  function clearBody() {
+    while (details.lastElementChild !== summary) details.lastElementChild!.remove();
+    lastHtml = undefined;
+  }
+  function render(changed: boolean, previous?: DamageResult) {
+    if (!latest || !details.open || !inspectionVisible()) {
+      if (details.childElementCount > 1) clearBody();
+      return;
+    }
+    if (details.childElementCount > 1) {
+      if (!changed) return;
+      if (previous && updateBattleFormula(details, latest, previous, formatter)) {
+        lastHtml = undefined;
+        return;
+      }
+    }
+    const html = renderDamageFormula(latest, sourceLabel, formatter);
+    if (lastHtml === html) return;
+    clearBody();
+    details.insertAdjacentHTML('beforeend', html);
+    lastHtml = html;
+  }
+  const syncVisibility = () => render(false);
+  details.addEventListener('toggle', syncVisibility);
+  function update(result?: DamageResult, battleOnly = false) {
+    const previous = battleOnly ? latest : undefined;
+    latest = result;
+    if (!result) details.remove();
+    else if (!details.parentNode) target.append(details);
+    render(true, previous);
+  }
+  return { update, syncVisibility };
+}
+
+function renderDamageFormula(result: DamageResult, sourceLabel: (id: string) => string, formatter: Intl.NumberFormat): string {
   const productAverageLabel = result.lowerwearConfigurations ? '（兩套配置平均）' : '';
   const finalDamageFormat = (value: number) => renderFinalDamageNumber(value, formatter);
   const rateSources = (effects: typeof result.combatRates.critRate.multipliers) => effects.map(effect => `${sourceLabel(effect.sourceId)} ×${fmt(effect.factor)}`).join(' · ') || '無';
@@ -303,10 +354,8 @@ export function renderDamageFormula(result: NonNullable<ReturnType<typeof projec
     ? result.lowerwearConfigurations.map(({ configuration, result: variant }) => `<p>${configuration === 'lowerwearA' ? '下衣配置' : '強/排褲配置'}：乘算傷害 ×${fmt(variant.generalMultiplicativeDamage.value)}，最終傷害 ${finalDamageFormat(variant.finalDamage.finalDamage)}</p>`).join('')
       + '<p>兩套配置分別套用勳章加成後，最終傷害取平均。</p>' : '';
   const skillWeightingText = weightingText(result);
-  return `<details class="formula-detail" data-disclosure-key="formula-detail"${formulaWasOpen ? ' open' : ''}><summary>展開傷害計算明細</summary><p>強烈／超越技傷加權：${h(skillWeightingText)}</p><p>致命傷害被動：${fmt(result.classCritDamagePassivePct)}%　乘算暴傷增幅${productAverageLabel}：+${fmt(result.multiplicativeCritDamage.value * 100)}%</p><p>乘算暴傷計算：${h(critDamageCalculation)}</p><p>乘算暴傷來源：${h(critDamageMultiplier)}</p><p>爆擊乘算來源：${h(rateSources(result.combatRates.critRate.multipliers))}</p><p>極大乘算來源：${h(rateSources(result.combatRates.extremization.multipliers))}</p><p>乘算傷害${productAverageLabel}：${fmt(result.generalMultiplicativeDamage.value)} 倍　強者／排熱因子：${fmt(result.finalDamage.conditionalFactor)}</p>${configurationDetails}${defenseLines(result).map(line => `<p>${line}</p>`).join('')}</details>`;
+  return `<p>強烈／超越技傷加權：${h(skillWeightingText)}</p><p>致命傷害被動：${fmt(result.classCritDamagePassivePct)}%　乘算暴傷增幅${productAverageLabel}：+${fmt(result.multiplicativeCritDamage.value * 100)}%</p><p>乘算暴傷計算：${h(critDamageCalculation)}</p><p>乘算暴傷來源：${h(critDamageMultiplier)}</p><p>爆擊乘算來源：${h(rateSources(result.combatRates.critRate.multipliers))}</p><p>極大乘算來源：${h(rateSources(result.combatRates.extremization.multipliers))}</p><p>乘算傷害${productAverageLabel}：${fmt(result.generalMultiplicativeDamage.value)} 倍　強者／排熱因子：${fmt(result.finalDamage.conditionalFactor)}</p>${configurationDetails}${defenseLines(result).map(line => `<p>${line}</p>`).join('')}`;
 }
-
-type DamageResult = ReturnType<typeof projectDamage>['result'];
 
 function weightingText({ finalDamage: { skillDamageWeighting: share } }: DamageResult) {
   return `超越 ${fmt(share.transcendenceSharePct)}% ×${fmt(share.transcendenceFactor)} + 強烈 ${fmt(share.strongSharePct)}% ×${fmt(share.strongFactor)} = ×${fmt(share.combinedFactor)}`;
@@ -325,7 +374,10 @@ function defenseLines({ finalDamage }: DamageResult) {
 }
 
 /** Keep the open formula and all equipment source descriptions intact. */
-export function updateBattleFormula(details: HTMLDetailsElement, result: DamageResult, formatter: Intl.NumberFormat, hadContext: boolean, shareChanged: boolean) {
+function updateBattleFormula(details: HTMLDetailsElement, result: DamageResult, previous: DamageResult, formatter: Intl.NumberFormat) {
+  const hadContext = !!previous.finalDamage.defenseContext;
+  const shareChanged = result.finalDamage.skillDamageWeighting.transcendenceSharePct
+    !== previous.finalDamage.skillDamageWeighting.transcendenceSharePct;
   if (shareChanged) details.querySelector('p')!.textContent = '強烈／超越技傷加權：' + weightingText(result);
   const variants = result.lowerwearConfigurations;
   if (variants) {

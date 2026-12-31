@@ -61,8 +61,13 @@ export async function uiPage(state = stateA, baseline = stateA, options = {}) {
     transformSource(file, source) {
       if (file === 'frontend/projection.ts') source = source.replace(
         /(export function evaluateLoadout[^\{]+\{)/, '$1\nif (includeFallbackRates) __observeEvaluation(state);');
+      if (file === 'frontend/result-cards-view.ts') source = source
+        .replace('const skillWeightingText =', "__count('formulaHtml'); const skillWeightingText =")
+        .replace('const current = currentEvaluation.attributes', "__count('renderCards'); const current = currentEvaluation.attributes");
+      if (file === 'frontend/calculation-comparison.ts') source = source.replace(
+        'const current = readCalculationComparisonValues', "__count('comparisonRows'); const current = readCalculationComparisonValues");
       if (file === 'frontend/main.ts') {
-        source = source.replace('const skillWeightingText =', "__count('formulaHtml'); const skillWeightingText =");
+        source = source.replace('content.body()', "(__count('cardBody'), content.body())");
         for (const name of ['renderSlots', 'renderBeastAccessories', 'renderMasterBeastColorSelector',
           'renderInspector', 'renderTitleInput', 'renderGlobalInputs', 'renderWeaponMagicStones',
           'renderRightIceSetSelectors', 'renderCalculationComparison']) source = source.replace(
@@ -72,7 +77,7 @@ export async function uiPage(state = stateA, baseline = stateA, options = {}) {
       }
       if (file === 'frontend/picker.ts') {
         source = source.replace(/(export function createPicker[^\{]+\{)/, "$1\n__count('createPicker');");
-        source = source.replace('disposed = true; controller.abort();', "__count('disposePicker'); disposed = true; controller.abort();");
+        source = source.replace('disposed = true;', "__count('disposePicker'); disposed = true;");
         source = source.replace(/(function normalizeSearchText[^\{]+\{)/, "$1\n__count('normalizeSearchText');");
         source += '\nexport const __pickerRegistrations = () => [...outsideCommitPickers].map(entry => entry.root.isConnected);';
       }

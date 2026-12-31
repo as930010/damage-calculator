@@ -43,7 +43,9 @@ export interface CoreCatalog {
   classSkillVersions: ReadonlyMap<string, readonly TeamSkillVersion[]>;
   damageBase: DamageBase;
   effectTypes: EffectTypeDefinition[];
+  effectsByKey: ReadonlyMap<EffectKey, EffectTypeDefinition>;
   loadoutOptions: LoadoutOptionDefinition[];
+  optionsById: ReadonlyMap<string, LoadoutOptionDefinition>;
   parameters: CalculationParameters & {
     bossDamageReduction: number;
     challengeBreakCoefficient: number;
@@ -63,15 +65,23 @@ function requireArray<T>(value: unknown, label: string): T[] {
   return value as T[];
 }
 
-function requireFinite(value: unknown, label: string): number {
+function requireFinite(value: unknown, label: string, key?: string): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
-    throw new TypeError(`${label} must be a finite number`);
+    throw new TypeError(`${key === undefined ? label : label + '.' + key} must be a finite number`);
   }
   return value;
 }
 
 function assertUnique(values: string[], label: string): void {
   if (new Set(values).size !== values.length) throw new TypeError(`${label} contains duplicate IDs`);
+}
+
+// 驗證時建立索引，隊伍頁和引用破防的頁面共用同一份定義。
+function uniqueIndex<T, K extends string>(items: readonly T[], key: (item: T) => K, label: string) {
+  const index = new Map<K, T>();
+  for (const item of items) index.set(key(item), item);
+  if (index.size !== items.length) throw new TypeError(`${label} contains duplicate IDs`);
+  return index;
 }
 
 // Validate in the stored unit so the browser and maintenance tools agree.
@@ -102,23 +112,26 @@ export function parseCoreCatalog(payloads: CoreCatalogPayloads): CoreCatalog {
   }
   if (classById.size !== classes.length) throw new TypeError("classes contains duplicate IDs");
   assertUnique(classes.map((item) => item.code), "class codes");
-  assertUnique(effectTypes.map((item) => item.key), "effectTypes");
-  assertUnique(loadoutOptions.map((item) => item.id), "loadoutOptions");
+  const effectsByKey = uniqueIndex(effectTypes, item => item.key, 'effectTypes');
+  const optionsById = uniqueIndex(loadoutOptions, item => item.id, 'loadoutOptions');
 
-  const effectsByKey = new Map(effectTypes.map(item => [item.key, item]));
+  const effectValue = (definition: EffectTypeDefinition, rawValue: unknown, label: string) => {
+    const { key } = definition;
+    const value = requireFinite(rawValue, label, key);
+    switch (effectValueIssue(definition, value)) {
+      case 'ratio': throw new TypeError(`${label}.${key} must be a ratio between 0 and 1`);
+      case 'negative': throw new TypeError(`${label}.${key} must be nonnegative`);
+      case 'count': throw new TypeError(`${label}.${key} must be a nonnegative count`);
+    }
+    return value;
+  };
   const parseEffects = (value: unknown, label: string): EffectValues => {
     if (!isRecord(value)) throw new TypeError(`請檢查 ${label} 的效果設定。沒有團隊效果時請填 {}。`);
     const effects: EffectValues = {};
     for (const key of Object.keys(value)) {
       const definition = effectsByKey.get(key as EffectKey);
       if (!definition) throw new TypeError(`${label} 找不到效果 ${key}，請核對 effect-types.json 的欄位名稱。`);
-      const number = requireFinite(value[key], `${label}.${key}`);
-      switch (effectValueIssue(definition, number)) {
-        case 'ratio': throw new TypeError(`${label}.${key} must be a ratio between 0 and 1`);
-        case 'negative': throw new TypeError(`${label}.${key} must be nonnegative`);
-        case 'count': throw new TypeError(`${label}.${key} must be a nonnegative count`);
-      }
-      effects[definition.key] = number;
+      effects[definition.key] = effectValue(definition, value[key], label);
     }
     return effects;
   };
@@ -188,6 +201,7 @@ export function parseCoreCatalog(payloads: CoreCatalogPayloads): CoreCatalog {
     }
   }
 
+  const magazineTargets = new Set<string>();
   for (const option of loadoutOptions) {
     if (option.presentation !== undefined && option.presentation !== "background") {
       throw new Error(`Invalid presentation for loadout option ${option.id}`);
@@ -199,13 +213,17 @@ export function parseCoreCatalog(payloads: CoreCatalogPayloads): CoreCatalog {
       const input = option.userInput;
       if (input.kind === 'support-magazine') {
         if (!Object.hasOwn(GREEN_CONTROL_BUFF_COMPONENTS, input.target) || Object.keys(option.effects).length) throw new TypeError(`Invalid support magazine metadata for ${option.id}`);
+        if (magazineTargets.has(input.target)) throw new TypeError('support magazine targets contains duplicate IDs');
+        magazineTargets.add(input.target);
       } else if (input.kind !== 'percentage' || !["movementSpeedShoePercent", "skillDamageGlovePercent"].includes(input.parameter) || typeof input.helpText !== 'string') {
         throw new TypeError(`Invalid user input metadata for ${option.id}`);
       }
     }
-    for (const [key, spec] of Object.entries(option.effects)) {
-      if (!effectsByKey.has(key as EffectKey)) throw new TypeError(`Unknown effect key ${key}`);
-      if (spec?.kind === "fixed") parseEffects({ [key]: spec.value }, option.id);
+    for (const key of Object.keys(option.effects)) {
+      const definition = effectsByKey.get(key as EffectKey);
+      if (!definition) throw new TypeError(`Unknown effect key ${key}`);
+      const spec = option.effects[definition.key];
+      if (spec?.kind === "fixed") effectValue(definition, spec.value, option.id);
       else if (spec?.kind === "scaled-parameter"
         && ["movementSpeedShoePercent", "skillDamageGlovePercent"].includes(spec.parameter)
         && !["critDamageAdditive", "bossDamageAdditive", "multiplicativeCritDamage", "legacyCompositeBuff"].includes(key)) {
@@ -213,8 +231,6 @@ export function parseCoreCatalog(payloads: CoreCatalogPayloads): CoreCatalog {
       } else throw new TypeError(`Invalid option effect for ${option.id}`);
     }
   }
-
-  assertUnique(loadoutOptions.flatMap(option => option.userInput?.kind === 'support-magazine' ? [option.userInput.target] : []), 'support magazine targets');
 
   const parameters: CoreCatalog["parameters"] = {
     movementSpeedShoePercent: requireFinite(raw.loadoutDefaults.movementSpeedShoePercent, "movementSpeedShoePercent"),
@@ -234,7 +250,8 @@ export function parseCoreCatalog(payloads: CoreCatalogPayloads): CoreCatalog {
     },
   };
 
-  return { classes, classesByInput, uniqueClassCodes, classProfiles: [...profilesById.values()], classSkillVersions, damageBase, effectTypes, loadoutOptions, parameters };
+  return { classes, classesByInput, uniqueClassCodes, classProfiles: [...profilesById.values()], classSkillVersions,
+    damageBase, effectTypes, effectsByKey, loadoutOptions, optionsById, parameters };
 }
 
 export function parseSkillReferenceCatalog(payload: unknown, classes: readonly ClassRecord[]): SkillReferenceCatalog {

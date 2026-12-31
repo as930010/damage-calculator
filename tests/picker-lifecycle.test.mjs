@@ -2,6 +2,37 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pickerPage } from './picker-harness.mjs';
 
+test('未使用的選單只處理已選標籤，首次操作使用最新選項並共用螢幕寬度判斷', async () => {
+  const page = await pickerPage();
+  try {
+    const { window } = page.dom;
+    let queries = 0, otherLabels = 0;
+    const viewport = { matches: false };
+    window.matchMedia = () => { queries++; return viewport; };
+    const unused = page.make('未使用');
+    const input = unused.querySelector('input');
+    page.api.disposePickers(unused);
+    input.click();
+    assert.equal(queries, 0);
+    const next = [
+      { value: 'atk', label: '雙攻' },
+      { value: 'hp', get label() { otherLabels++; return '體力'; } },
+    ];
+    page.api.replacePickerOptions(page.root, next, 'atk');
+    assert.equal(page.input.value, '攻擊力');
+    assert.equal(otherLabels, 0);
+    page.key('ArrowDown');
+    assert.deepEqual([...page.list.querySelectorAll('span')].map(node => node.textContent), ['攻擊力', '體力']);
+    page.key('Enter');
+    assert.deepEqual(page.commits, ['atk']);
+    viewport.matches = true;
+    const another = page.make('手機');
+    another.querySelector('input').click();
+    assert.equal(window.document.querySelector('dialog').open, true);
+    assert.equal(queries, 1);
+  } finally { page.close(); }
+});
+
 test('desktop selection, search order, Escape and clear retain their behavior', async () => {
   const page = await pickerPage();
   try {

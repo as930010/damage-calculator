@@ -83,7 +83,7 @@ export async function boot({ saved = null, savedDisclosures = null, storageThrow
       requests.push(path);
       const response = { ok: true, json: async () => mapData(path, root === sourceRoot
         ? await sourceData(path) : JSON.parse(await readFile(new URL(`data/${path}`, root), 'utf8'))) };
-      return /^skill-reference[.-]/.test(path) ? (fetchSkill ? fetchSkill(response) : response) : (fetchCore ? fetchCore(path, response) : response);
+      return /^skill-reference[.-]/.test(path) ? (fetchSkill ? fetchSkill(response) : response) : (fetchCore ? fetchCore(path, response, window) : response);
     },
   });
   const modules = new Map();

@@ -4,7 +4,7 @@ import { createBattleDefenseEditor } from '../../frontend/battle-defense-ui.ts';
 import { createDisclosurePreferences } from '../../frontend/disclosure-preferences.ts';
 import { escapeHtml, loadGameData } from '../../frontend/data.ts';
 import type { GameData } from '../../frontend/data.ts';
-import { readCommittedDraft, shouldReadDraft } from '../buff-simulator/frontend/storage-keys.ts';
+import { readCommittedDraft, refreshWhenVisible, shouldReadDraft } from '../buff-simulator/frontend/storage-keys.ts';
 import type { LoadoutState } from '../../frontend/state.ts';
 import type { Selection } from './scoring.ts';
 
@@ -23,12 +23,9 @@ const rollToggle = byId<HTMLButtonElement>('roll-toggle');
 const reload = byId<HTMLButtonElement>('reload-loadout');
 const battleDefense = createBattleDefenseStore(window);
 const disclosures = createDisclosurePreferences(document);
-const defenseOpen = disclosures.preferredOpen('battle-defense-context', false);
 const teamUrl = new URL(document.querySelector<HTMLAnchorElement>('.site-tabs a[href*="buff-simulator"]')!.href);
-const defenseEditor = createBattleDefenseEditor(battleDefense, teamUrl, { deferControls: !defenseOpen });
-defenseEditor.root.open = defenseOpen;
+const defenseEditor = createBattleDefenseEditor(battleDefense, teamUrl, disclosures.preferredOpen);
 status.parentElement!.append(defenseEditor.root);
-battleDefense.subscribeCalculation(() => activate(true));
 let formatter: Intl.NumberFormat | undefined;
 const pct = (gain: number | null) => gain === null ? '無法計算' : (gain * 100).toFixed(2) + '%';
 const message = (err: unknown) => err instanceof Error ? err.message : '無法讀取目前配裝。';
@@ -313,17 +310,17 @@ async function refresh(force: boolean) {
   let raw: string | null | undefined;
   try {
     raw = currentDraft();
-    if (raw === undefined) return;
-    if (savedRaw === raw) {
-      if (!force) return;
-      // Defense changes already refresh the active context. An explicit reload
-      // still discards local edits, including edits on other parts and tabs.
-      if (context) {
-        const resetEditor = drafts.has(draftKey());
-        drafts.clear();
-        if (resetEditor) showLoadout(context);
-        return;
-      }
+    if (raw === undefined || (!force && savedRaw === raw)) {
+      // 草稿沒變或還在切換時，仍可套用其他分頁已完成的破防調整。
+      syncDefense();
+      return;
+    }
+    if (savedRaw === raw && context) {
+      // 手動重新讀取仍須清除其他部位和分頁的試算。
+      const resetEditor = drafts.has(draftKey());
+      drafts.clear();
+      if (resetEditor) showLoadout(context);
+      return;
     }
     if (raw && (!engine || !data)) {
       reload.disabled = true;
@@ -361,11 +358,17 @@ async function refresh(force: boolean) {
     addCalculatorLink(status);
   }
 }
+let displayedRate: number | null | undefined, displayedAdditive: number | null | undefined;
+function syncDefense() {
+  if (displayedRate !== battleDefense.rate || displayedAdditive !== battleDefense.defenseIgnoreAdditive) activate(true);
+}
 function activate(defenseOnly = false) {
   if (!data || !state || !engine) return;
   const previous = defenseOnly ? context ?? pendingDefense : undefined;
   pendingDefense = undefined;
   const { rate, defenseIgnoreAdditive } = battleDefense;
+  displayedRate = rate;
+  displayedAdditive = defenseIgnoreAdditive;
   try {
     if (previous?.withDefense) {
       const next = { ...previous, ...previous.withDefense(rate, defenseIgnoreAdditive) };
@@ -428,9 +431,24 @@ byId<HTMLSelectElement>('armor-part').addEventListener('change', event => {
   activate();
 });
 reload.addEventListener('click', () => void refresh(true));
-window.addEventListener('storage', event => {
-  if (shouldReadDraft(event, savedRaw)) refresh(false);
+// 草稿和破防可能在同一次離開期間一起改動。先讀最新草稿，避免替舊配裝重算一次。
+let draftPending = false;
+const syncWhenVisible = refreshWhenVisible(() => {
+  if (!draftPending) return syncDefense();
+  draftPending = false;
+  void refresh(false);
 });
-window.addEventListener('pageshow', () => refresh(false));
+function syncDraft() {
+  draftPending = true;
+  syncWhenVisible();
+}
+battleDefense.subscribeCalculation(syncWhenVisible);
+window.addEventListener('storage', event => {
+  if (shouldReadDraft(event, savedRaw)) syncDraft();
+});
+window.addEventListener('pageshow', event => {
+  // 初次顯示時，已確認的草稿（含空草稿）由 storage 事件持續同步。
+  if (event.persisted !== false || savedRaw === undefined) syncDraft();
+});
 migrateStoredBossDefense();
 void refresh(true);

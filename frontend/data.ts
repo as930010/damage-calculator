@@ -131,8 +131,12 @@ export const GAME_DATA_FILES = {
 export async function readJson<T>(path: string, cache: RequestCache = "no-store", onHeaders?: (headers: Headers) => void): Promise<T> {
   const name = path.replace(/\.json$/, '');
   const versioned = document.querySelector<HTMLMetaElement>(`meta[name="${name}-url"]`)?.content;
-  const buildRevision = document.querySelector<HTMLMetaElement>('meta[name="build-revision"]')?.content ?? "dev";
-  const response = await fetch(versioned ?? `./data/${path}?v=${encodeURIComponent(buildRevision)}`, { cache: versioned ? 'force-cache' : cache });
+  let url = versioned;
+  if (url === undefined) {
+    const revision = document.querySelector<HTMLMetaElement>('meta[name="build-revision"]')?.content ?? "dev";
+    url = `./data/${path}?v=${encodeURIComponent(revision)}`;
+  }
+  const response = await fetch(url, { cache: versioned ? 'force-cache' : cache });
   if (!response.ok) throw new Error(`無法讀取 ${path}：${response.status}`);
   onHeaders?.(response.headers);
   return response.json() as Promise<T>;

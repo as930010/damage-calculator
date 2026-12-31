@@ -1,6 +1,6 @@
 import { migrateStoredBossDefense } from './boss-defense-migration.ts';
 import { attributePercent, mountDamageBasis, damageBasisMarkup, loadCalculatorBridge, type BeneficiaryDefense } from './damage-basis-ui.ts';
-import { DISCLOSURE_STORAGE_KEY, readCommittedDraft, shouldReadDraft } from './storage-keys.ts';
+import { DISCLOSURE_STORAGE_KEY, readCommittedDraft, refreshWhenVisible, shouldReadDraft } from './storage-keys.ts';
 import { initializeSkillSelections } from '../calculation/class-skill-definitions.ts';
 import { GREEN_CONTROL_BUFF_COMPONENTS, SUPPORT_MAGAZINE_LEVELS, normalizeSupportMagazineLevel, supportMagazineBonus, supportMagazineLevelKey } from '../calculation/support-magazines.ts';
 import { calculateBeneficiaryDefenseGain } from '../calculation/defense.ts';
@@ -19,8 +19,6 @@ function getAppRoot(): HTMLElement {
 const app = getAppRoot();
 
 let catalog: CoreCatalog;
-const effectDefinitions = new Map<EffectKey, CoreCatalog['effectTypes'][number]>();
-const loadoutOptions = new Map<string, CoreCatalog['loadoutOptions'][number]>();
 let skillReference: SkillReferenceCatalog | null = null;
 let skillReferenceRequest: Promise<void> | null = null;
 let mode: TeamMode = "single";
@@ -38,7 +36,8 @@ type SkillMatches = Map<ClassSkillReference, ClassSkillReference['skills']>;
 const cardSkills: SkillMatches = new Map();
 const skillCards = new Map<ClassSkillReference, Element>();
 const skillRows = new Map<SkillReferenceEntry, Element>();
-let resultDisclosureOpen: Record<string, boolean> = {};
+const resultDisclosureOpen: Record<string, boolean> = {};
+let resultDisclosuresChanged = false;
 let lastPersistedState: string | null = null;
 const inputValues = new WeakMap<HTMLInputElement | HTMLSelectElement, string>();
 const composingInputs = new WeakSet<HTMLInputElement>();
@@ -52,14 +51,9 @@ app.addEventListener("compositionend", event => {
   syncInputs(event);
 });
 
+// 切換模式或離頁時，最後一次 toggle 事件可能還沒送達。
 function captureDisclosures(): void {
-  skillReferenceOpen = skillView?.panel.open ?? skillReferenceOpen;
-  app.querySelectorAll<HTMLElement>("#results .result-card").forEach((card, index) => {
-    for (const kind of ["control-times", "calculation-details"] as const) {
-      const detail = card.querySelector<HTMLDetailsElement>(`details.${kind}`);
-      if (detail) resultDisclosureOpen[`${mode}:${index}:${kind}`] = detail.open;
-    }
-  });
+  for (const card of cards) card.captureDisclosures();
 }
 
 function restoreDisclosures(): void {
@@ -82,11 +76,16 @@ function restoreDisclosures(): void {
 
 function persistDisclosures(): void {
   captureDisclosures();
-  try { window.localStorage.setItem(DISCLOSURE_STORAGE_KEY, JSON.stringify({ skillReferenceOpen, resultDisclosureOpen })); }
+  const open = skillView.panel.open;
+  if (!resultDisclosuresChanged && open === skillReferenceOpen) return;
+  try {
+    window.localStorage.setItem(DISCLOSURE_STORAGE_KEY, JSON.stringify({ skillReferenceOpen: open, resultDisclosureOpen }));
+    skillReferenceOpen = open;
+    resultDisclosuresChanged = false;
+  }
   catch { /* Disclosure controls still work without persistent storage. */ }
 }
 
-window.addEventListener('pagehide', persistDisclosures);
 type TeamResult = ReturnType<typeof calculateTeam>;
 
 // The mode panel owns only its two most recent route results. Reuse requires
@@ -107,9 +106,14 @@ function bindBreakdown(card: HTMLElement, index: number, kind: 'control-times' |
   const summary = detail.querySelector('summary')!;
   let current: TeamResult;
   let grid: HTMLElement | undefined;
+  function capture() {
+    if (resultDisclosureOpen[key] === detail.open) return;
+    resultDisclosureOpen[key] = detail.open;
+    resultDisclosuresChanged = true;
+  }
   function sync(changed = false) {
     if (!detail.isConnected) return;
-    resultDisclosureOpen[key] = detail.open;
+    capture();
     if (!detail.open) {
       grid = undefined;
       while (summary.nextSibling) summary.nextSibling.remove();
@@ -130,13 +134,14 @@ function bindBreakdown(card: HTMLElement, index: number, kind: 'control-times' |
   }
   detail.addEventListener('toggle', () => sync());
   detail.open = Boolean(resultDisclosureOpen[key]);
-  return (result: TeamResult) => {
+  function update(result: TeamResult) {
     if (current === result) return;
     const unchanged = kind === 'control-times' && current?.resistanceReduction === result.resistanceReduction;
     current = result;
     if (unchanged) return;
     sync(true);
-  };
+  }
+  return { capture, update };
 }
 
 function initializeTeamSettings(): void {
@@ -256,7 +261,7 @@ function optionPanel(team: string): string {
 function optionControls(disclosure: HTMLDetailsElement) {
   const magazines = [...disclosure.querySelectorAll<HTMLElement>('[data-support-magazine]')].map(row => {
     const id = row.dataset.supportMagazine!;
-    const definition = loadoutOptions.get(id)!;
+    const definition = catalog.optionsById.get(id)!;
     if (definition.userInput?.kind !== 'support-magazine') throw Error('無效的支援彈匣設定');
     return {
       id, levelKey: supportMagazineLevelKey(id),
@@ -633,7 +638,6 @@ function mountSimulator(): void {
   skillPanel.addEventListener("toggle", () => {
     if (skillPanel.open === skillPanelOpen) return;
     skillPanelOpen = skillPanel.open;
-    skillReferenceOpen = skillPanel.open;
     if (skillPanel.open) {
       if (skillReferenceRequest) showSkillReferenceStatus(false);
       ensureSkillReference();
@@ -743,7 +747,7 @@ function saveCurrentInputs(): void {
 }
 
 function formatEffectValue(key: EffectKey, value: number): string {
-  const unit = effectDefinitions.get(key)?.unit;
+  const unit = catalog.effectsByKey.get(key)?.unit;
   if (unit === "extra-seconds-per-second") return `${value.toFixed(2)} 秒／秒`;
   if (unit === "seconds") return `${value.toFixed(2)} 秒`;
   if (unit === "resistance-points") return `${value.toFixed(2)} 點`;
@@ -759,7 +763,7 @@ function formatResultValue(key: EffectKey, value: number | string): string {
 
 function damageSourceLabel(source: string): string {
   const id = source.startsWith('loadout:') ? source.slice('loadout:'.length) : source;
-  return loadoutOptions.get(id)?.label ?? id;
+  return catalog.optionsById.get(id)?.label ?? id;
 }
 
 function additiveLabel(source: DamageAdditiveSource): string {
@@ -830,13 +834,13 @@ function updateDetailRows(grid: HTMLElement, result: TeamResult) {
         : factors;
     }
     const isAttack = entry.key === 'buff' && result.damageBuff;
-    writeRow([isAttack ? 'Buff增幅' : effectDefinitions.get(entry.key)?.label ?? entry.key,
+    writeRow([isAttack ? 'Buff增幅' : catalog.effectsByKey.get(entry.key)?.label ?? entry.key,
       expression, formatResultValue(entry.key, isAttack ? result.damageBuff!.attackFactor : entry.result)]);
     if (isAttack) damageDetails?.additive.forEach(writeRow);
   }
   damageDetails?.rest.forEach(writeRow);
   for (const detail of result.supportMagazineDetails ?? []) {
-    const label = loadoutOptions.get(detail.optionId)?.label ?? detail.optionId;
+    const label = catalog.optionsById.get(detail.optionId)?.label ?? detail.optionId;
     const component = GREEN_CONTROL_BUFF_COMPONENTS[detail.target].label;
     writeRow([`${label} Lv.${detail.level} · ${detail.classCode}`,
       `${component} ${asPercent(detail.baseValue)} → ${asPercent(detail.effectiveValue)}`,
@@ -902,12 +906,14 @@ function beneficiaryDefenseNote(result: TeamResult, boss: number): string {
   }
   return `裝備無視防禦加算 +${asPercent(result.defenseIgnoreAdditive)}。${detail}此項獨立表示，上方增益未包含此條。`;
 }
+const syncDefenseNotes = refreshWhenVisible(() => refreshDefenseNotes());
 window.addEventListener('storage', event => {
-  if (shouldReadDraft(event, beneficiaryRaw)) refreshDefenseNotes();
+  if (shouldReadDraft(event, beneficiaryRaw)) syncDefenseNotes();
 });
-window.addEventListener('pageshow', () => {
+window.addEventListener('pageshow', event => {
+  if (event.persisted === false && beneficiaryRaw && !beneficiaryError) return;
   if (beneficiaryError) beneficiaryRaw = undefined;
-  refreshDefenseNotes();
+  syncDefenseNotes();
 });
 
 function controlTimeDetails(result: TeamResult): string {
@@ -1001,10 +1007,14 @@ function bindResultCard(card: HTMLElement, index: number) {
     writeText(multiplier, asPercent(result.totalDamageMultiplier));
     writeText(explanation, `傷害是原本的 ${result.totalDamageMultiplier.toFixed(2)} 倍`);
     metrics.forEach(([, format], i) => writeText(values[i], format(result)));
-    control(result);
-    calculation(result);
+    control.update(result);
+    calculation.update(result);
   }
-  return { update, updateNote, hasDefense: () => Boolean(current.defenseIgnoreAdditive) };
+  function captureDisclosures() {
+    control.capture();
+    calculation.capture();
+  }
+  return { update, updateNote, captureDisclosures, hasDefense: () => Boolean(current.defenseIgnoreAdditive) };
 }
 
 let cards: ReturnType<typeof bindResultCard>[] = [];
@@ -1069,12 +1079,11 @@ function updateResults(): void {
 
 async function start(): Promise<void> {
   catalog = await loadCoreCatalog(new URL("data/", document.baseURI));
-  for (const definition of catalog.effectTypes) effectDefinitions.set(definition.key, definition);
-  for (const option of catalog.loadoutOptions) loadoutOptions.set(option.id, option);
   migrateStoredBossDefense();
   initializeTeamSettings();
   restoreDisclosures();
   mountSimulator();
+  window.addEventListener('pagehide', persistDisclosures);
 }
 
 start().catch((error: unknown) => {

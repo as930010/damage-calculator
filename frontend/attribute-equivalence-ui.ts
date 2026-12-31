@@ -24,8 +24,7 @@ const readSignedDelta = (value: string) => {
   const number = Number(trimmed);
   return Number.isFinite(number) && Math.abs(number) <= MAX_INPUT ? number : null;
 };
-const damageFormatter = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 3 });
-const combinedGainFormatter = new Intl.NumberFormat('zh-TW', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+type ComparisonFormats = { damage: Intl.NumberFormat; gain: Intl.NumberFormat };
 
 /** Validate edits before insertion; retain a fallback for autofill and IME commits. */
 export function bindDecimalInput(input: HTMLInputElement, allowNegative: boolean, onInput: () => void, strict = false) {
@@ -75,7 +74,7 @@ type ComparisonDraft = {
 };
 
 /** Keep controls stable during edits. Only the draft survives closing the panel. */
-export function createAttributeEquivalencePanel(metadata: readonly AttributeMetadata[]) {
+export function createAttributeEquivalencePanel(metadata: readonly AttributeMetadata[], formats: ComparisonFormats) {
   const root = document.createElement('details');
   root.className = 'attribute-equivalence-panel';
   root.dataset.disclosureKey = 'attribute-equivalence';
@@ -88,7 +87,7 @@ export function createAttributeEquivalencePanel(metadata: readonly AttributeMeta
   let input: LoadoutCalculationInput | undefined;
   let result: LoadoutCalculationResult | undefined;
   const refresh = () => {
-    controls ??= mountComparison(root, metadata, draft);
+    controls ??= mountComparison(root, metadata, formats, draft);
     controls.update(input, result);
   };
   root.addEventListener('toggle', () => {
@@ -109,7 +108,7 @@ export function createAttributeEquivalencePanel(metadata: readonly AttributeMeta
   };
 }
 
-function mountComparison(root: HTMLDetailsElement, metadata: readonly AttributeMetadata[], saved?: ComparisonDraft) {
+function mountComparison(root: HTMLDetailsElement, metadata: readonly AttributeMetadata[], formats: ComparisonFormats, saved?: ComparisonDraft) {
   const attributes = comparableAttributes(metadata);
   const content = document.createElement('div');
   content.className = 'attribute-equivalence-content';
@@ -174,10 +173,10 @@ function mountComparison(root: HTMLDetailsElement, metadata: readonly AttributeM
     const comparison = valid && latestInput && latestResult
       ? calculateCombinedAttributeChange(latestInput, latestResult, deltas) : null;
     const baseDamage = latestResult?.finalDamage.finalDamage;
-    resultValues.get('base')!.textContent = baseDamage !== undefined && Number.isFinite(baseDamage) ? damageFormatter.format(baseDamage) : '—';
-    resultValues.get('simulated')!.textContent = comparison ? damageFormatter.format(comparison.simulatedDamage) : '—';
+    resultValues.get('base')!.textContent = baseDamage !== undefined && Number.isFinite(baseDamage) ? formats.damage.format(baseDamage) : '—';
+    resultValues.get('simulated')!.textContent = comparison ? formats.damage.format(comparison.simulatedDamage) : '—';
     const gain = resultValues.get('gain')!;
-    gain.textContent = comparison ? comparison.gainPct === 0 ? '0%' : `${combinedGainFormatter.format(comparison.gainPct)}%` : '—';
+    gain.textContent = comparison ? comparison.gainPct === 0 ? '0%' : `${formats.gain.format(comparison.gainPct)}%` : '—';
     gain.classList.toggle('gain-positive', Boolean(comparison && comparison.gainPct > 0));
     gain.classList.toggle('gain-negative', Boolean(comparison && comparison.gainPct < 0));
     combinedStatus.textContent = !latestInput || !latestResult ? '請先完成可計算傷害的配裝。'

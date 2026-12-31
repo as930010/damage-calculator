@@ -2,7 +2,13 @@
   const preferences = document.siteThemePreferences;
   const pending = document.querySelector('link[data-theme-style][media="not all"]');
   if (pending && !preferences?.styleFailed) {
-    pending.addEventListener('load', mountThemePicker, { once: true });
+    const finish = () => {
+      pending.removeEventListener('load', finish);
+      pending.removeEventListener('error', finish);
+      mountThemePicker();
+    };
+    pending.addEventListener('load', finish);
+    pending.addEventListener('error', finish);
     return;
   }
   delete document.siteThemePreferences;
@@ -29,24 +35,27 @@
   popover.setAttribute('aria-label', '選擇主題');
   document.body.append(popover);
 
-  const updateSelection = () => {
-    if (!popover.firstElementChild) return;
-    const applied = preferences.selected;
-    for (const card of popover.querySelectorAll('.theme-card')) {
-      const active = card.dataset.theme === applied;
-      card.classList.toggle('is-selected', active);
-      card.setAttribute('aria-pressed', String(active));
-      card.setAttribute('aria-label', `${themes.find(theme => theme.id === card.dataset.theme).name}${active ? '，目前使用中' : ''}`);
-    }
-    popover.querySelector('.theme-applied-label').textContent = `目前使用：${themes.find(theme => theme.id === applied).name}`;
+  const markCard = (card, name, active) => {
+    card.classList.toggle('is-selected', active);
+    card.setAttribute('aria-pressed', String(active));
+    card.setAttribute('aria-label', active ? name + '，目前使用中' : name);
   };
   preferences.onChange = () => {
-    const { selected: value, persistence } = preferences;
-    trigger.dataset.theme = value;
-    trigger.setAttribute('aria-label', `主題：${themes.find(theme => theme.id === value).name}，開啟主題選擇`);
+    const { current: { id: value, name }, persistence } = preferences;
+    if (trigger.dataset.theme !== value) {
+      trigger.dataset.theme = value;
+      trigger.setAttribute('aria-label', `主題：${name}，開啟主題選擇`);
+      // 選單展開時只切換原本與新選取的兩張卡片。
+      if (popover.firstElementChild) {
+        const previous = popover.querySelector('.theme-card.is-selected');
+        markCard(previous, previous.querySelector('.theme-card-name').textContent, false);
+        markCard(popover.querySelector(`.theme-card[data-theme="${value}"]`), name, true);
+        popover.querySelector('.theme-applied-label').textContent = `目前使用：${name}`;
+      }
+    }
+    if (trigger.dataset.preferenceStorage === persistence) return;
     trigger.dataset.preferenceStorage = persistence;
     trigger.title = persistence === 'local' ? '' : persistence === 'session' ? '主題僅於此工作階段保存' : '主題僅於此頁面使用';
-    updateSelection();
   };
   preferences.onChange();
 
@@ -89,19 +98,25 @@
         <section class="theme-group" aria-labelledby="theme-basic-heading"><h3 id="theme-basic-heading">基本</h3><div class="theme-card-grid theme-card-grid-basic"></div></section>
         <section class="theme-group" aria-labelledby="theme-palette-heading"><h3 id="theme-palette-heading">配色</h3><div class="theme-card-grid theme-card-grid-palette"></div></section>
       </div>`;
+    const grids = {
+      basic: popover.querySelector('.theme-card-grid-basic'),
+      palette: popover.querySelector('.theme-card-grid-palette'),
+    };
+    // 同一輪展開只解析一次卡片結構，收合後不保留節點。
+    const template = document.createElement('button');
+    template.type = 'button';
+    template.innerHTML = '<span class="theme-card-art" aria-hidden="true"></span><span class="theme-card-name"></span><span class="theme-card-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg></span>';
     for (const theme of themes) {
-      const card = document.createElement('button');
-      card.type = 'button';
+      const card = template.cloneNode(true);
       card.className = `theme-card theme-card-${theme.id}`;
       card.dataset.theme = theme.id;
-      card.innerHTML = `<span class="theme-card-art" aria-hidden="true"></span><span class="theme-card-name"></span><span class="theme-card-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg></span>`;
       card.querySelector('.theme-card-name').textContent = theme.name;
-      popover.querySelector(`.theme-card-grid-${theme.group}`).append(card);
+      const active = theme === preferences.current;
+      markCard(card, theme.name, active);
+      if (active) popover.querySelector('.theme-applied-label').textContent = `目前使用：${theme.name}`;
+      grids[theme.group].append(card);
     }
-    for (const section of popover.querySelectorAll('.theme-group')) {
-      if (!section.querySelector('.theme-card')) section.remove();
-    }
-    updateSelection();
+    for (const grid of Object.values(grids)) if (!grid.firstElementChild) grid.parentElement.remove();
   });
   popover.addEventListener('click', event => {
     if (event.target.closest('.theme-popover-close')) return close(true);

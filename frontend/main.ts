@@ -18,7 +18,7 @@ import { attributeLabel } from './attribute-label.ts';
 import { normalizeTransformationValues, transformationRolls, UNRELATED_TRANSFORMATION } from '../calculation/transformation-selections.ts';
 import { availableWeaponEngravingEffects, clearInvalidWeaponEngravingFields, weaponEngravingEffect, weaponEngravingSlots, weaponEngravingValueLabel } from '../calculation/weapon-engravings.ts';
 import { abyssWeapon, defaultWeapon, selectedWeapon, selectedWeaponGrowth, weaponTypeField } from '../calculation/weapon-types.ts';
-import { createResultCardsView, renderDamageFormula, updateBattleFormula, type StatCardContent } from './result-cards-view.ts';
+import { createResultCardsView, createDamageFormula, type StatCardContent } from './result-cards-view.ts';
 import { sourceLabel as resolveSourceLabel } from './source-labels.ts';
 import { createScoreSummary, renderEquipmentDamageSummary, renderFinalDamageNumber, updateDamageNumber } from './damage-summary-view.ts';
 import { initializeSkillSelections } from '../features/buff-simulator/calculation/class-skill-definitions.ts';
@@ -33,6 +33,7 @@ import { normalizeOptionalEffectValues, normalizeEquipmentEdit, isUnrelatedEffec
 import { equipmentDefenseRates, evaluateLoadout as evaluateLoadoutBase, projectDamage as projectDamageBase } from './projection.ts';
 import { updateLoadoutDefense } from '../calculation/loadout-engine.ts';
 import { createBattleDefenseStore } from './battle-defense-state.ts';
+import { refreshWhenVisible } from '../features/buff-simulator/frontend/storage-keys.ts';
 import { createBattleDefenseEditor } from './battle-defense-ui.ts';
 import { createBaselineEvaluationCache } from './baseline-evaluation.ts';
 import { createAttributeEquivalencePanel } from './attribute-equivalence-ui.ts';
@@ -49,12 +50,15 @@ import { resolveUnsignedInteger, sanitizeUnsignedInteger } from './direct-input.
 import { configurationStatesEqual, historyShortcutAction, LoadoutHistory, sealBaseline } from './history.ts';
 import { takeIceOptimizerHandoff, type IceOptimizerHandoff } from './ice-optimizer-handoff.ts';
 
-const visibleNumberFormatter = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 3 });
-const twoDecimalFormatter = new Intl.NumberFormat('zh-TW', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-
 async function start() {
-  const data = await loadGameData();
+  const sampleId = new URLSearchParams(location.search).get('sample');
+  if (sampleId !== null && !/^[a-z0-9-]+$/.test(sampleId)) throw new RangeError('驗算範例名稱無效。');
+  const sampleMode = sampleId !== null;
+  const [data, sample] = sampleMode
+    ? await Promise.all([loadGameData(), readJson<LoadoutState>(`examples/${sampleId}.json`)])
+    : [await loadGameData()] as const;
+  const visibleNumberFormatter = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 3 });
+  const twoDecimalFormatter = new Intl.NumberFormat('zh-TW', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const battleDefense = createBattleDefenseStore(window);
   const evaluateLoadout = (game: typeof data, loadout: LoadoutState, rates = true, input = false, reuseEquipment = false) =>
     evaluateLoadoutBase(game, loadout, rates, input, battleDefense.rate, battleDefense.defenseIgnoreAdditive,
@@ -65,16 +69,12 @@ async function start() {
   const calculationDataRevision = Symbol('loaded-game-data');
   const catalogIndex = createCatalogIndexScope().get(data, calculationDataRevision);
   const spiritClassInput = classCodeInput(catalogIndex.spiritClassCodes);
-  const renderResultCards = createResultCardsView(data, visibleNumberFormatter, catalogIndex.classById, calculationIssue);
   const baselineEvaluationCache = createBaselineEvaluationCache();
-  const sampleId = new URLSearchParams(location.search).get('sample');
-  if (sampleId !== null && !/^[a-z0-9-]+$/.test(sampleId)) throw new RangeError('驗算範例名稱無效。');
-  const sampleMode = sampleId !== null;
   const profileDraft = new ProfileDraft(undefined, sampleMode);
   let refreshProfiles = () => {};
   const savedLoadoutAtStartup = profileDraft.loadoutRaw;
   const initialState = sampleMode
-    ? parseStateValue(await readJson<LoadoutState>(`examples/${sampleId}.json`))
+    ? parseStateValue(sample)
     : readState(catalogIndex.activeClasses[0]?.id ?? 'DaB', savedLoadoutAtStartup);
   if (!initialState) throw Error('範例配裝格式無效。');
   const state = sampleMode ? upgradeCatalogState(initialState, 'in-place') : initialState;
@@ -101,7 +101,7 @@ async function start() {
   const startupInvalidAccessoryAppraisalFields = clearInvalidAccessoryAppraisals(state);
   const clearDuplicateTransformationChoices = (target: LoadoutState) => normalization.clearDuplicateTransformationChoices(data, target);
   const startupDuplicateTransformationFields = clearDuplicateTransformationChoices(state);
-  const startupTransformationValues = normalizeTransformationValues(data.transformations, state.values);
+  const startupTransformationValues = normalizeTransformationValues(data.transformations, state.values, catalogIndex.transformationRules);
   const clearDuplicateNephronTransformationChoices = (target: LoadoutState) => normalization.clearDuplicateNephronTransformationChoices(data, target);
   const startupDuplicateNephronTransformationFields = clearDuplicateNephronTransformationChoices(state);
   const startupDuplicateNephronMagazineFields = normalizeNephronMagazineSelections(state.values, catalogIndex);
@@ -191,15 +191,23 @@ async function start() {
   app.replaceChildren(workbench);
   const disclosurePreferences = createDisclosurePreferences(document);
   const comparisonLabel = document.getElementById('comparison-label')!;
-  const defenseEditor = createBattleDefenseEditor(battleDefense, new URL('./buff-simulator/', document.baseURI));
+  const defenseEditor = createBattleDefenseEditor(battleDefense, new URL('./buff-simulator/', document.baseURI),
+    disclosurePreferences.preferredOpen);
   defenseEditor.root.id = 'battle-defense-context';
   const battlePanel = app.querySelector<HTMLElement>('.battle-panel')!;
   battlePanel.after(defenseEditor.root);
   const saveStatus = battlePanel.querySelector<HTMLElement>('#save-status')!;
   const transferStatus = battlePanel.querySelector<HTMLElement>('#transfer-status')!;
-  defenseEditor.root.open = disclosurePreferences.preferredOpen('battle-defense-context', false);
-  battleDefense.subscribeCalculation(() => renderResults('defense'));
-  const attributeEquivalence = createAttributeEquivalencePanel(data.attributes.attributes);
+  battleDefense.subscribeCalculation(refreshWhenVisible(() => {
+    // 設定持續同步，但切回分頁時只需計算與畫面不同的最終數值。
+    const shown = battleSource?.comparisonInput;
+    if (shown && (shown.externalDefenseBreakRate ?? 0) === battleDefense.rate
+      && (shown.defenseIgnoreAdditive ?? 0) === battleDefense.defenseIgnoreAdditive) return;
+    renderResults('defense');
+  }));
+  const attributeEquivalence = createAttributeEquivalencePanel(data.attributes.attributes, {
+    damage: visibleNumberFormatter, gain: twoDecimalFormatter,
+  });
   const resultsDisclosure = app.querySelector<HTMLDetailsElement>('.results-panel')!;
   resultsDisclosure.after(attributeEquivalence.root);
   const benefitShortcut = app.querySelector<HTMLButtonElement>('.benefit-shortcut')!;
@@ -635,7 +643,7 @@ async function start() {
       state.values[fieldId] = value;
       if (weaponEngravingSlots.some(slot => slot.effectField === fieldId)) clearInvalidWeaponEngravingFields(state.values);
       if (transformSlot) {
-        const cleaned = normalizeTransformationValues(data.transformations, state.values);
+        const cleaned = normalizeTransformationValues(data.transformations, state.values, catalogIndex.transformationRules);
         if (cleaned.messages.length) transferStatus.textContent = cleaned.messages.join(' ');
       }
       for (const armor of data.nephronArmor.fields) {
@@ -1352,7 +1360,7 @@ async function start() {
       }
       const configured = slot.selectionField ? val(slot.selectionField) : slot.weapon ? val('Weapon.ENHC') : slot.innerwearId ? val(data.innerwear.slots.find(s => s.id === slot.innerwearId)!.enhancementField) : '';
       const isIceEquipment = slot.group === 'leftIce' || slot.group === 'rightIce' || slot.group === 'iceWeapon';
-      const entry = slot.selectionField ? identity.fields.get(slot.selectionField)?.get(configured) : undefined;
+      const entry = slot.selectionField ? catalogIndex.equipmentEntry(slot.selectionField, configured) : undefined;
       const series = identity.series.get(entry?.item?.seriesId ?? '');
       const item = slot.weapon ? catalogLabel(data, weaponTypeField, selectedWeapon(state.values)) : entry?.label ?? '';
       const selectedItemName = isIceEquipment ? series?.abbreviation === 'full' ? item : series?.abbreviation === 'suffix' ? item.slice(-2) : item.slice(0, 2) : '';
@@ -1360,7 +1368,7 @@ async function start() {
       view.badge = rightIceEffectIndex;
       const rightIceSetHint = rightIceEffectIndex ? `；屬於套效 ${rightIceEffectIndex}` : '';
       const inactive = !!slot.enabledBy && !alternateLowerwearAvailable();
-      const progress = inactive ? 'empty' : equipmentProgress(slot, state, catalogIndex);
+      const progress = inactive ? 'empty' : equipmentProgress(slot, state, catalogIndex, entry);
       const pressed = !selectedBeastSlotId && selected.id === slot.id;
       toggleClass(button, 'inactive', inactive);
       toggleClass(button, 'right-ice-effect-1', rightIceEffectIndex === 1);
@@ -1635,7 +1643,7 @@ async function start() {
           availableOptions.push({ value: UNRELATED_TRANSFORMATION, label: UNRELATED_TRANSFORMATION });
           field(transformationGrid, `變換 ${i + 1}`, slot.choiceField, availableOptions, true);
           const unrelated = val(slot.choiceField) === UNRELATED_TRANSFORMATION;
-          const rule = data.transformations.rules.find(rule => rule.choice === val(slot.choiceField));
+          const rule = catalogIndex.transformationRules.get(val(slot.choiceField));
           const choices = rule ? transformationRolls(rule).map(roll => ({
             value: String(roll / rule.valueMultiplier), label: String(roll) + (rule.valueMultiplier === 1 ? ' 級' : '%'),
           })) : [];
@@ -1682,23 +1690,41 @@ async function start() {
     }
   }
   const inspection = document.querySelector<HTMLDetailsElement>('.calculation-inspection-panel')!;
-  const openInspection = () => { resultsDisclosure.open = true; inspection.open = true; };
+  const openInspection = () => {
+    resultsDisclosure.open = true;
+    inspection.open = true;
+    // 先補上驗算區上方的卡片，讓瀏覽器能定位到正確的錨點。
+    syncResultsVisibility();
+  };
   app.querySelector('a[href="#damage-detail-heading"]')!.addEventListener('click', openInspection);
   const comparison = inspection.querySelector<HTMLElement>('#calculation-comparison')!;
-  // Keep the small numeric snapshot, not two hidden tables or the whole evaluation.
-  let comparisonRows: ReturnType<typeof compareLoadoutResults> | undefined;
-  function displayComparison() {
-    if (!comparisonRows) return;
-    writeHtml(comparison, inspection.open ? renderCalculationComparisonHtml(
-      comparisonRows, catalogIndex.classById(state.Job)?.attackType, visibleNumberFormatter,
-    ) : '', true);
+  const inspectionVisible = () => resultsDisclosure.open && inspection.open;
+  const formula = createDamageFormula(document.getElementById('calculation-details')!, sourceLabel, visibleNumberFormatter,
+    disclosurePreferences.preferredOpen('formula-detail', false), inspectionVisible);
+  // 直接使用目前配裝與基準快取已有的結果，驗算展開才逐項比對。
+  type DamageResult = ReturnType<typeof projectDamage>['result'];
+  function displayComparison(current: DamageResult, reference: DamageResult) {
+    if (!inspectionVisible()) {
+      if (comparison.hasChildNodes()) writeHtml(comparison, '');
+      return;
+    }
+    writeHtml(comparison, renderCalculationComparisonHtml(compareLoadoutResults(current, reference),
+      catalogIndex.classById(state.Job)?.attackType, visibleNumberFormatter), true);
   }
-  inspection.addEventListener('toggle', displayComparison);
+  function syncInspection() {
+    formula.syncVisibility();
+    const current = battleSource?.damage?.result;
+    const reference = cardReference?.damage?.result;
+    if (current && reference && inspectionVisible() !== comparison.hasChildNodes()) {
+      displayComparison(current, reference);
+    }
+  }
+  inspection.addEventListener('toggle', syncInspection);
+  resultsDisclosure.addEventListener('toggle', syncResultsVisibility);
   function renderCalculationComparison(
-    currentResult: ReturnType<typeof projectDamage>['result'] | undefined,
-    baselineResult: ReturnType<typeof projectDamage>['result'] | undefined,
+    currentResult: DamageResult | undefined,
+    baselineResult: DamageResult | undefined,
   ) {
-    comparisonRows = undefined;
     if (!currentResult) {
       writeHtml(comparison, '<p>目前配裝的輸入尚未完成或無法計算，修正後即可與比較基準對照。</p>', true);
       return;
@@ -1707,20 +1733,50 @@ async function start() {
       writeHtml(comparison, `<p>${baseline ? '已設定的比較基準目前無法計算，請重新設定基準。' : '先點選「設為比較基準」保存目前配置，表格就會比較基準與目前配裝。'}</p>`, true);
       return;
     }
-    comparisonRows = compareLoadoutResults(currentResult, baselineResult);
-    displayComparison();
+    displayComparison(currentResult, baselineResult);
   }
   const statsTarget = resultsDisclosure.querySelector<HTMLElement>('#results')!;
   const equipmentDamageSummary = document.getElementById('equipment-damage-summary')!;
   const updateScore = createScoreSummary(damageToolbar, data.colorSetEffects, visibleNumberFormatter, twoDecimalFormatter, writeHtml);
   const damageTarget = document.getElementById('damage-result')!;
-  const calculationDetailsTarget = document.getElementById('calculation-details')!;
   // 評分只顯示在工具列，驗算一律讀原配置的傷害。
   let damageNumbers: { summary: Element; final: Element } | undefined;
   const cardContents = new Map<string, StatCardContent>();
   const cardList = { layout: [] as string[] };
   type CardView = { card: HTMLDetailsElement; summary: Element; body: Element };
   const cardViews = new Map<string, CardView>();
+  type Evaluation = ReturnType<typeof evaluateLoadoutBase>;
+  let cardResult: Evaluation | undefined;
+  let cardReference: Evaluation | null = null;
+  let renderResultCards: ReturnType<typeof createResultCardsView> | undefined;
+  function clearCardViews() {
+    for (const [key, { card }] of cardViews) {
+      // 快速收合時，子卡片的 toggle 事件可能還沒送出。
+      if (card.open !== disclosurePreferences.preferredOpen(key, false)) disclosurePreferences.remember(card);
+    }
+    cardViews.clear();
+  }
+  function releaseCards() {
+    clearCardViews();
+    cardContents.clear();
+    cardList.layout = [];
+    renderResultCards = undefined;
+    statsTarget.replaceChildren();
+    renderedHtml.delete(statsTarget);
+  }
+  function showCards(current: Evaluation) {
+    renderResultCards ??= createResultCardsView(data, visibleNumberFormatter, catalogIndex.classById, calculationIssue);
+    cardContents.clear();
+    syncCards(renderResultCards(state, baseline, current, cardReference, cardContents, cardList));
+  }
+  function syncResultsVisibility() {
+    if (!resultsDisclosure.open) {
+      if (cardViews.size) releaseCards();
+    } else if (!cardViews.size && cardResult) {
+      showCards(cardResult);
+    }
+    syncInspection();
+  }
   function syncCardDetails({ card, body }: CardView, content: StatCardContent) {
     if (card.open) writeHtml(body, content.body());
     else if (body.hasChildNodes()) writeHtml(body, '');
@@ -1728,7 +1784,7 @@ async function start() {
   function syncCard(key: string, view: CardView) {
     const content = cardContents.get(key)!;
     writeHtml(view.summary, content.summary);
-    if (view.card.open) syncCardDetails(view, content);
+    syncCardDetails(view, content);
   }
   function syncCards(html: string) {
     // 選項改變時沿用已掛載的卡片。待補輸入與可計算狀態切換後才需要重新定位。
@@ -1736,27 +1792,33 @@ async function start() {
       for (const [key, view] of cardViews) syncCard(key, view);
       return;
     }
-    cardViews.clear();
-    writeHtml(statsTarget, html, true);
+    clearCardViews();
+    // 建立索引時一併恢復展開偏好，避免反覆掃描整份清單。
+    statsTarget.innerHTML = html;
     renderedHtml.delete(statsTarget);
     for (const card of statsTarget.querySelectorAll<HTMLDetailsElement>('details[data-disclosure-key]')) {
-      const key = card.dataset.disclosureKey!;
+      const key = card.getAttribute('data-disclosure-key')!;
       const content = cardContents.get(key)!;
       const view = { card, summary: card.firstElementChild!, body: card.lastElementChild! };
       cardViews.set(key, view);
       renderedHtml.set(view.summary, content.summary);
-      if (card.open) syncCardDetails(view, content);
+      if (disclosurePreferences.preferredOpen(key, false)) {
+        card.open = true;
+        syncCardDetails(view, content);
+      }
     }
   }
   statsTarget.addEventListener('toggle', event => {
-    if (!(event.target instanceof HTMLDetailsElement)) return;
+    if (!resultsDisclosure.open || !(event.target instanceof HTMLDetailsElement)) return;
     const key = event.target.dataset.disclosureKey ?? '';
     const view = cardViews.get(key);
-    if (view?.card === event.target) syncCardDetails(view, cardContents.get(key)!);
+    // 恢復偏好或更新數值時，明細可能已經在原生 toggle 送達前完成同步。
+    if (view?.card === event.target && view.card.open !== view.body.hasChildNodes()) {
+      syncCardDetails(view, cardContents.get(key)!);
+    }
   }, true);
   // Only the stage, skill weighting and external defense controls can reuse equipment.
-  let battleSource: ReturnType<typeof evaluateLoadoutBase> | undefined;
-  let hadBaselineDamage = false;
+  let battleSource: Evaluation | undefined;
   function updateDefense() {
     const previous = battleSource;
     if (!previous?.damage || !previous.comparisonInput
@@ -1773,7 +1835,6 @@ async function start() {
   function renderResults(change: 'full' | 'defense' | 'battle' = 'full') {
     const target = statsTarget;
     const previous = battleSource?.damage?.result;
-    const hadContext = !!previous?.finalDamage.defenseContext;
     const currentEvaluation = (change === 'defense' ? updateDefense() : undefined)
       ?? evaluateLoadout(data, state, true, true, change === 'battle');
     battleSource = undefined;
@@ -1806,18 +1867,24 @@ async function start() {
     }
     try {
       if (!currentEvaluation.attributes) throw currentEvaluation.attributeError;
-      const before = baselineAttributes;
-      if (!updated || hadBaselineDamage !== !!baselineDamage) {
-        const label = before ? '' : baseline ? '比較基準已不適用目前資料，請重新設定' : '可儲存目前配置作為比較基準';
+      const fullRefresh = !updated || !!cardReference?.damage !== !!baselineDamage;
+      // 收合時只沿用最新結果。保留計算所需的輸入，不讓卡片持有多餘的準備資料。
+      cardResult = { ...currentEvaluation, comparisonPreparation: undefined };
+      cardReference = baselineEvaluation;
+      if (fullRefresh) {
+        const label = baselineAttributes ? '' : baseline ? '比較基準已不適用目前資料，請重新設定' : '可儲存目前配置作為比較基準';
         if (comparisonLabel.textContent !== label) comparisonLabel.textContent = label;
-        cardContents.clear();
-        syncCards(renderResultCards(state, baseline, currentEvaluation, baselineEvaluation, cardContents, cardList));
+      }
+      if (!resultsDisclosure.open) {
+        if (cardViews.size) releaseCards();
+        else if (statsTarget.hasChildNodes()) writeHtml(statsTarget, '');
+      } else if (fullRefresh || !renderResultCards) {
+        showCards(cardResult);
       } else if (updated.result.combatRates !== previous?.combatRates) {
         const key = 'combat:critRate';
-        renderResultCards(state, baseline, currentEvaluation, baselineEvaluation, cardContents, { only: key });
+        renderResultCards(state, baseline, cardResult, cardReference, cardContents, { only: key });
         syncCard(key, cardViews.get(key)!);
       }
-      hadBaselineDamage = !!baselineDamage;
       try {
         if (!currentDamage) throw damageCalculationError;
         const { result } = currentDamage;
@@ -1829,29 +1896,22 @@ async function start() {
               final: damageTarget.querySelector('.final-damage .damage-integer')! };
           }
         }
-        const formula = calculationDetailsTarget.querySelector<HTMLDetailsElement>('.formula-detail');
-        const shareChanged = result.finalDamage.skillDamageWeighting.transcendenceSharePct
-          !== previous?.finalDamage.skillDamageWeighting.transcendenceSharePct;
-        if (updated && formula && updateBattleFormula(formula, result, visibleNumberFormatter, hadContext, shareChanged)) {
-          renderedHtml.delete(calculationDetailsTarget);
-        } else {
-          writeHtml(calculationDetailsTarget, renderDamageFormula(result, sourceLabel, formula?.open ?? false, visibleNumberFormatter), true);
-        }
-        battleSource = { ...currentEvaluation, comparisonPreparation: undefined };
+        formula.update(result, !!updated);
+        battleSource = cardResult;
       } catch (error) {
         damageNumbers = undefined;
         writeHtml(damageTarget, `<p class="input-warning">尚未計算：${h(calculationIssue(error))}請完成後再試。</p>`, true);
-        renderedHtml.delete(calculationDetailsTarget); calculationDetailsTarget.replaceChildren();
+        formula.update();
       }
     } catch (error) {
       damageNumbers = undefined;
-      cardContents.clear();
-      cardList.layout = [];
-      cardViews.clear();
+      cardResult = undefined;
+      cardReference = null;
+      if (renderResultCards) releaseCards();
       const message = h(calculationIssue(error));
       writeHtml(target, `<p class="input-warning" role="status">${message}</p>`, true);
       writeHtml(damageTarget, `<p class="input-warning">尚未計算：${message}</p>`);
-      renderedHtml.delete(calculationDetailsTarget); calculationDetailsTarget.replaceChildren();
+      formula.update();
     }
   }
   let classPickerControl: HTMLElement | undefined;
@@ -2167,7 +2227,10 @@ async function start() {
   });
   refreshHistoryControls();
   refreshSlots(); renderInspector(); renderTitleInput(); renderBeastAccessories(); renderMasterBeastColorSelector();
-  syncGlobalInputs(); syncWeaponStones(); renderRightIceSetSelectors(); renderResults(); refreshHistoryControls();
+  syncGlobalInputs(); syncWeaponStones(); renderRightIceSetSelectors();
+  // 先恢復整區偏好，屬性卡片由首次繪製時自行套用，收合時不建立。
+  disclosurePreferences.restore(document);
+  renderResults(); refreshHistoryControls();
   if (optimizerApplied) {
     history.record(state);
     const stored = saveState(state);
@@ -2178,7 +2241,6 @@ async function start() {
   } else if (optimizerApplyMessage) {
     saveStatus.textContent = optimizerApplyMessage;
   }
-  disclosurePreferences.restore(document);
   if (location.hash === '#damage-detail-heading') openInspection();
 }
 start().catch(error => { document.querySelector('#app')!.innerHTML = `<section class="error-card"><h1>無法載入工具</h1><p>${h(error instanceof Error ? error.message : error)}</p></section>`; });

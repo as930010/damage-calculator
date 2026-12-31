@@ -174,7 +174,9 @@ function buildIndex(data: IdentityData) {
         || registered.application !== mapping.application) return undefined;
     return byField.get(mapping.selectionField)!();
   }
-  const itemForField = (field: string, id: string) => equipmentEntries(field)?.get(id)?.item;
+  // 空欄位沒有裝備，不需要先替整個部位建立選項。
+  const equipmentEntry = (field: string, id: string) => id ? equipmentEntries(field)?.get(id) ?? null : null;
+  const itemForField = (field: string, id: string) => equipmentEntry(field, id)?.item;
   const accessoryFields = data.mapping.selections.filter(row => row.catalogFile.endsWith('accessories.json'))
     .map(row => row.selectionField);
   const rightIceSelections = rightIceMappings(data);
@@ -183,7 +185,7 @@ function buildIndex(data: IdentityData) {
     fields: rightIceSelections.map(({ selectionField }) => ({ field: selectionField, items: fields.get(selectionField)! })),
     effects: new Map(data.rightIceSets.effects.map(effect => [effect.id, effect])),
   }));
-  return { fields, series, equipment, itemForField, accessoryFields, rightIceSelections, rightIce,
+  return { fields, series, equipment, equipmentEntry, itemForField, accessoryFields, rightIceSelections, rightIce,
     get mappings() { return mappings(); } };
 }
 
@@ -201,8 +203,9 @@ export function assertCatalogSelections(data: IdentityData, values: Readonly<Rec
   const {fields} = catalogIdentity(data);
   for (const field of Object.keys(values)) {
     const id = values[field];
+    if (id === '') continue;
     const scope = fields.get(field);
-    if (scope && id !== '' && (typeof id !== 'string' || !scope.has(id))) {
+    if (scope && (typeof id !== 'string' || !scope.has(id))) {
       throw new RangeError('裝備欄位 ' + field + ' 含有無效的識別碼。');
     }
   }

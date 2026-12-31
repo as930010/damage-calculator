@@ -136,18 +136,64 @@ test('Cosmetic storage changes notify editors but not calculation consumers', ()
   } finally {store.dispose();host.close();}
 });
 
+test('本機增刪來源保留已驗證的快照與舊版欄位，跨頁資料仍完整驗證', () => {
+  const dom = new JSDOM('', { url: 'https://test.local' });
+  const host = dom.window;
+  const store = createBattleDefenseStore(host);
+  try {
+    const team = { kind: 'team', id: 'team', snapshot: testSnapshot(.2, { defenseIgnoreAdditive: .05 }) };
+    store.set({ ...store.value, mode: 'sources', sources: [team], legacyManualSources: [manualSource('old', '50')] });
+    const savedTeam = findTeamDefenseSource(store.value.sources);
+    const read = () => parseBattleDefense(host.localStorage.getItem(BATTLE_DEFENSE_KEY));
+    let calculations = 0;
+    store.subscribeCalculation(() => calculations++);
+    for (const id of ['old', 'team']) assert.throws(() => store.addManualSource(id));
+    store.addManualSource('new');
+    assert.throws(() => store.addManualSource('new'));
+    store.editField({ field: 'manualPercentage', text: '15.' });
+    assert.equal(store.error, '');
+    store.removeSource('new');
+    assert.equal(calculations, 0);
+    assert.equal(store.restoreManualSources(), 'old');
+    assert.equal(store.restoreManualSources(), undefined);
+    close(store.rate, .6);
+    assert.equal(calculations, 1);
+    assert.equal(findTeamDefenseSource(store.value.sources), savedTeam);
+    assert.deepEqual(read(), store.value);
+    store.selectMode('manual');
+    assert.equal(store.rate, null);
+    assert.equal(store.defenseIgnoreAdditive, 0);
+    store.selectMode('sources');
+    close(store.rate, .6);
+    assert.equal(store.defenseIgnoreAdditive, .05);
+    store.removeSource('team');
+    close(store.rate, .5);
+    assert.equal(store.defenseIgnoreAdditive, 0);
+    assert.deepEqual(read(), store.value);
+    host.localStorage.setItem(BATTLE_DEFENSE_KEY, JSON.stringify({ ...store.value, sources: [team, team] }));
+    host.dispatchEvent(new host.StorageEvent('storage', { key: BATTLE_DEFENSE_KEY }));
+    assert.equal(store.hasReadError, true);
+    assert.equal(store.rate, null);
+  } finally { store.dispose(); dom.window.close(); }
+});
+
 test('Repeated defense updates skip writes and notifications, but failed writes can be retried', () => {
   const host = new EventTarget();
-  let raw = null, writes = 0, renders = 0, calculations = 0, blocked = false;
+  let raw = null, reads = 0, writes = 0, renders = 0, calculations = 0, blocked = false;
   host.localStorage = {
-    getItem() { if (blocked) throw new Error('unavailable'); return raw; },
+    getItem() { reads++; if (blocked) throw new Error('unavailable'); return raw; },
     setItem(key, value) { writes++; if (blocked) throw new Error('unavailable'); raw = value; },
   };
   const store = createBattleDefenseStore(host);
   store.subscribe(() => renders++);
   store.subscribeCalculation(() => calculations++);
   const sync = () => host.dispatchEvent(Object.assign(new Event('storage'), { key: BATTLE_DEFENSE_KEY }));
+  const show = persisted => host.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }));
   try {
+    show(false);
+    assert.equal(reads, 1, '首次顯示不重讀初始化時已取得的破防設定');
+    show(true);
+    assert.equal(reads, 2, '從快取返回要重新同步');
     const draft = { ...store.value, mode:'sources', sources:[manualSource('first', '8.')] };
     store.set(draft);
     store.set(structuredClone(draft));
@@ -168,7 +214,7 @@ test('Repeated defense updates skip writes and notifications, but failed writes 
     raw = '{'; sync();
     assert.equal(store.hasReadError, true);
     assert.equal(store.rate, null);
-    raw = saved; host.dispatchEvent(new Event('pageshow'));
+    raw = saved; show(false);
     close(store.rate, .085);
     assert.equal(store.error, '');
   } finally { store.dispose(); }

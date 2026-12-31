@@ -48,7 +48,7 @@ export function snapshot(value: unknown, options: { readPreviousHeadCooldown?: b
   return checkedSnapshot(value, options.readPreviousHeadCooldown ? 'compatible' : 'current');
 }
 
-function checkedSnapshot(value: unknown, mode: 'current' | 'compatible'): LoadoutState {
+function checkedSnapshot(value: unknown, mode: 'current' | 'compatible', previousValues?: LoadoutState['values']): LoadoutState {
   const input = value as LoadoutState | null;
   if (!input?.values || Array.isArray(input.values) || typeof input.values !== 'object' || !Object.hasOwn(input, 'values')) {
     throw new ProfileError('invalid-data', '配裝必須是完整有效的 配裝狀態。');
@@ -75,7 +75,9 @@ function checkedSnapshot(value: unknown, mode: 'current' | 'compatible'): Loadou
     if (parseFieldValue(key, item, true) === null || typeof item === 'number' && !validNumber(item)) {
       throw new ProfileError('invalid-data', '配裝含無效欄位（' + key.slice(0,100) + '）。');
     }
-    values[key] = item === 0 ? 0 : item;
+    // 同一批配置常有相同的選項文字。驗證後只共用相等的純量，欄位表仍各自獨立。
+    const previous = previousValues?.[key];
+    values[key] = item === previous ? previous : item === 0 ? 0 : item;
   }
   if (mode !== 'current' && values['MasterBeast.Head.CustomAttribute'] === headCooldownStoneAttribute) {
     const roll = values['MasterBeast.Head.CustomValue'];
@@ -125,6 +127,7 @@ function validateProfileStore(data: LoadoutProfileStore, { previous }: { previou
     // Storage reads, imports and exports always validate every snapshot.
     const checked = previous && new Set(previous.profiles.flatMap(p => [p.loadout, p.baseline]));
     const profiles = [];
+    let previousValues: LoadoutState['values'] | undefined;
     for (const original of data.profiles) {
       const profile = { ...original };
       if (!profile || typeof profile.id !== 'string' || !profile.id.trim()) throw new ProfileError('invalid-data','配置 ID 無效。');
@@ -139,8 +142,11 @@ function validateProfileStore(data: LoadoutProfileStore, { previous }: { previou
         const value = profile[field];
         if (field === 'baseline' && value == null) continue;
         if (value && checked?.has(value)) continue;
-        try { profile[field] = checkedSnapshot(value, 'compatible'); }
-        catch (error) { throw new ProfileError('invalid-data','「' + name + '」的 ' + field + ' 無效。' + (error instanceof ProfileError ? error.message : '請檢查資料格式。')); }
+        try {
+          const state = checkedSnapshot(value, 'compatible', previousValues);
+          profile[field] = state;
+          previousValues = state.values;
+        } catch (error) { throw new ProfileError('invalid-data','「' + name + '」的 ' + field + ' 無效。' + (error instanceof ProfileError ? error.message : '請檢查資料格式。')); }
       }
       if (Object.keys(profile).some(key => !['id','name','loadout','baseline','createdAt','updatedAt'].includes(key))) throw Error();
       profiles.push(profile);
@@ -220,6 +226,13 @@ export class LoadoutProfiles {
   }
   getProfile(id: string): ProfileResult<SavedLoadoutProfile> {
     return this.result(() => structuredClone(this.find(this.current(), id)));
+  }
+  // 跨分頁只需知道指定配置是否一致，不必複製兩份完整配裝交給畫面。
+  hasSameProfile(id: string, other: LoadoutProfiles): boolean {
+    const a = this.state?.profiles.find(profile => profile.id === id);
+    const b = other.state?.profiles.find(profile => profile.id === id);
+    return !!a && !!b && a.updatedAt === b.updatedAt && a.name === b.name
+      && JSON.stringify(a) === JSON.stringify(b);
   }
   // The draft badge only needs two scalars. Keep both saved loadouts private.
   profileStatus(id: string, current: LoadoutState, baseline: LoadoutState | null) {

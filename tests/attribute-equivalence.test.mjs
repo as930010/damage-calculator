@@ -445,40 +445,54 @@ test('comparison inputs block letters, symbols, invalid pastes and IME commits w
 
 test('main-page disclosure choices survive reload and result rebuilding', async () => {
   const first = await uiPage();
+  const key = 'damage-calculator.disclosures.v1';
   let stored;
   try {
     const { document, Event, localStorage } = first.dom.window;
+    await new Promise(resolve => first.dom.window.setTimeout(resolve, 0));
+    assert.equal(localStorage.getItem(key), null, 'initially open panels do not trigger writes');
     const change = (selector, open) => {
       const detail = document.querySelector(selector);
       assert.ok(detail, selector);
       detail.open = open;
       detail.dispatchEvent(new Event('toggle'));
     };
+    change('#results details[data-disclosure-key="stat:bossDamagePct"]', true);
     change('.results-panel', false);
     change('.attribute-equivalence-panel', true);
     change('.weapon-magic-stone-panel', true);
-    change('#results details[data-disclosure-key="stat:bossDamagePct"]', true);
+    assert.equal(document.querySelector('#results').childElementCount, 0);
     change('#inspector details.editor-section', true);
     assert.equal(document.querySelector('.site-credits-notes').open, true);
     change('.site-credits-notes', false);
     document.querySelector('.global-source-panel:not(.weapon-magic-stone-panel)').open = true;
     first.dom.window.dispatchEvent(new Event('pagehide'));
-    stored = localStorage.getItem('damage-calculator.disclosures.v1');
+    stored = localStorage.getItem(key);
     assert.ok(stored);
+    const otherTab = JSON.stringify({ ...JSON.parse(stored), 'site-credits': true });
+    localStorage.setItem(key, otherTab);
+    first.dom.window.dispatchEvent(new Event('pagehide'));
+    assert.equal(localStorage.getItem(key), otherTab, 'an unchanged page must not overwrite a newer preference');
   } finally { first.close(); }
 
-  const next = await uiPage(stateA, stateA, { storage: { 'damage-calculator.disclosures.v1': stored } });
+  const next = await uiPage(stateA, stateA, { storage: { [key]: stored } });
   try {
     const { document } = next.dom.window;
     assert.equal(document.querySelector('.results-panel').open, false);
     assert.equal(document.querySelector('.attribute-equivalence-panel').open, true);
     assert.equal(document.querySelector('.weapon-magic-stone-panel').open, true);
     assert.equal(document.querySelector('.global-source-panel:not(.weapon-magic-stone-panel)').open, true);
-    assert.equal(document.querySelector('#results details[data-disclosure-key="stat:bossDamagePct"]').open, true);
+    assert.equal(document.querySelector('#results').childElementCount, 0);
     assert.equal(document.querySelector('#inspector details.editor-section').open, true);
     assert.equal(document.querySelector('.site-credits-notes').open, false);
     await enter(next, 'Boss防禦', '50');
-    assert.equal(document.querySelector('#results details[data-disclosure-key="stat:bossDamagePct"]').open, true);
     assert.equal(document.querySelector('.results-panel').open, false);
+    assert.equal(document.querySelector('#results').childElementCount, 0);
+    const panel = document.querySelector('.results-panel');
+    panel.open = true;
+    panel.dispatchEvent(new next.dom.window.Event('toggle'));
+    const boss = document.querySelector('#results details[data-disclosure-key="stat:bossDamagePct"]');
+    assert.equal(boss.open, true);
+    assert.ok(boss.querySelector('.stat-details').childElementCount);
   } finally { next.close(); }
 });

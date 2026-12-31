@@ -179,8 +179,8 @@ export function resultHtml(document) {
   const inspection = document.querySelector('.calculation-inspection-panel');
   inspection.open = true;
   inspection.dispatchEvent(new document.defaultView.Event('toggle'));
-  // Compare every source row against the published markup, including initially closed cards.
-  for (const card of document.querySelectorAll('#results details.stat:not([open])')) {
+  // Compare every source row and formula against the published markup, including initially closed details.
+  for (const card of document.querySelectorAll('#results details.stat:not([open]), #calculation-details details:not([open])')) {
     card.open = true;
     card.dispatchEvent(new document.defaultView.Event('toggle'));
     card.open = false;

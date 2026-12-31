@@ -1,4 +1,5 @@
 import { bossDefenseCutoff, migrateBossDefense } from '../features/buff-simulator/frontend/boss-defense-migration.ts';
+import { refreshWhenVisible } from '../features/buff-simulator/frontend/storage-keys.ts';
 import { LoadoutProfiles, exportProfileBackup, exportNamedProfile, profileBackupLimit, profilesKey,
   type ProfileResult, type SavedLoadoutProfile } from './profile-store.ts';
 import { parseArchiveJson } from './loadout-archive-format.ts';
@@ -95,11 +96,14 @@ export function mountProfileManager(options: Options) {
   function setBusy(value: boolean) {
     busy = value;
     panel.setAttribute('aria-busy', String(value));
-    updateControls(draft.profileId ?? '');
+    if (!busy && loaded) {
+      syncList();
+      refresh();
+    } else updateControls();
   }
   let managedId = '';
   const targetActions: HTMLButtonElement[] = [];
-  function updateControls(activeId: string) {
+  function updateControls() {
     const disabled = busy || readOnly || !loaded;
     panel.querySelectorAll('button').forEach(button => {
       if (button.disabled !== disabled) button.disabled = disabled;
@@ -109,8 +113,6 @@ export function mountProfileManager(options: Options) {
     mobileExport.disabled = busy;
     rescue.disabled = busy || !!rescue.hidden;
     for (const button of targetActions) button.disabled = disabled || !managedId;
-    markSelected(chips, 'profileId', activeId);
-    if (!controls.hidden) markSelected(targets, 'manageId', managedId);
   }
 
   type ChipKey = 'profileId' | 'manageId';
@@ -126,6 +128,17 @@ export function mountProfileManager(options: Options) {
 
   type ProfileLabel = Pick<SavedLoadoutProfile, 'id' | 'name'>;
   let listed: ProfileLabel[] = [];
+  function chooseProfile(this: HTMLButtonElement, event: Event) {
+    const id = this.dataset.profileId;
+    if (!id || id === draft.profileId) return;
+    return run(() => switchTo(id))(event);
+  }
+  function chooseTarget(this: HTMLButtonElement) {
+    const id = this.dataset.manageId;
+    if (!id || id === managedId) return;
+    managedId = id;
+    markSelected(targets, 'manageId', id);
+  }
   // 配置名稱可以改，按鈕以永久 ID 對應，讓沒有變動的按鈕保留焦點。
   function syncChips(list: HTMLElement, key: ChipKey) {
     const existing = new Map<string, HTMLButtonElement>();
@@ -146,10 +159,7 @@ export function mountProfileManager(options: Options) {
         chip.dataset[key] = id;
         chip.append(element('span', name, 'profile-chip-label'));
         chip.title = name;
-        chip.addEventListener('click', key === 'profileId' ? run(() => switchTo(id)) : () => {
-          managedId = id;
-          markSelected(targets, 'manageId', id);
-        });
+        chip.addEventListener('click', key === 'profileId' ? chooseProfile : chooseTarget);
       } else if (chip.title !== name) {
         chip.title = name;
         chip.firstElementChild!.textContent = name;
@@ -158,11 +168,6 @@ export function mountProfileManager(options: Options) {
       else list.insertBefore(chip, next);
     }
   }
-  const active = (source = library) => {
-    if (!draft.profileId) return undefined;
-    const result = source.getProfile(draft.profileId);
-    return result.ok ? result.value : undefined;
-  };
   const currentStatus = () => {
     if (!draft.profileId) return undefined;
     const {loadout, baseline} = working();
@@ -194,7 +199,9 @@ export function mountProfileManager(options: Options) {
     if (!listed.some(entry => entry.id === managedId)) managedId = draft.profileId ?? listed[0]?.id ?? '';
     empty.hidden = listed.length > 0;
     targetHeading.hidden = !listed.length;
-    updateControls(draft.profileId ?? '');
+    markSelected(chips, 'profileId', draft.profileId ?? '');
+    if (!controls.hidden) markSelected(targets, 'manageId', managedId);
+    updateControls();
     if (focused && focused !== document.activeElement && focused !== document.body) restoreFocus(focused);
   }
 
@@ -218,7 +225,6 @@ export function mountProfileManager(options: Options) {
     try { await action(); } catch (error) { notify(error instanceof Error ? error.message : '操作失敗；目前草稿仍保留。'); }
     finally {
       setBusy(false);
-      if (loaded) { syncList(); refresh(); }
       if (focus) restoreFocus(focus);
     }
   };
@@ -261,10 +267,11 @@ export function mountProfileManager(options: Options) {
     }
   }
   async function save(asNew = false): Promise<boolean> {
-    const w = structuredClone(working()), p = active();
+    const w = structuredClone(working());
+    const p = !asNew && listed.find(entry => entry.id === draft.profileId);
     await options.validate(w);
     checkDraftForSave();
-    if (p && !asNew) { unwrap(library.saveProfile(p.id,w.loadout,w.baseline));notify('配置已儲存。');return true; }
+    if (p) { unwrap(library.saveProfile(p.id,w.loadout,w.baseline));notify('配置已儲存。');return true; }
     let created: SavedLoadoutProfile | undefined;
     const done=await ask(asNew?'另存為新配置':'儲存命名配置','保存目前草稿與比較基準。名稱最多 40 字元。',['儲存'], '', (_choice,name)=>{
       checkDraftForSave();
@@ -275,22 +282,19 @@ export function mountProfileManager(options: Options) {
     notify('已將目前草稿另存為新配置。');return true;
   }
   async function switchTo(id: string) {
-    if (!id || id === draft.profileId) {refresh();return;}
     // Refresh is explicit after conflicts; never silently load a stale cached target.
     unwrap(library.checkCurrent());
     const target=unwrap(library.getProfile(id));await options.validate(target);
     if (hasUnsavedChanges()) {
       const choice=await ask('切換角色與配裝','目前有未儲存的草稿或比較基準；放棄後將載入目標的正式存檔。',['儲存並切換','放棄修改並切換']);
-      if (!choice) {refresh();return;}
-      if (choice==='儲存並切換' && !await save()) {refresh();return;}
+      if (!choice || choice === '儲存並切換' && !await save()) return;
     }
     // Reparse only if another tab changed the library while the dialog was open.
     const check = library.checkCurrent();
     if (!check.ok && check.error.code === 'conflict') {
       const latest = new LoadoutProfiles();
       unwrap(latest.load());
-      const fresh = latest.getProfile(id);
-      if (!fresh.ok || JSON.stringify(fresh.value) !== JSON.stringify(target)) {
+      if (!latest.hasSameProfile(id, library)) {
         enableRescue();
         throw Error('切換目標已變更。請先匯出目前草稿，再重新整理。');
       }
@@ -305,7 +309,8 @@ export function mountProfileManager(options: Options) {
     if (!controls.hidden) {
       managedId = draft.profileId ?? managedId;
       syncChips(targets, 'manageId');
-      updateControls(draft.profileId ?? '');
+      markSelected(targets, 'manageId', managedId);
+      updateControls();
       (findChip(targets, 'manageId', managedId) ?? manageToggle).focus();
     } else targets.replaceChildren();
   });
@@ -316,11 +321,15 @@ export function mountProfileManager(options: Options) {
   });
   button(actions,'儲存','profile-save',async()=>{await save();});
   button(actions,'另存為新配置','profile-save-as',async()=>{await save(true);});
-  const selected = () => unwrap(library.getProfile(managedId));
+  const selected = () => {
+    const entry = listed.find(item => item.id === managedId);
+    if (!entry) throw Error('找不到指定配置。');
+    return entry;
+  };
   targetActions.push(button(management,'重新命名','profile-rename',async()=>{
     const p=selected();await ask('重新命名配置','名稱不影響配裝、比較基準及復原歷史。',['確認'],p.name,(_c,name)=>{unwrap(library.renameProfile(p.id,name));notify('配置已重新命名。');});
   }));
-  targetActions.push(button(management,'複製','profile-duplicate',()=>{const p=unwrap(library.duplicateProfile(selected().id));notify(`已複製正式存檔為「${p.name}」，目前草稿保持不變。`);}));
+  targetActions.push(button(management,'複製','profile-duplicate',()=>{const p=unwrap(library.duplicateProfile(managedId));notify(`已複製正式存檔為「${p.name}」，目前草稿保持不變。`);}));
   targetActions.push(button(management,'刪除','profile-delete',async()=>{
     const p=selected();await ask('刪除已保存配置',`確定刪除「${p.name}」？無法直接復原。目前配置與比較基準會保留。`,['確認刪除'],undefined,()=>{
       unwrap(library.deleteProfile(p.id));
@@ -539,7 +548,6 @@ export function mountProfileManager(options: Options) {
       if (pendingImport === request) {
         pendingImport = undefined;
         setBusy(false);
-        if (loaded) { syncList(); refresh(); }
         if (document.activeElement === document.body) {
           const source = importSource === mobileImport && mobileTransferActions.hidden ? importButton : importSource;
           source.focus({preventScroll:true});
@@ -563,21 +571,32 @@ export function mountProfileManager(options: Options) {
     refresh();
   } else {
     enableRescue();
-    updateControls('');
+    updateControls();
     empty.hidden = true;
     notify(initial.error.message);
   }
+  function warnLibraryConflict() {
+    enableRescue();
+    notify('配置庫已在其他分頁更新。請先匯出目前草稿，再重新整理。');
+  }
+  const syncProfiles = refreshWhenVisible(() => {
+    const latest = new LoadoutProfiles();
+    if (busy || !latest.load().ok || (draft.profileId && !latest.hasSameProfile(draft.profileId, library))) {
+      warnLibraryConflict();
+      return;
+    }
+    library = latest;
+    loaded = true;
+    syncList();
+    refresh();
+    // 延後的清單更新不能蓋掉草稿衝突警告。
+    if (rescue.hidden) notify('已更新其他分頁保存的配置清單。');
+  });
   window.addEventListener('storage',event=>{
     if (readOnly) return;
     if(event.key===profilesKey || event.key===null) {
-      const latest = new LoadoutProfiles();
-      if (!busy && latest.load().ok && JSON.stringify(active(latest)) === JSON.stringify(active())) {
-        library = latest;
-        loaded=true; syncList(); refresh(); notify('已更新其他分頁保存的配置清單。');
-      } else {
-        enableRescue();
-        notify('配置庫已在其他分頁更新。請先匯出目前草稿，再重新整理。');
-      }
+      if (busy) warnLibraryConflict();
+      else syncProfiles();
     }
     if (affectsProfileDraft(event.key) && draft.conflicted) {
       enableRescue();

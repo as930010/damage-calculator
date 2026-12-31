@@ -29,9 +29,9 @@ export async function loadThemes(root) {
 }
 
 // The first enabled theme is the fallback.
-function createThemePreferences(themes) {
+function createThemePreferences(themes, styleUrl) {
   const key = 'damage-calculator-preview-theme';
-  const valid = value => themes.some(theme => theme.id === value);
+  const findTheme = value => value && themes.find(theme => theme.id === value);
   const requested = new URL(location.href).searchParams.get('preview-theme');
   const read = name => { try { return window[name].getItem(key); } catch { return null; } };
   const save = (value, local = read('localStorage')) => {
@@ -46,16 +46,13 @@ function createThemePreferences(themes) {
     return 'page';
   };
   const local = read('localStorage');
-  const preferred = valid(requested) ? requested : local;
-  const fallback = valid(preferred) ? preferred : read('sessionStorage');
-  const selected = valid(fallback) ? fallback : themes[0].id;
-  function applyPalette(value) {
-    const theme = themes.find(theme => theme.id === value);
+  const requestedTheme = findTheme(requested);
+  const initial = requestedTheme || findTheme(local) || findTheme(read('sessionStorage')) || themes[0];
+  function applyPalette(theme) {
     const data = document.documentElement.dataset;
-    data.siteTheme = value;
-    if (theme.group === 'palette') data.previewTheme = value;
+    data.siteTheme = theme.id;
+    if (theme.group === 'palette') data.previewTheme = theme.id;
     else delete data.previewTheme;
-    return theme;
   }
   function applySheets(value, initial = false) {
     const sheets = document.querySelectorAll('link[data-theme-sheet]');
@@ -73,7 +70,7 @@ function createThemePreferences(themes) {
     return selectedSheet;
   }
   // Listen immediately so a change in another tab during page load is preserved.
-  const state = { themes, selected, persistence: save(selected, local), select };
+  const state = { themes, current: initial, persistence: save(initial.id, local), select };
   const reveal = () => document.documentElement.removeAttribute('data-wait-theme');
   // 監聽實際樣式表，略過 head 裡同網址的預載提示。快取命中時也可能先於選單程式完成。
   function themeStyleReady(event) {
@@ -87,23 +84,37 @@ function createThemePreferences(themes) {
     delete state.onStyleReady;
   }
   function select(value, persist = true) {
-    reveal();
-    applyPalette(value);
-    applySheets(value);
-    state.selected = value;
-    state.persistence = persist ? save(value) : 'local';
+    const next = findTheme(value);
+    if (!next) return;
+    // 重選同一主題仍可重試儲存，但不必重新套用整頁樣式。
+    const persistence = persist ? save(value) : 'local';
+    if (next !== state.current) {
+      reveal();
+      applyPalette(next);
+      if (state.current.sheet || next.sheet) applySheets(value);
+      state.current = next;
+    } else if (state.persistence === persistence) return;
+    state.persistence = persistence;
     state.onChange?.();
   }
   // On parser startup the optional sheets follow the base styles. Start only
   // the selected download now, without changing its position in the cascade.
-  const href = applyPalette(selected).sheet;
+  applyPalette(initial);
+  function preloadStyle(href) {
+    const link = document.createElement('link');
+    link.rel = 'preload';
+    link.setAttribute('as', 'style');
+    link.href = href;
+    document.head.append(link);
+  }
   // 自訂配色與特效等樣式到齊再顯示，避免先閃過預設配色。
   if (document.readyState === 'loading') {
     document.addEventListener('load', themeStyleReady, true);
     document.addEventListener('error', themeStyleReady, true);
-    if (href || document.documentElement.dataset.previewTheme) document.documentElement.setAttribute('data-wait-theme', '');
+    if (initial.group === 'palette') preloadStyle(styleUrl);
+    if (initial.sheet || initial.group === 'palette') document.documentElement.setAttribute('data-wait-theme', '');
     document.addEventListener('readystatechange', () => {
-      const effect = applySheets(state.selected, true);
+      const effect = state.current.sheet && applySheets(state.current.id, true);
       function showPage() {
         if (!state.styleFailed && document.documentElement.dataset.previewTheme
           && document.querySelector('link[data-theme-style][media="not all"]')) state.onStyleReady = reveal;
@@ -114,22 +125,16 @@ function createThemePreferences(themes) {
       effect.addEventListener('error', showPage, { once: true });
     }, { once: true });
   }
-  if (href && !applySheets(selected, true)) {
-    const link = document.createElement('link');
-    link.rel = 'preload';
-    link.setAttribute('as', 'style');
-    link.href = href;
-    document.head.append(link);
-  }
-  if (!valid(requested)) addEventListener('storage', event => {
-    if (event.key !== key || !valid(event.newValue)) return;
+  if (initial.sheet && !applySheets(initial.id, true)) preloadStyle(initial.sheet);
+  if (!requestedTheme) addEventListener('storage', event => {
+    if (event.key !== key) return;
     try { if (event.storageArea !== window.localStorage) return; } catch { return; }
     select(event.newValue, false);
   });
   return state;
 }
 
-export async function themeScripts(source, themes, sheets) {
+export async function themeScripts(source, themes, sheets, styles) {
   const options = { target: 'es2022', minify: true, charset: 'utf8' };
   const bootstrap = async prefix => {
     const catalog = themes.map(({ id, name, group }) => {
@@ -137,7 +142,7 @@ export async function themeScripts(source, themes, sheets) {
       return { id, name, group, sheet: effect && prefix + effect.path };
     });
     const data = JSON.stringify(catalog).replaceAll('<', '\\u003c');
-    const init = `document.siteThemePreferences = (${createThemePreferences.toString()})(${data});`;
+    const init = `document.siteThemePreferences = (${createThemePreferences.toString()})(${data}, ${JSON.stringify(prefix + styles)});`;
     const { code } = await transform(init, options);
     return `<!-- theme-bootstrap:start --><script>${code}</script><!-- theme-bootstrap:end -->`;
   };

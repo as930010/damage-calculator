@@ -22,14 +22,13 @@ export function teamDefenseReferences(raw: string | null, catalog: CoreCatalog, 
     members: resolveSavedMembers(catalog, saved.membersByTeam[key] ?? [], mode, saved.classSkillVersionsByTeam?.[key]),
     options: resolveSavedOptions(catalog, saved.optionsByTeam[key] ?? {}),
   });
-  const { uniqueClassCodes } = catalog;
-  const optionLabels = new Map(catalog.loadoutOptions.map(option => [option.id, option.label]));
+  const { uniqueClassCodes, optionsById } = catalog;
   const reference = (target: TeamDefenseSnapshot['target'], label: string, sources: ReturnType<typeof team>) => {
     const result = calculateTeamDefense({ ...sources, uniqueClassCodes });
     return {
       target, label, rate: result.defenseBreak, defenseIgnoreAdditive: result.defenseIgnoreAdditive,
       contributions: result.defenseContributions.map(source => ({ ...source,
-        label: source.id.startsWith('loadout:') ? optionLabels.get(source.label) ?? source.label : source.label })),
+        label: source.id.startsWith('loadout:') ? optionsById.get(source.label)?.label ?? source.label : source.label })),
     };
   };
   const refs: ReturnType<typeof reference>[] = [];

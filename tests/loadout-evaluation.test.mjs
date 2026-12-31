@@ -14,6 +14,25 @@ const stateFor = id => structuredClone(scenarios.find(s => s.id === id).state);
 const aggregations = () => runtime.counts.aggregateCharacterAttributes ?? 0;
 const evaluations = () => runtime.counts.evaluateLoadout ?? 0;
 
+test('the sample and game data requests start together before either response is parsed', async () => {
+  const events = [];
+  const page = await createPage(sample, null, {
+    url: 'https://loadout.test/?sample=public-example-2026-09-28',
+    globals: { fetch: async url => {
+      const path = new URL(url, 'https://loadout.test/').pathname;
+      events.push(path);
+      return { ok: true, json: async () => {
+        events.push('parse');
+        return structuredClone(path === '/data/game-data.json' ? gameData : sample);
+      } };
+    } },
+  });
+  try {
+    assert.deepEqual(events, ['/data/game-data.json', '/data/examples/public-example-2026-09-28.json', 'parse', 'parse']);
+    assert.ok(page.dom.window.document.querySelector('.sample-banner'));
+  } finally { page.close(); }
+});
+
 test('Beneficiary reads share one projection per data URL and draft without sharing mutable outputs', async () => {
   const draft = { ...sample, lowerwearAlternativeEnabled: false };
   const raw = JSON.stringify(draft);

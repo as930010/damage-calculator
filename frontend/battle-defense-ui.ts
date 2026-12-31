@@ -1,7 +1,7 @@
 import { combineDefenseRates, isDefensePercentageDraft, parseDefensePercentage } from '../calculation/battle-defense.ts';
 import { NO_TEAM, findTeamDefenseSource, replaceTeamDefenseSource, teamRevision, teamSnapshotUpdateReason, type BattleDefenseStore } from './battle-defense-state.ts';
 import { TEAM_STATE_KEY } from '../features/buff-simulator/frontend/storage-keys.ts';
-import { loadTeamDefenseDataRevision, loadTeamDefenseReferences } from './team-defense-loader.ts';
+import { loadTeamDefenseDataRevision, loadTeamDefenseReferences, type TeamDefenseDraft } from './team-defense-loader.ts';
 
 const percentageText = (value: number, places: number) => (value * 100).toFixed(places).replace(/0+$/, '').replace(/\.$/, '');
 const setText = (node: Element, text: string) => {
@@ -35,11 +35,13 @@ function sourceControlsMarkup() {
 }
 
 /** 收合時仍需同步摘要。展開後保留輸入框、游標和未完成的編輯。 */
-export function createBattleDefenseEditor(store: BattleDefenseStore, teamUrl: URL, { deferControls = false } = {}) {
+export function createBattleDefenseEditor(store: BattleDefenseStore, teamUrl: URL,
+  preferredOpen: (key: string, fallback: boolean) => boolean) {
   const root = document.createElement('details');
   root.className = 'global-source-panel battle-defense';
   root.dataset.disclosureKey = 'battle-defense-context';
-  root.innerHTML = deferControls ? summaryMarkup : summaryMarkup + controlsMarkup();
+  root.open = preferredOpen(root.dataset.disclosureKey, false);
+  root.innerHTML = root.open ? summaryMarkup + controlsMarkup() : summaryMarkup;
   const summary = root.querySelectorAll('.defense-summary-values strong');
   let details: NodeListOf<Element> | undefined;
   let additiveInfo: Element | undefined;
@@ -76,7 +78,7 @@ export function createBattleDefenseEditor(store: BattleDefenseStore, teamUrl: UR
     root.insertAdjacentHTML('beforeend', controlsMarkup());
     release = mount();
   }
-  if (deferControls) {
+  if (!root.open) {
     renderTotals();
     release = store.subscribe(() => renderTotals());
     root.addEventListener('toggle', firstOpen);
@@ -113,7 +115,7 @@ function bindControls(root: HTMLDetailsElement, store: BattleDefenseStore, teamU
   let importStatus: HTMLElement, target: HTMLSelectElement, importButton: HTMLButtonElement;
   let referenceTabs: HTMLButtonElement[], referenceStatus: HTMLElement;
   // Only a preselection hint; actual imports use the simulator's validated parser.
-  type TeamHint = { raw: string | null; mode?: string; single?: boolean; challenge?: boolean; revision?: string };
+  type TeamHint = TeamDefenseDraft & { mode?: string; single?: boolean; challenge?: boolean; revision?: string };
   let lastHint: TeamHint | undefined;
   const savedReference = () => {
     let raw: string | null;
@@ -136,10 +138,9 @@ function bindControls(root: HTMLDetailsElement, store: BattleDefenseStore, teamU
     return hint;
   };
   const currentTeam = () => findTeamDefenseSource(store.value.sources);
-  const initialSnapshot = currentTeam()?.snapshot;
-  let referenceMode: ReferenceMode = initialSnapshot?.mode ?? 'single';
-  const referenceTargets: Record<ReferenceMode, string> = { single: 'single', challenge: initialSnapshot?.mode === 'challenge' ? initialSnapshot.target : '' };
-  let selectionSnapshot = JSON.stringify(initialSnapshot), renderedMode: typeof store.value.mode | undefined;
+  let referenceMode: ReferenceMode = 'single';
+  const referenceTargets: Record<ReferenceMode, string> = { single: 'single', challenge: '' };
+  let renderedTeam: ReturnType<typeof currentTeam>, renderedMode: typeof store.value.mode | undefined;
   let importRequest = 0;
   const cancelImport = () => { importRequest++; importButton.disabled = false; importStatus.textContent = ''; };
   const targetLabels: Record<string, string> = { single: '單隊', firstTeam: '第一隊', secondTeam: '第二隊', sharedArena: '雙隊共用場地' };
@@ -165,9 +166,25 @@ function bindControls(root: HTMLDetailsElement, store: BattleDefenseStore, teamU
   };
   const rows = new Map<string, {
     row: HTMLElement; name: HTMLInputElement; percentage: HTMLInputElement; remove: HTMLButtonElement;
+    position?: number;
   }>();
   const percentages = new WeakMap<HTMLInputElement, { value: string; start: number | null; end: number | null }>();
   const rememberPercentage = (input: HTMLInputElement) => percentages.set(input, { value: input.value, start: input.selectionStart, end: input.selectionEnd });
+  // 有未完成的小數時，只更新編輯中的欄位。切換模式或重建來源時才逐欄同步。
+  function syncPercentage(input: HTMLInputElement) {
+    rememberPercentage(input);
+    const active = input === manual ? store.value.mode === 'manual' : store.value.mode === 'sources';
+    const invalid = active && store.rate === null && !store.hasReadError
+      && input.value.trim() !== '' && parseDefensePercentage(input.value) === null;
+    if (invalid === input.hasAttribute('aria-invalid')) return;
+    if (invalid) input.setAttribute('aria-invalid', 'true');
+    else input.removeAttribute('aria-invalid');
+  }
+  function syncError() {
+    // 多筆未完成時，依畫面順序讓第一筆朗讀錯誤說明。
+    const first = store.rate === null ? root.querySelector<HTMLInputElement>('input[aria-invalid="true"]') : null;
+    showError(store.error, first ?? undefined);
+  }
   const isPercentageInput = (target: EventTarget | null): target is HTMLInputElement => target instanceof HTMLInputElement && !target.readOnly && target.matches('[data-defense-manual], [data-source-percentage]');
   const rejectedPercentage = (input: HTMLInputElement) => showError('請只輸入 0～100 的數字與小數點，最多八位小數，不需輸入 %；未接受的內容不會變更原值。', input);
   const canInsertPercentage = (input: HTMLInputElement, text: string) => isDefensePercentageDraft(
@@ -217,17 +234,20 @@ function bindControls(root: HTMLDetailsElement, store: BattleDefenseStore, teamU
     } finally {
       if (versionRequest === request) versionRequest = undefined;
     }
-    updateSnapshotNotice();
+    if (root.open && store.value.mode === 'sources') updateSnapshotNotice();
   };
 
-  const renderSourceRows = (sourceArea: HTMLElement) => {
+  const renderSources = (sourceArea: HTMLElement, modeChanged: boolean) => {
     const value = store.value;
+    const team = currentTeam();
+    const teamChanged = team?.id !== renderedTeam?.id || (team?.snapshot !== renderedTeam?.snapshot
+      && JSON.stringify(team?.snapshot) !== JSON.stringify(renderedTeam?.snapshot));
     // Keep the saved input order for calculation; only the view puts the team last.
-    const team = findTeamDefenseSource(value.sources);
-    const sources = value.sources.filter(source => source.kind === 'manual');
-    const visibleSources = team ? [...sources, team] : sources;
-    const sourceIds = new Set(visibleSources.map(source => source.id));
-    for (const [id, { row }] of rows) if (!sourceIds.has(id)) { row.remove(); rows.delete(id); }
+    const visibleSources = team ? [...value.sources.filter(source => source !== team), team] : value.sources;
+    if (rows.size) {
+      const sourceIds = new Set(visibleSources.map(source => source.id));
+      for (const [id, { row }] of rows) if (!sourceIds.has(id)) { row.remove(); rows.delete(id); }
+    }
     visibleSources.forEach((source, i) => {
       let controls = rows.get(source.id);
       if (!controls || controls.row.dataset.sourceKind !== source.kind) {
@@ -246,6 +266,12 @@ function bindControls(root: HTMLDetailsElement, store: BattleDefenseStore, teamU
       const { row, name, percentage, remove } = controls;
       if (sourceArea.children[i] !== row) sourceArea.insertBefore(row, sourceArea.children[i] ?? null);
       if (source.kind === 'team') {
+        // 增刪手動來源不會改變隊伍快照。自訂名稱可獨立更新。
+        if (!teamChanged) {
+          const displayName = source.name ?? name.placeholder;
+          if (name.value !== displayName) name.value = displayName;
+          return;
+        }
         const { snapshot } = source;
         const label = snapshot.mode === 'single' ? '單隊配置' : '挑戰雙隊 · ' + targetLabels[snapshot.target];
         const defaultName = '隊伍引用 · ' + label;
@@ -274,61 +300,51 @@ function bindControls(root: HTMLDetailsElement, store: BattleDefenseStore, teamU
           : (legacy ? '引用來源：' + legacy + '。' : '') + '舊快照未保存個別百分比，重新引用後可查看。');
         return;
       }
-      name.setAttribute('aria-label', '破防來源 ' + (i + 1) + ' 名稱（選填）');
-      percentage.setAttribute('aria-label', '破防來源 ' + (i + 1) + ' 破防率（%）');
-      remove.setAttribute('aria-label', '刪除破防來源 ' + (i + 1));
+      if (controls.position !== i) {
+        controls.position = i;
+        name.setAttribute('aria-label', '破防來源 ' + (i + 1) + ' 名稱（選填）');
+        percentage.setAttribute('aria-label', '破防來源 ' + (i + 1) + ' 破防率（%）');
+        remove.setAttribute('aria-label', '刪除破防來源 ' + (i + 1));
+      }
       if (name.value !== source.name) name.value = source.name;
       if (percentage.value !== source.percentage) percentage.value = source.percentage;
-      rememberPercentage(percentage);
+      syncPercentage(percentage);
     });
     const legacy = root.querySelector<HTMLElement>('[data-defense-legacy]')!;
     const legacyCount = value.legacyManualSources?.length ?? 0;
-    legacy.hidden = !legacyCount;
-    if (legacyCount) legacy.querySelector('p')!.textContent = '已保留舊版隊伍模式中未生效的 ' + legacyCount + ' 筆手動來源。按下加入後才納入計算。';
+    if (legacy.hidden !== (legacyCount === 0)) legacy.hidden = legacyCount === 0;
+    if (legacyCount) setText(legacy.querySelector('p')!, '已保留舊版隊伍模式中未生效的 ' + legacyCount + ' 筆手動來源。按下加入後才納入計算。');
+    renderedTeam = team;
+    if (teamChanged || modeChanged) {
+      if (renderedMode !== undefined) cancelImport();
+      if (teamChanged && team) {
+        referenceMode = team.snapshot.mode;
+        referenceTargets[referenceMode] = team.snapshot.target;
+      }
+      if (root.open && value.mode === 'sources') refreshSnapshotVersion();
+      else lastHint = undefined;
+      setText(importButton, team ? '重新引用' : '引用隊伍增益破防量');
+    }
   };
 
   const render = () => {
     const value = store.value;
-    for (const button of root.querySelectorAll<HTMLButtonElement>('[data-defense-mode]')) {
-      const active = button.dataset.defenseMode === value.mode;
-      button.setAttribute('aria-selected', String(active)); button.tabIndex = active ? 0 : -1;
+    const modeChanged = renderedMode !== value.mode;
+    if (modeChanged) {
+      tabs.forEach((button, i) => {
+        const active = button.dataset.defenseMode === value.mode;
+        button.setAttribute('aria-selected', String(active)); button.tabIndex = active ? 0 : -1;
+        panels[i].hidden = !active;
+      });
     }
-    for (const panel of root.querySelectorAll<HTMLElement>('[data-defense-panel]')) panel.hidden = panel.dataset.defensePanel !== value.mode;
     if (manual.value !== value.manualPercentage) manual.value = value.manualPercentage;
-    rememberPercentage(manual);
+    syncPercentage(manual);
     if (!sourceArea && value.mode === 'sources') sourceArea = mountSources();
-    if (sourceArea) renderSourceRows(sourceArea);
-    // The store's calculation message identifies the first invalid source.
-    let firstInvalid: HTMLInputElement | undefined;
-    for (const input of root.querySelectorAll<HTMLInputElement>('[data-defense-manual], [data-source-percentage]:not([readonly])')) {
-      const invalid = !store.hasReadError && !input.closest('[hidden]')
-        && input.value.trim() !== '' && parseDefensePercentage(input.value) === null;
-      if (invalid) {
-        input.setAttribute('aria-invalid', 'true');
-        firstInvalid ??= input;
-      } else input.removeAttribute('aria-invalid');
-    }
-    showError(store.error, firstInvalid);
-    if (!sourceArea) return renderTotals();
-    const snapshot = currentTeam()?.snapshot;
-    const snapshotKey = JSON.stringify(snapshot);
-    if (selectionSnapshot !== snapshotKey || renderedMode !== value.mode) {
-      if (renderedMode !== undefined) cancelImport();
-      if (selectionSnapshot !== snapshotKey && snapshot) { referenceMode = snapshot.mode; referenceTargets[snapshot.mode] = snapshot.target; }
-      selectionSnapshot = snapshotKey; renderedMode = value.mode;
-      if (value.mode === 'sources') {
-        const saved = savedReference();
-        if (!displayedMode && !snapshot && saved?.mode === 'challenge') referenceMode = 'challenge';
-        updateSnapshotNotice(saved);
-        renderReferenceSelection(saved);
-        checkSnapshotVersion();
-      } else lastHint = undefined;
-    }
-    setText(importButton, snapshot ? '重新引用' : '引用隊伍增益破防量');
+    if (sourceArea) renderSources(sourceArea, modeChanged);
+    renderedMode = value.mode;
+    syncError();
     renderTotals();
-
   };
-  const set = (patch: Partial<typeof store.value>) => store.set({ ...store.value, ...patch });
   root.addEventListener('input', event => {
     const input = event.target;
     if (!(input instanceof HTMLInputElement) || input.readOnly) return;
@@ -354,31 +370,30 @@ function bindControls(root: HTMLDetailsElement, store: BattleDefenseStore, teamU
       referenceMode = button.dataset.referenceMode as ReferenceMode;
       renderReferenceSelection();
     }
-    if (button.dataset.defenseMode && (button.dataset.defenseMode !== store.value.mode || store.error)) {
-      set({ mode: button.dataset.defenseMode as typeof store.value.mode });
-    }
+    const mode = button.dataset.defenseMode;
+    if (mode === 'manual' || mode === 'sources') store.selectMode(mode);
     if (button.hasAttribute('data-defense-add')) {
       const id = window.crypto.randomUUID();
-      set({ sources: [...store.value.sources, { kind: 'manual', id, name: '', percentage: '' }] });
+      store.addManualSource(id);
       rows.get(id)?.name.focus();
     }
     if (button.hasAttribute('data-defense-restore')) {
-      const restored = store.value.legacyManualSources ?? [];
-      set({ sources: [...store.value.sources, ...restored], legacyManualSources: undefined });
-      if (restored.length) rows.get(restored[0].id)?.name.focus();
+      const first = store.restoreManualSources();
+      if (first !== undefined) rows.get(first)?.name.focus();
     }
     if (button.hasAttribute('data-source-remove')) {
       const row = button.closest<HTMLElement>('[data-source-id]')!;
       const neighbor = row.nextElementSibling ?? row.previousElementSibling;
-      set({ sources: store.value.sources.filter(source => source.id !== row.dataset.sourceId) });
+      store.removeSource(row.dataset.sourceId!);
       const next = neighbor?.querySelector<HTMLElement>('[data-source-name]') ?? root.querySelector<HTMLButtonElement>('[data-defense-add]')!;
       next.focus();
     }
   });
   const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-defense-mode]')];
-  tabs.forEach(button => {
+  const panels = tabs.map(button => {
     const mode = button.dataset.defenseMode!; button.id = 'battle-defense-tab-' + mode; button.setAttribute('aria-controls', 'battle-defense-panel-' + mode);
     const panel = root.querySelector<HTMLElement>(`[data-defense-panel="${mode}"]`)!; panel.id = 'battle-defense-panel-' + mode; panel.setAttribute('aria-labelledby', button.id);
+    return panel;
   });
   function bindTabKeys(buttons: HTMLButtonElement[]) {
     buttons[0].parentElement!.addEventListener('keydown', event => {
@@ -403,14 +418,14 @@ function bindControls(root: HTMLDetailsElement, store: BattleDefenseStore, teamU
     const request = ++importRequest; importButton.disabled = true; importStatus.textContent = '正在讀取隊伍…';
     let imported = false;
     try {
-      const refs = await loadTeamDefenseReferences(localStorage.getItem(TEAM_STATE_KEY), teamUrl, mode);
+      const refs = await loadTeamDefenseReferences(savedReference() ?? null, teamUrl, mode);
       if (request !== importRequest || disposed) return;
       const ref = refs.refs.find(ref => ref.target === selectedTarget);
       if (!ref) { importStatus.textContent = `目前尚無已保存的${targetLabels[selectedTarget] ?? '隊伍'}配置。`; target.focus(); return; }
       // Older checks may still be in flight when an explicit import completes.
       versionRequest = undefined;
       versionCheckFailed = false; currentDataRevision = checkedSnapshotRevision = refs.dataRevision;
-      set({ sources: replaceTeamDefenseSource(store.value, { mode: refs.mode, target: ref.target, rate: ref.rate, contributions: ref.contributions,
+      store.set({ ...store.value, sources: replaceTeamDefenseSource(store.value, { mode: refs.mode, target: ref.target, rate: ref.rate, contributions: ref.contributions,
         sourceRevision: refs.sourceRevision, dataRevision: refs.dataRevision, defenseIgnoreAdditive: ref.defenseIgnoreAdditive ?? 0, importedAt: new Date().toISOString() }) });
       imported = true;
       importStatus.textContent = '已引用破防率快照。隊伍變更後可按「重新引用」。';
@@ -419,23 +434,30 @@ function bindControls(root: HTMLDetailsElement, store: BattleDefenseStore, teamU
       importStatus.textContent = error instanceof Error && error.message.startsWith('目前') ? error.message : NO_TEAM;
     } finally {
       if (request === importRequest && !disposed) importButton.disabled = false;
-      if (!disposed && (imported || request === importRequest) && restoreFocus && document.activeElement === document.body) {
+      if (!disposed && root.open && (imported || request === importRequest) && restoreFocus && document.activeElement === document.body) {
         importButton.focus({ preventScroll: true });
       }
     }
   }
   const refreshSnapshotVersion = (event?: Event) => {
-    if (store.value.mode !== 'sources') return;
+    if (!root.open || store.value.mode !== 'sources') return;
+    if (event?.type === 'pageshow' && 'persisted' in event && event.persisted === false && !versionCheckFailed) return;
     const saved = savedReference();
+    if (!displayedMode && !currentTeam() && saved?.mode === 'challenge') referenceMode = 'challenge';
     updateSnapshotNotice(saved);
     renderReferenceSelection(saved);
     // A roster write changes local team data, not the deployed catalog revision.
-    if (event?.type !== 'storage') checkSnapshotVersion(true);
+    if (event?.type !== 'storage') checkSnapshotVersion(!!event);
   };
   const stale = (event: StorageEvent) => {
     if (event.key === TEAM_STATE_KEY || event.key === null) refreshSnapshotVersion(event);
   };
-  const onToggle = () => { if (root.open) refreshSnapshotVersion(); };
+  // 初次建立時已核對版本。收合期間跳過隊伍查詢，再次展開才同步。
+  let wasOpen: boolean;
+  const onToggle = (event: Event) => {
+    if (root.open && !wasOpen) refreshSnapshotVersion(event);
+    wasOpen = root.open;
+  };
   // 直接輸入不需要逐項設定的欄位。首次切換或還原逐項設定時同步建立，之後沿用同一組控制項。
   function mountSources() {
     const panel = root.querySelector<HTMLElement>('[data-defense-panel="sources"]')!;
@@ -451,20 +473,21 @@ function bindControls(root: HTMLDetailsElement, store: BattleDefenseStore, teamU
     window.addEventListener('storage', stale);
     window.addEventListener('pageshow', refreshSnapshotVersion);
     window.addEventListener('focus', refreshSnapshotVersion);
+    wasOpen = root.open;
     root.addEventListener('toggle', onToggle);
     return panel.querySelector<HTMLElement>('.defense-sources')!;
   }
   const unsubscribe = store.subscribe(edit => {
-    // Structural changes and error recovery need a full reconciliation.
-    if (!edit || store.error || error.textContent) return render();
+    if (!edit) return render();
     const input = edit.field === 'manualPercentage' ? manual
       : rows.get(edit.id)?.[edit.field];
-    if (!input) return render();
-    if (input.value !== edit.text) input.value = edit.text;
+    // 尚未切換到逐項設定時，背景分頁的來源編輯只要保留在 store。
+    if (input && input.value !== edit.text) input.value = edit.text;
     if (edit.field !== 'name') {
-      rememberPercentage(input);
+      if (input) syncPercentage(input);
       renderTotals();
     }
+    if (store.error || error.firstChild) syncError();
   });
   render();
   return () => {

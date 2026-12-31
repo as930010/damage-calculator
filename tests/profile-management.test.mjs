@@ -783,6 +783,13 @@ test('chip navigation renders 30 named profiles in store order with a unique act
     assert.equal(buttons[1].querySelector('.profile-chip-label').textContent, fullName);
     assert.ok(buttons.every(button => button.tagName === 'BUTTON' && button.tabIndex === 0 && !button.disabled));
     assert.equal(activeChip(p), buttons[0]);
+    const mutations = new p.dom.window.MutationObserver(() => {});
+    mutations.observe(p.doc.querySelector('#profile-manager'), { attributes: true, childList: true, subtree: true });
+    buttons[0].focus();
+    buttons[0].click();
+    assert.equal(mutations.takeRecords().length, 0, '重選目前配置無需停用按鈕或更新清單');
+    assert.equal(p.doc.activeElement, buttons[0]);
+    mutations.disconnect();
 
     const last = bank.profiles.at(-1);
     await switchTo(p, last.id);
@@ -822,6 +829,23 @@ test('cancelled or rejected chip switch preserves the selected profile and retur
     assert.equal(activeChip(p).dataset.profileId, p.a.id);
     assert.equal(p.doc.activeElement.dataset.profileId, p.b.id);
     assert.match(p.doc.querySelector('#profile-message').textContent, /無效/);
+  } finally { p.close(); }
+});
+
+test('切換確認期間另一分頁修改目標數值，即使名稱與時間相同也保留草稿', async () => {
+  const p = await pageFor({ draftState: other });
+  try {
+    const before = working(p);
+    await switchTo(p, p.b.id);
+    const store = saved(p);
+    const target = store.profiles.find(profile => profile.id === p.b.id);
+    target.loadout.values['Stage.BossDEF'] = '56.12';
+    p.storage.setItem(profilesKey, JSON.stringify(store));
+    await choose(p, '放棄修改並切換');
+    assert.match(p.doc.querySelector('#profile-message').textContent, /切換目標已變更/);
+    assert.equal(activeChip(p).dataset.profileId, p.a.id);
+    assert.deepEqual(working(p), before);
+    assert.deepEqual(saved(p), store);
   } finally { p.close(); }
 });
 
@@ -867,6 +891,34 @@ test('draft edits and undo update the badge without rewriting saved profile butt
     observer.disconnect();
     assert.equal(mutations.length,0);
     assert.equal(activeChip(p),buttons[0]);
+  } finally { p.close(); }
+});
+
+test('背景分頁合併配置清單更新，草稿衝突立即提示且不被覆蓋', async () => {
+  const p = await pageFor();
+  try {
+    const { window } = p.dom;
+    let visibility = 'hidden';
+    Object.defineProperty(p.doc, 'visibilityState', {get: () => visibility});
+    const notify = key => window.dispatchEvent(new window.StorageEvent('storage', {key}));
+    const updated = saved(p);
+    const second = chips(p)[1];
+    for (const name of ['第一次改名', '最後一次改名']) {
+      updated.profiles[1].name = name;
+      p.storage.setItem(profilesKey, JSON.stringify(updated));
+      notify(profilesKey);
+      assert.equal(second.textContent, p.b.name);
+    }
+    p.storage.setItem(draftAssociationKey, JSON.stringify({schemaVersion:1,profileId:p.b.id}));
+    notify(draftAssociationKey);
+    const message = p.doc.querySelector('#profile-message');
+    assert.match(message.textContent, /其他分頁已更新共用草稿/);
+    visibility = 'visible';
+    p.doc.dispatchEvent(new window.Event('visibilitychange'));
+    assert.equal(second.textContent, '最後一次改名');
+    assert.equal(activeChip(p).dataset.profileId, p.a.id);
+    assert.match(message.textContent, /其他分頁已更新共用草稿/);
+    assert.equal(p.doc.querySelector('#profile-export-draft').hidden, false);
   } finally { p.close(); }
 });
 

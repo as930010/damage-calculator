@@ -4,7 +4,7 @@ import { legacyCatalogId } from '../../../frontend/legacy-catalog.ts';
 import { catalogLabel, catalogIdentity, rightIceDisplayGroup } from '../../../frontend/catalog-identity.ts';
 import { createBattleDefenseStore } from '../../../frontend/battle-defense-state.ts';
 import { loadGameData, formatNumber } from '../../../frontend/data.ts';
-import { renderFinalDamageNumber } from '../../../frontend/damage-summary-view.ts';
+import { renderFinalDamageNumber } from '../../../frontend/damage-number.ts';
 import { readState, stateKey as savedStateKey } from '../../../frontend/state.ts';
 import { stageIceOptimizerHandoff, takeIceOptimizerHandoff } from '../../../frontend/ice-optimizer-handoff.ts';
 import type { GameData } from '../../../frontend/data.ts';

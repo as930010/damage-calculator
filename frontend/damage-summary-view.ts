@@ -1,8 +1,11 @@
 import { escapeHtml as h } from './data.ts';
+import { damageParts, renderFinalDamageNumber } from './damage-number.ts';
 import { relativeGain, snapToInteger } from '../calculation/precision.ts';
 import { equivalentLoadoutScore } from '../calculation/equivalent-score.ts';
 import type { LoadoutCalculationResult } from '../calculation/loadout-engine.ts';
 import type { ColorSetEffectDocument } from '../calculation/equipment-effects.ts';
+
+export { renderFinalDamageNumber };
 
 function formattedChange(change: number | undefined, formatter: Intl.NumberFormat) {
   if (change === undefined) return { text: '—', className: '' };
@@ -135,20 +138,6 @@ export function renderEquipmentDamageSummary(score: number | undefined, baseline
   const summaryDamageNumber = (value: number) => renderFinalDamageNumber(value, numberFormatter);
   const { text, className } = comparisonGain(score, baselineScore, percentFormatter);
   return '<div class="equipment-damage-card"><span>基準配置</span><strong>' + (baselineScore === undefined ? '—' : summaryDamageNumber(baselineScore)) + '</strong></div><div class="equipment-damage-card"><span>新配置</span><strong>' + (score === undefined ? '—' : summaryDamageNumber(score)) + '</strong></div><div class="equipment-damage-card equipment-damage-gain"><span>增幅</span><strong class="' + className + '">' + text + '</strong></div>';
-}
-
-function damageParts(value: number, formatter: Intl.NumberFormat) {
-  let integer = '', decimal = '';
-  for (const part of formatter.formatToParts(value)) {
-    if (part.type === 'decimal' || part.type === 'fraction') decimal += part.value;
-    else integer += part.value;
-  }
-  return { integer, decimal };
-}
-
-export function renderFinalDamageNumber(value: number, formatter: Intl.NumberFormat): string {
-  const { integer, decimal } = damageParts(value, formatter);
-  return `<span class="damage-integer">${h(integer)}</span>${decimal ? `<span class="damage-decimal">${h(decimal)}</span>` : ''}`;
 }
 
 export function updateDamageNumber(value: number, formatter: Intl.NumberFormat, ...nodes: Element[]) {

@@ -4,14 +4,20 @@ import type { LoadoutState } from './state.ts';
 // Frozen labels from the last name-valued schema, scoped by its published field mapping.
 type LegacyNames = Readonly<Partial<Record<string, string>>>;
 const emblem = 'Effect.Emblem';
-const emblemNames = groups.find(group => group.fields.includes(emblem))?.names;
+// 原始檔保留歷史陣列。正式包只先提供徽章，首次讀取舊版時才展開完整清單。
+type LegacyCatalog = { emblemNames?: LegacyNames; readonly groups: typeof groups };
+function catalogSource(source: typeof groups | LegacyCatalog): LegacyCatalog {
+  if (!Array.isArray(source)) return source;
+  return { emblemNames: source.find(group => group.fields.includes(emblem))?.names, groups: source };
+}
+const catalog = catalogSource(groups);
 let domains: Map<string, LegacyNames> | undefined;
 
 // 新版配裝只需相容預覽版的徽章名稱。讀寫舊版時才建立其他欄位的對照表。
 function namesFor(field: string) {
   if (!domains) {
     domains = new Map();
-    for (const group of groups) {
+    for (const group of catalog.groups) {
       for (const key of group.fields) domains.set(key, group.names);
     }
   }
@@ -66,7 +72,7 @@ export function upgradeLegacyValues(source: LoadoutState['values'], mode: Conver
 /** 預設保留原始配裝。只有剛解析、尚未交給其他地方使用的副本可以直接轉換。 */
 export function upgradeCatalogState(state: LoadoutState, mode: ConversionMode = 'copy'): LoadoutState {
   if (state.schemaVersion === 4) {
-    const id = lookup(emblemNames, state.values[emblem]);
+    const id = lookup(catalog.emblemNames, state.values[emblem]);
     return id ? { ...state, values: { ...state.values, [emblem]: id } } : state;
   }
   const values = upgradeLegacyValues(state.values, mode);

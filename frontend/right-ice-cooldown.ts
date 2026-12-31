@@ -18,7 +18,13 @@ type SetSelection = readonly string[] | { resolved: ReturnType<typeof resolveRig
 export function rightIceCooldown(data: GameData, values: Readonly<Record<string, string | number>>,
   selected: SetSelection = data.rightIceSets.selectionFields.map(field => String(values[field] ?? '')),
   sources?: CooldownSource[]): number {
-  const { fields, effects } = catalogIdentity(data).rightIce();
+  const identity = catalogIdentity(data);
+  if (!('resolved' in selected) && !identity.rightIceSelections.some(({ selectionField }) => values[selectionField])) {
+    // 空裝備仍要檢查手動選擇的套效，不必為每個空部位建立物品清單。
+    resolveRightIceSetEffects(data.rightIceSets, [], selected);
+    return 0;
+  }
+  const { fields, effects } = identity.rightIce();
   let total = 0;
   const equipped: (string | undefined)[] | undefined = 'resolved' in selected ? undefined : [];
   for (const { field, items } of fields) {

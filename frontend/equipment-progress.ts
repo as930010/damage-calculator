@@ -33,7 +33,8 @@ export function equipmentProgressChoiceFields(index: CatalogIndex): ReadonlySet<
     ...data.nephronArmor.fields.flatMap(s=>s.transformFields.map(t=>t.attributeField)), ...data.transformations.slots.map(t=>t.choiceField),
     ...data.accessoryEffects.groups.flatMap(s=>s.inputFields),...Object.values(data.weaponAppraisals.groups).map(g=>g.settingKey)]);
 }
-export function equipmentProgress(slot: LayoutSlot, state: LoadoutState, index: CatalogIndex) {
+export function equipmentProgress(slot: LayoutSlot, state: LoadoutState, index: CatalogIndex,
+  entry = slot.selectionField ? index.equipmentEntry(slot.selectionField, String(state.values[slot.selectionField] ?? '')) : undefined) {
   const data=index.data, values=state.values, checks:boolean[]=[];let selected=false;
   const present=(f:string)=>values[f]!==undefined&&String(values[f]).trim()!=='';
   const choice=(f:string, choices?:readonly unknown[]|null)=>{
@@ -41,10 +42,19 @@ export function equipmentProgress(slot: LayoutSlot, state: LoadoutState, index: 
     return Boolean((choices ?? index.resolveFieldChoices(f, values))?.some(option => String(option) === String(values[f])));
   };
   const required=(f:string, choices?:readonly unknown[]|null)=>{const ok=choice(f,choices);checks.push(ok);if(ok)selected=true;return ok;};
-  if(slot.selectionField) required(slot.selectionField);
+  // 畫布已查過裝備，完成度與鑑定沿用同一筆。魔法石也只查已選的永久 ID。
+  const item = entry?.item;
+  if (slot.selectionField) {
+    selected = !!item;
+    checks.push(selected);
+  }
   const armor=slot.innerwearId?data.innerwear.slots.find(s=>s.id===slot.innerwearId):undefined;
   const nephron=armor && values[armor.typeField]==='內布隆';
-  for(const field of armor&&!nephron?slot.stoneFields?.slice(0,4)??[]:slot.stoneFields??[]) required(field);
+  for (const field of armor && !nephron ? slot.stoneFields?.slice(0, 4) ?? [] : slot.stoneFields ?? []) {
+    const valid = !!index.equipmentEntry(field, String(values[field] ?? ''));
+    checks.push(valid);
+    if (valid) selected = true;
+  }
   if(armor){
     required(armor.enhancementField);required(armor.forgingField);
     if(nephron){
@@ -85,19 +95,18 @@ export function equipmentProgress(slot: LayoutSlot, state: LoadoutState, index: 
     required('Weapon.ENHC');required(selectedWeaponGrowth(data.growth,values).settingKey);
     for(const g of Object.values(data.weaponAppraisals.groups))required(g.settingKey);
     const seen=new Set<string>();
-    if (selectedWeapon(values) !== abyssWeapon) for(const t of data.transformations.slots){const rule=data.transformations.rules.find(r=>r.choice===values[t.choiceField]);
+    if (selectedWeapon(values) !== abyssWeapon) for(const t of data.transformations.slots){
+      const rule = index.transformationRules.get(String(values[t.choiceField] ?? ''));
       const valid=required(t.choiceField);
       if(values[t.choiceField]===UNRELATED_TRANSFORMATION) continue;
       checks.push(Boolean(rule&&validTransformationValue(rule,values[t.valueField]))&&!seen.has(String(values[t.choiceField])));if(valid)seen.add(String(values[t.choiceField]));}
   }
-  if(slot.group==='accessories'&&slot.selectionField&&choice(slot.selectionField)){
-    const mapping=index.equipmentMappings.get(slot.selectionField)!;
-    const item=index.equipmentById(mapping,values[slot.selectionField]);
-    const appraisal=item?.appraisal;
+  if(slot.group==='accessories'&&slot.selectionField&&item){
+    const appraisal=item.appraisal;
     const group=data.accessoryEffects.groups.find(g=>g.selectionField===slot.selectionField);
     if(group && appraisal?.canAppraise!==false){
       if(!appraisal||appraisal.canAppraise!==true||!Number.isInteger(appraisal.effectCount)||!appraisal.effectCount||appraisal.effectCount>group.inputFields.length)checks.push(false);
-      else {const options=(group.optionsByEquipmentId?.[item!.id]??group.options).map(o=>o.id);for(const f of group.inputFields.slice(0,appraisal.effectCount))required(f,options);}
+      else {const options=(group.optionsByEquipmentId?.[item.id]??group.options).map(o=>o.id);for(const f of group.inputFields.slice(0,appraisal.effectCount))required(f,options);}
     }
   }
   return configurationProgress(checks,selected);

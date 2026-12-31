@@ -136,7 +136,9 @@ test("stylesheet cache keys cover exactly the CSS linked by the selected theme",
     const files = paths('link[rel="stylesheet"]');
     assert.ok(files.length > 0, page);
     assert.equal(new Set(files).size, files.length, page);
-    assert.deepEqual(paths('link[rel="preload"][as="style"]'), paths('link[rel="stylesheet"]:not([disabled])'), page);
+    const enabled = 'link[rel="stylesheet"]:not([disabled])';
+    assert.deepEqual(paths(enabled + '[media="not all"]'), paths('link[rel="stylesheet"][data-theme-style]'), page);
+    assert.deepEqual(paths('link[rel="preload"][as="style"]'), paths(enabled + ':not([media="not all"])'), page);
     linkedCss.push(...files);
     assert.doesNotMatch(html, /__STYLESHEET_REVISION__/u);
   }

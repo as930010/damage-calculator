@@ -8,12 +8,44 @@ import { readFile, readdir, mkdtemp, rmdir } from 'node:fs/promises';
 import { resolve, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { bundleStylesheets, productionAssets, validateAssets, contentHash, writeProduction, cleanOutput } from '../scripts/production-assets.mjs';
+import { draftJournalKey } from '../features/buff-simulator/frontend/storage-keys.ts';
+import { bundleStylesheets, legacyCatalogPlugin, preloadStartup, productionAssets, validateAssets, contentHash, writeProduction, cleanOutput } from '../scripts/production-assets.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const options = { root, compiled: resolve(root, 'dist'), html: await readSitePage() };
 let built;
 const baseline = () => built ??= productionAssets(options);
+
+test('舊版名稱對照只在舊檔首次使用時展開，保留每個欄位的雙向轉換', async () => {
+  const groups = JSON.parse(await readFile(join(root, 'frontend/legacy-catalog-v3.json'), 'utf8'));
+  const { outputFiles } = await build({
+    stdin: { resolveDir: root, loader: 'ts', contents: `
+      import table from './frontend/legacy-catalog-v3.json' with { type: 'json' };
+      export { table };
+      export { legacyCatalogId, legacyCatalogName, upgradeCatalogState } from './frontend/legacy-catalog.ts';
+    ` },
+    plugins: [legacyCatalogPlugin], bundle: true, format: 'esm', target: 'es2022', minify: true, write: false,
+  });
+  const { table, legacyCatalogId, legacyCatalogName, upgradeCatalogState } =
+    await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
+  const readGroups = Object.getOwnPropertyDescriptor(table, 'groups').get;
+  let reads = 0;
+  Object.defineProperty(table, 'groups', { get() { reads++; return readGroups.call(this); } });
+  const current = { schemaVersion: 4, values: { 'Effect.Emblem': 'mark-present' } };
+  assert.equal(upgradeCatalogState(current), current);
+  assert.deepEqual(upgradeCatalogState({ schemaVersion: 4, values: { 'Effect.Emblem': '有' } }), current);
+  assert.equal(reads, 0);
+  for (const { fields, names } of groups) {
+    for (const field of fields) {
+      for (const [label, id] of Object.entries(names)) {
+        assert.equal(legacyCatalogId(field, label), id, field);
+        assert.equal(legacyCatalogName(field, id), label, field);
+      }
+    }
+  }
+  assert.throws(() => legacyCatalogId('Effect.Emblem', '__proto__'), RangeError);
+  assert.equal(reads, 1);
+});
 
 function staticScripts(js, entry) {
   const paths = new Set([entry]);
@@ -96,6 +128,8 @@ test('pages share one projection engine while search runs the engine only inside
   const archive = scriptsFor('loadout-archive-format');
   assert.ok(profiles.length && archive.length);
   const startup = staticScripts(manifest.js, entries.main);
+  // Other entry points share number formatting, but only the homepage compares scores.
+  assert.deepEqual(scriptsFor('damage-summary-view'), [entries.main]);
   for (const path of [...profiles, ...archive]) assert.ok(startup.has(path), 'saved backups work offline');
   for (const name of ['loadout-archive', 'loadout-profiles']) {
     assert.deepEqual(scriptsFor(name), [manifest.transfer], name + ' loads only on demand');
@@ -285,6 +319,107 @@ test('page styles keep their position; shared, conditional and URL-dependent CSS
   assert.ok(!files.get('buff-simulator/index.html').toString().includes('small.css'));
 });
 
+function prefetchPage() {
+  const files = new Map();
+  const routes = ['ice-optimizer/', 'transformation-score/', 'buff-simulator/'];
+  const links = routes.map(route => `<a href="./${route}">${route}</a>`).join('');
+  const home = `<head>
+    <link rel="preload" as="fetch" href="./optional.json" fetchpriority="low">
+    <script type="module" src="./main.js"></script></head><nav class="site-tabs">${links}</nav>`;
+  files.set('main.js', Buffer.from(''));
+  files.set('index.html', Buffer.from(preloadStartup(home, { 'main.js': { imports: [] } }, 'main.js',
+    ['catalog.json', 'sample.json', 'cached.json'])));
+  for (const file of ['catalog', 'sample', 'cached', 'optional']) files.set(file + '.json', Buffer.from('{}'));
+  for (const route of routes) {
+    files.set(route + 'index.html', Buffer.from('<head><link rel="modulepreload" href="./tool.js"></head>'));
+    files.set(route + 'tool.js', Buffer.from(''));
+  }
+  preparePageResources({ files, manifest: { css: [] } });
+  return { routes, html: files.get('index.html').toString() };
+}
+
+test('切頁後滑鼠停留只預取未備妥的網址，導覽列較晚出現也能辨識', () => {
+  const { html } = prefetchPage();
+  for (const timing of ['complete', 'loading', 'expired', 'pending']) {
+    const { window } = new JSDOM(html, {
+      url: 'https://example.test/damage-calculator/', runScripts: 'outside-only', pretendToBeVisual: true,
+    });
+    try {
+      const doc = window.document;
+      const nav = doc.querySelector('.site-tabs');
+      const { prefetch: [rule] } = JSON.parse(doc.querySelector('script[type="speculationrules"]').textContent);
+      const eligible = () => [...doc.querySelectorAll(rule.where.selector_matches)].map(link => link.pathname);
+      const before = eligible();
+      if (timing === 'pending') window.DOMTokenList.prototype.supports = rel => rel === 'prefetch';
+      window.sessionStorage.setItem('damage-calculator.tab-prefetch.v1', JSON.stringify({
+        time: Date.now() - (timing === 'expired' ? 120001 : 0), paths: ['/damage-calculator/buff-simulator/'],
+      }));
+      let state = timing === 'loading' ? 'loading' : 'complete';
+      if (state === 'loading') nav.remove();
+      Object.defineProperty(doc, 'readyState', { get: () => state });
+      window.requestIdleCallback = callback => callback();
+      window.eval(doc.getElementById('tab-prefetch').textContent);
+      if (timing === 'expired') {
+        assert.deepEqual(eligible(), before);
+        continue;
+      }
+      assert.equal(doc.querySelector('link[rel=prefetch][href="./buff-simulator/"]'), null);
+      if (timing === 'pending') {
+        const score = doc.querySelector('link[rel=prefetch][href="./transformation-score/"]');
+        assert.deepEqual(eligible(), [], '下載中不重複要求 HTML');
+        score.dispatchEvent(new window.Event('error'));
+        assert.deepEqual(eligible(), ['/damage-calculator/transformation-score/'], '只恢復失敗網址的滑鼠停留預取');
+      } else if (state === 'loading') {
+        doc.querySelector('link[rel=prefetch][href="./transformation-score/"]').dispatchEvent(new window.Event('load'));
+        doc.body.append(nav);
+        state = 'interactive';
+        doc.dispatchEvent(new window.Event('readystatechange'));
+        assert.deepEqual(eligible(), before.filter(path => !/\/(buff-simulator|transformation-score)\/$/.test(path)));
+      } else {
+        assert.deepEqual(eligible(), before.filter(path => !path.endsWith('/buff-simulator/')));
+        assert.ok(doc.querySelector('link[rel=prefetch][href="./buff-simulator/tool.js"]'));
+      }
+    } finally { window.close(); }
+  }
+});
+
+test('背景預取等待必要資料，已完成、選用和載入失敗的資料不阻塞切頁', () => {
+  const { routes, html } = prefetchPage();
+  const { window } = new JSDOM(html, {
+    url: 'https://example.test/damage-calculator/', runScripts: 'outside-only', pretendToBeVisual: true,
+  });
+  try {
+    const doc = window.document;
+    const [catalog, sample] = doc.querySelectorAll('link[as=fetch]:not([fetchpriority=low])');
+    for (const link of doc.querySelectorAll('link[as=fetch]')) link.relList.supports = rel => rel === 'preload';
+    window.performance.getEntriesByName = url => url.endsWith('/cached.json') ? [{}] : [];
+    const idle = [];
+    window.requestIdleCallback = fn => idle.push(fn);
+    const scripts = () => [...doc.querySelectorAll('link[rel=prefetch][href$=".js"]')].map(link => link.href);
+    window.eval(doc.getElementById('tab-prefetch').textContent);
+    doc.querySelector('script[src]').dispatchEvent(new window.Event('load'));
+    window.dispatchEvent(new window.Event('load'));
+    idle.shift()();
+    assert.equal(doc.querySelectorAll('link[rel=prefetch]').length, routes.length);
+    const team = doc.querySelector('a[href="./buff-simulator/"]');
+    const { prefetch: [rule] } = JSON.parse(doc.querySelector('script[type="speculationrules"]').textContent);
+    assert.ok(team.matches(rule.where.selector_matches));
+    doc.querySelector('link[rel=prefetch][href="./buff-simulator/"]').dispatchEvent(new window.Event('load'));
+    doc.querySelector('link[rel=prefetch][href="./transformation-score/"]').dispatchEvent(new window.Event('error'));
+    assert.ok(!team.matches(rule.where.selector_matches), '成功後不再重複預取 HTML');
+    assert.ok(doc.querySelector('a[href="./transformation-score/"]').matches(rule.where.selector_matches), '失敗後仍可重試');
+    team.focus();
+    assert.deepEqual(scripts(), [team.href + 'tool.js']);
+    catalog.dispatchEvent(new window.Event('load'));
+    assert.equal(idle.length, 0);
+    sample.dispatchEvent(new window.Event('error'));
+    assert.equal(idle.length, 1);
+    idle.shift()();
+    assert.equal(new Set(scripts()).size, routes.length);
+    assert.equal(scripts().length, routes.length);
+  } finally { window.close(); }
+});
+
 test('tab prefetch warms documents on early idle, prioritizes the intended tab and fills missing resources once', async () => {
   const base = 'https://example.test/damage-calculator/';
   const pages = new Map();
@@ -301,7 +436,7 @@ test('tab prefetch warms documents on early idle, prioritizes the intended tab a
     assert.ok(before(header, firstStyle));
     const styleHints = [...doc.head.querySelectorAll('link[rel=preload][as=style]')];
     const sheets = [...doc.querySelectorAll('link[rel=stylesheet]:not([disabled])')];
-    assert.deepEqual(styleHints.map(link => link.href), sheets.map(link => link.href));
+    assert.deepEqual(styleHints.map(link => link.href), sheets.filter(link => !link.hasAttribute('data-theme-style')).map(link => link.href));
     for (const hint of hints) assert.ok(before(styleHints[0], hint) && before(hint, header));
     for (const sheet of sheets) assert.ok(before(sheet, doc.querySelector('main')));
     for (const style of doc.querySelectorAll('style[data-page-style]')) {
@@ -423,7 +558,7 @@ test('tab prefetch warms documents on early idle, prioritizes the intended tab a
 
 test('切頁只略過近期成功的預取，失敗、新檔、逾時及無法儲存時仍能下載', async t => {
   const base = 'https://example.test/damage-calculator/';
-  const open = async (route, saved, elapsed = 0) => {
+  const open = async (route, saved, elapsed = 0, settings = {}) => {
     const html = await readFile(join(root, 'site-dist', route, 'index.html'), 'utf8');
     const { window } = new JSDOM(html, { url: base + route, runScripts: 'outside-only', pretendToBeVisual: true });
     t.after(() => window.close());
@@ -433,26 +568,44 @@ test('切頁只略過近期成功的預取，失敗、新檔、逾時及無法�
     window.Date.now = () => 1000000 + elapsed;
     if (saved === false) Object.defineProperty(window, 'sessionStorage', { get() { throw Error('禁止讀取'); } });
     else if (saved) for (const [name, value] of Object.entries(saved)) window.sessionStorage.setItem(name, value);
+    const local = window.localStorage;
+    for (const [name, value] of Object.entries(settings)) local.setItem(name, value);
+    let settingsReads = 0;
+    Object.defineProperty(window, 'localStorage', { get() { settingsReads++; return local; } });
     const preloaded = [...doc.querySelectorAll('link[rel=modulepreload], link[rel=preload]')];
     window.performance.getEntriesByType = () => preloaded.map(link => ({ name: link.href, responseStatus: 200 }));
     window.eval(doc.getElementById('tab-prefetch').textContent);
     const hints = [...doc.querySelectorAll('link[rel=prefetch]')];
-    return { hints: hints.map(link => link.href), finish(failed) {
-      for (const link of hints) link.dispatchEvent(new window.Event(link.href === failed ? 'error' : 'load'));
-      assert.equal(doc.querySelectorAll('link[rel=prefetch]').length, 0);
-      assert.equal(window.localStorage.length, 0);
+    return { settingsReads, hints: hints.map(link => link.href), finish(failed, pending) {
+      for (const link of hints) {
+        if (link.href !== pending) link.dispatchEvent(new window.Event(link.href === failed ? 'error' : 'load'));
+      }
+      if (pending) window.dispatchEvent(new window.Event('pagehide'));
+      assert.equal(doc.querySelectorAll('link[rel=prefetch]').length, pending ? 1 : 0);
+      assert.deepEqual({ ...local }, settings);
       if (saved !== false) return { ...window.sessionStorage };
     } };
   };
   const home = await open('');
   const missed = home.hints.find(url => url.includes('/assets/transformation-score-') && url.endsWith('.js'));
   assert.ok(missed);
+  const leaving = await open('');
+  const score = base + 'transformation-score/';
+  const partial = leaving.finish(score, missed);
+  assert.deepEqual((await open('buff-simulator/', partial)).hints.sort(), [score, missed].sort(),
+    '切頁時已完成的項目不再排程，失敗和未完成的項目仍可重試');
   const first = home.finish(missed);
   const team = await open('buff-simulator/', first);
   assert.deepEqual(team.hints, [missed]);
   const complete = team.finish();
   const again = await open('', complete);
   assert.deepEqual(again.hints, []);
+  const settings = { 'dab-loadout-v1': '{}', 'buff-team-simulator.disclosures.v1': '{"skillReferenceOpen":true}' };
+  const optional = await open('', complete, 0, settings);
+  assert.equal(optional.hints.length, 2);
+  const warmed = await open('', optional.finish(), 0, settings);
+  assert.deepEqual(warmed.hints, []);
+  assert.equal(warmed.settingsReads, 0, '資源已備妥時不需再讀取配裝和技能面板設定');
   const changed = JSON.parse(JSON.stringify(complete).replace(new URL(missed).pathname, '/previous.js'));
   assert.deepEqual((await open('', changed)).hints, [missed]);
   assert.deepEqual((await open('', complete, 120001)).hints, home.hints);
@@ -487,6 +640,10 @@ test('首次配裝在預取後才存入，指向評分頁時只補抓缺少的�
       visit();
       assert.equal(hints().length, 0);
       connection.saveData = false;
+      window.localStorage.setItem(draftJournalKey, '{}');
+      visit();
+      assert.equal(hints().length, 0, '切換配置途中不預取評分引擎');
+      window.localStorage.removeItem(draftJournalKey);
       visit();
       assert.equal(hints().length, 1);
       assert.match(hints()[0].href, /\/ice-loadout-/);
@@ -591,6 +748,11 @@ test('production manifest covers exact emitted files, both pages, and GitHub Pag
       assert.deepEqual(paths('link[rel="preload"][as="fetch"]'), [], 'a baseline alone does not require game data');
       assert.deepEqual(paths('link[rel="modulepreload"]'), expected);
       dom.window.localStorage.setItem('dab-loadout-v1', '{}');
+      dom.window.localStorage.setItem(draftJournalKey, '{}');
+      dom.window.eval(check);
+      assert.deepEqual(paths('link[rel="preload"][as="fetch"]'), [], '切換配置途中不預載遊戲資料');
+      assert.deepEqual(paths('link[rel="modulepreload"]'), expected);
+      dom.window.localStorage.removeItem(draftJournalKey);
       dom.window.eval(check);
       assert.deepEqual(paths('link[rel="modulepreload"]'), [...withDraft].sort(), 'preload all engine dependencies exactly once');
     }
@@ -733,12 +895,24 @@ test('integrated themes survive optional seasonal resources and preserve shared 
         toggleThemeMenu(dom.window, 'open');
         assert.equal(document.querySelectorAll('.theme-card').length, seasonal ? 5 : 4);
         assert.equal(document.querySelector('.theme-trigger').dataset.theme, seasonal ? 'seasonal' : 'original');
+        const changes = new dom.window.MutationObserver(() => {});
+        changes.observe(document.documentElement, { attributes: true, subtree: true, childList: true });
         for (const id of ['harbor', 'forest', 'ember', 'original', ...(seasonal ? ['seasonal'] : [])]) {
-          document.querySelector(`.theme-card[data-theme="${id}"]`).click();
+          const previous = document.querySelector('.theme-card[aria-pressed="true"]');
+          const next = document.querySelector(`.theme-card[data-theme="${id}"]`);
+          next.click();
+          const cards = changes.takeRecords().map(m => m.target).filter(node => node.classList.contains('theme-card'));
+          assert.deepEqual(new Set(cards), new Set([previous, next]));
+          assert.equal(previous.getAttribute('aria-pressed'), 'false');
+          assert.equal(next.getAttribute('aria-pressed'), 'true');
+          assert.match(next.getAttribute('aria-label'), /目前使用中/);
+          next.click();
+          assert.equal(changes.takeRecords().length, 0, '重選同一主題不改動畫面');
           assert.equal(dom.window.localStorage.getItem('damage-calculator-preview-theme'), id);
           assert.equal(document.documentElement.dataset.previewTheme, ['original', 'seasonal'].includes(id) ? undefined : id);
           if (seasonal) assert.equal(document.querySelector('link[data-theme-sheet]').media, id === 'seasonal' ? 'all' : 'not all');
         }
+        changes.disconnect();
         toggleThemeMenu(dom.window, 'closed');
         assert.equal(document.querySelector('#theme-popover').childElementCount, 0);
         toggleThemeMenu(dom.window, 'open');
@@ -762,13 +936,16 @@ test('主題樣式未到時預設頁可用，自訂配色在成功或失敗後�
       try {
         const doc = window.document;
         const waiting = () => doc.documentElement.hasAttribute('data-wait-theme');
-        const hint = doc.querySelector('link[rel=preload][data-theme-style]');
         const sheet = doc.querySelector('link[rel=stylesheet][data-theme-style]');
-        assert.equal(hint.href, sheet.href);
-        assert.equal(hint.media, '');
+        const hints = () => [...doc.querySelectorAll('link[rel=preload][as=style]')].filter(link => link.href === sheet.href);
+        assert.equal(hints().length, 0, '讀取主題偏好前不搶先下載選單樣式');
         assert.equal(sheet.media, 'not all');
         window.eval(html.match(/<!-- theme-bootstrap:start --><script>([\s\S]*?)<\/script>/)[1]);
-        hint.dispatchEvent(new window.Event('load'));
+        assert.equal(hints().length, group === 'palette' ? 1 : 0);
+        for (const hint of hints()) {
+          assert.equal(hint.media, '');
+          hint.dispatchEvent(new window.Event('load'));
+        }
         assert.equal(sheet.media, 'not all');
         if (order === 'cached') sheet.dispatchEvent(new window.Event('load'));
         doc.dispatchEvent(new window.Event('readystatechange'));
@@ -781,6 +958,7 @@ test('主題樣式未到時預設頁可用，自訂配色在成功或失敗後�
         }
         assert.equal(waiting(), false);
         assert.equal(doc.querySelectorAll('.theme-trigger').length, order === 'failed' ? 0 : 1);
+        assert.equal(doc.siteThemePreferences, undefined);
         if (order !== 'failed') assert.equal(sheet.media, 'all');
       } finally { window.close(); }
     }

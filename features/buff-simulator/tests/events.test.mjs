@@ -296,6 +296,28 @@ test('stored settings reload with the same numeric results and formatted result 
   work(restored, { calculateTeam: 0, updateResults: 0, updateSkillReference: 0, storage: 1 });
 });
 
+test('leaving during startup preserves saved disclosures and unchanged panels need no write', async t => {
+  const savedDisclosures = { skillReferenceOpen: false, resultDisclosureOpen: {
+    'single:0:control-times': true, 'single:0:calculation-details': false,
+  } };
+  let left = false;
+  const h = await open(t, { savedDisclosures, fetchCore(path, response, window) {
+    if (!left) window.dispatchEvent(new window.Event('pagehide'));
+    left = true;
+    return response;
+  } });
+  assert.ok(left);
+  assert.deepEqual(h.savedDisclosures(), savedDisclosures);
+  assert.equal(h.query('#results .control-times').open, true);
+  h.reset();
+  h.window.dispatchEvent(new h.window.Event('pagehide'));
+  assert.equal(h.calls.storage, 0);
+  h.query('#results .control-times').open = false;
+  h.window.dispatchEvent(new h.window.Event('pagehide'));
+  assert.equal(h.calls.storage, 1);
+  assert.equal(h.savedDisclosures().resultDisclosureOpen['single:0:control-times'], false);
+});
+
 test('skill and result disclosures resume their last state after leaving the page', async t => {
   const h = await open(t);
   await h.openSkills();
@@ -809,6 +831,27 @@ test('All classes preserve default effects outside the documented balance correc
   }
 });
 
+test('效果與裝備選項沿用各自的資料索引，仍拒絕重複代碼及無效數值', () => {
+  const catalog = parseCoreCatalog(corePayloads);
+  for (const item of catalog.effectTypes) assert.equal(catalog.effectsByKey.get(item.key), item);
+  for (const item of catalog.loadoutOptions) assert.equal(catalog.optionsById.get(item.id), item);
+  for (const key of ['effectTypes', 'loadoutOptions']) {
+    const input = structuredClone(corePayloads);
+    input[key].push({ ...input[key][0] });
+    assert.throws(() => parseCoreCatalog(input), /duplicate IDs/);
+  }
+  const input = structuredClone(corePayloads);
+  const option = input.loadoutOptions.find(item => !item.userInput);
+  option.effects = { defenseBreak: { kind: 'fixed', value: 1.1 } };
+  assert.throws(() => parseCoreCatalog(input), /defenseBreak must be a ratio/);
+  option.effects.defenseBreak.value = NaN;
+  assert.throws(() => parseCoreCatalog(input), /defenseBreak must be a finite number/);
+  const magazine = input.loadoutOptions.find(item => item.userInput?.kind === 'support-magazine');
+  option.effects = {};
+  input.loadoutOptions.push({ ...magazine, id: 'duplicate-target' });
+  assert.throws(() => parseCoreCatalog(input), /support magazine targets/);
+});
+
 test('class effect errors identify the editable field, and overrides remain separate from the source', () => {
   const input = structuredClone(corePayloads);
   const row = input.classEffects.classes[0];
@@ -889,9 +932,26 @@ test('homepage changes only refresh defense notes and leave team results and ope
     reads = 0;
     notify(stateKey, read(stateKey));
     assert.equal(reads, 0, 'another event for the displayed draft does not touch storage');
+    const doc = h.window.document;
+    let visibility = 'hidden';
+    Object.defineProperty(doc, 'visibilityState', {configurable: true, get: () => visibility});
+    notify(stateKey, 'intermediate');
+    notify(draftJournalKey);
+    notify(null);
+    assert.equal(reads, 0, '背景分頁不逐筆重讀草稿');
+    visibility = 'visible';
+    doc.dispatchEvent(new h.window.Event('visibilitychange'));
+    assert.equal(reads, 2, '切回只讀一次切換紀錄及最新草稿');
+    doc.dispatchEvent(new h.window.Event('visibilitychange'));
+    assert.equal(reads, 2, '無新事件不重讀');
+    reads = 0;
     notify(null);
     assert.ok(reads > 0, 'storage.clear() still refreshes the draft');
-    h.event(h.window, 'pageshow');
+    reads = 0;
+    h.window.dispatchEvent(new h.window.PageTransitionEvent('pageshow', { persisted: false }));
+    assert.equal(reads, 0, '首次顯示不重讀已引用的首頁草稿');
+    h.window.dispatchEvent(new h.window.PageTransitionEvent('pageshow', { persisted: true }));
+    assert.ok(reads > 0, '從快取返回仍要同步首頁草稿');
     assert.equal(notes()[0], settled);
     assert.equal(details.querySelector('.detail-grid'), breakdown);
     assert.equal(h.calls.updateResults + h.calls.calculateTeam + h.calls.calculateChallenge, 0);

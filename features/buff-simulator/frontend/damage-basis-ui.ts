@@ -24,9 +24,12 @@ export async function loadCalculatorBridge() {
   catch (error) { bridgeRequest = undefined; throw error; }
 }
 
-const number = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 8 });
-export const attributePercent = (value: number) => number.format(value) + '%';
-const inputNumber = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 3 });
+let percentNumber: Intl.NumberFormat | undefined;
+let inputNumber: Intl.NumberFormat | undefined;
+export function attributePercent(value: number) {
+  percentNumber ??= new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 8 });
+  return percentNumber.format(value) + '%';
+}
 
 function normalizeInput(text: string): string | undefined {
   const digits = text.replace(/[０-９．]/g, character => String.fromCharCode(character.charCodeAt(0) - 0xfee0));
@@ -59,6 +62,7 @@ export function mountDamageBasis(root: HTMLElement, initial: DamageBase, save: (
     input.removeAttribute('aria-errormessage');
   }
   function fillField(field: typeof fields[number]) {
+    inputNumber ??= new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 3 });
     field.draft = inputNumber.format(base[field.key]);
     field.input.value = field.draft;
     clearInvalid(field.input);

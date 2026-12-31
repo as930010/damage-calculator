@@ -2,7 +2,7 @@ import type { AttackType } from '../calculation/types.ts';
 import type { CalculationComparisonRow } from './calculation-comparison.ts';
 import { escapeHtml as h } from './data.ts';
 
-const preciseNumberFormatter = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 10 });
+let preciseNumberFormatter: Intl.NumberFormat | undefined;
 
 /** Format comparison rows without reading application state or touching the DOM. */
 export function renderCalculationComparisonHtml(
@@ -10,8 +10,9 @@ export function renderCalculationComparisonHtml(
   activeAttackType: AttackType | undefined,
   finalDamageFormatter: Intl.NumberFormat,
 ): string {
-  const precise = (value: number) => preciseNumberFormatter.format(value);
-  const visiblePrecise = (value: number) => finalDamageFormatter.format(value);
+  preciseNumberFormatter ??= new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 10 });
+  const precise = preciseNumberFormatter.format;
+  const visiblePrecise = finalDamageFormatter.format;
   const displayComparisonValue = (row: CalculationComparisonRow, value: number) => {
     if (row.key === 'critRate' || row.key === 'extremizationRate') return `${precise(value * 100)}%`;
     return row.key === 'finalDamage' ? visiblePrecise(value) : precise(value);

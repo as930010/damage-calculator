@@ -57,6 +57,23 @@ test('相同欄位順序的配置仍逐欄驗證，獨立保留數字文字與�
   assert.equal(storage.getItem(profilesKey), raw);
 });
 
+test('相鄰配置共用文字時不混用欄位、型別與負零', () => {
+  const { manager, storage } = setup();
+  const state = values => ({ ...original, values });
+  const text = state({ 'Stage.Adapt': '95', 'Stage.BossDEF': '71.92' });
+  const numeric = state({ 'Stage.BossDEF': '71.92', 'Stage.Adapt': 95, 'Stage.CritRatePenalty': 0 });
+  ok(manager.createProfile('A', text, numeric));
+  ok(manager.createProfile('B', text));
+  const raw = storage.getItem(profilesKey).replace('"Stage.CritRatePenalty":0', '"Stage.CritRatePenalty":-0');
+  const [first, second] = parseProfileStore(raw).profiles;
+  assert.deepEqual(first.baseline.values, numeric.values);
+  assert.deepEqual(second.loadout.values, text.values);
+  first.baseline.values['Stage.BossDEF'] = '';
+  second.loadout.values['Stage.Adapt'] = 1;
+  assert.deepEqual(first.loadout.values, text.values);
+  assert.equal(second.loadout.values['Stage.BossDEF'], '71.92');
+});
+
 test('配置設定接受不同欄位順序，拒絕多餘、缺少或會被自動修正的欄位', () => {
   const { manager, map } = setup();
   const state = { ...original,
