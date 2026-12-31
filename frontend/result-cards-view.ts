@@ -215,7 +215,11 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
           const lowerwearSubtotal = key === 'cooldownResetPct'
             ? (commonSources.length ? '' : '<p class="stat-source-empty">目前沒有額外屬性來源</p>')
             : `<p class="stat-average">${lowerwearAverageLabel} ${fmt(lowerwearAverage)}${isPercent ? '%' : ''}</p>`;
-          return `${sharedDetails}${critDamageDetails}${lowerwearBDetails}${lowerwearSubtotal}${capBreakdown}${comparison}`;
+          const attack = key === 'attackPower' && currentDamage?.result.attack;
+          const range = attack
+            ? `<div class="attack-range"><p>最小攻擊力 <strong>${fmt(attack.lowerDamage)}</strong></p><p>最大攻擊力 <strong>${fmt(attack.upperDamage)}</strong></p></div>`
+            : '';
+          return `${range}${sharedDetails}${critDamageDetails}${lowerwearBDetails}${lowerwearSubtotal}${capBreakdown}${comparison}`;
         });
     };
     const sources: CooldownSource[] = [];

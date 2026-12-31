@@ -31,13 +31,9 @@ footer{position:relative; isolation:isolate; overflow:hidden; display:flex; flex
   .workbench{padding:16px 10px} h1{font-size:21px} .equipment-canvas{height:620px} .panel-heading{padding:17px} .panel-heading>span{font-size:10px} .stat-list{grid-template-columns:1fr; padding:0 14px 14px}  .panel-note{padding:14px 17px}
 }
     .loading-card{padding:60px; text-align:center}
-.battle-panel,.damage-panel{margin:0 0 20px; border:1px solid var(--border); border-radius:12px; background:var(--panel-alt)} .battle-panel .panel-heading,.damage-panel .panel-heading{padding:15px 19px}
-.damage-panel{margin:22px 0 0; border-radius:0 0 12px 12px; border-left:0; border-right:0; border-bottom:0} .damage-summary{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; padding:16px 22px 22px} .damage-summary>div{display:flex; flex-direction:column; justify-content:center; gap:9px; min-height:88px; padding:15px; border:1px solid var(--border-strong); border-radius:11px; background:var(--surface)}
-.damage-summary span{font-size:12px; color:var(--text-label)} .damage-summary strong{font-size:17px; font-variant-numeric:tabular-nums} .damage-summary .final-damage{border-color:var(--accent-border); background:var(--accent-surface)} .damage-summary .final-damage strong{font-size:24px; color:var(--accent)} .formula-detail{margin:0 22px 18px; border-top:1px solid var(--border-strong); padding:13px 0}
+.battle-panel{margin:0 0 20px; border:1px solid var(--border); border-radius:12px; background:var(--panel-alt)} .battle-panel .panel-heading{padding:15px 19px}
+.formula-detail{margin:0 22px 18px; border-top:1px solid var(--border-strong); padding:13px 0}
 .formula-detail summary{font-size:12px; color:#b9c4d6; cursor:pointer} .formula-detail p{margin-top:8px; font-size:12px; color:#a2adbd}
-@media(max-width:700px) {
-  .damage-summary{gap:8px; padding:12px} .damage-summary>div{min-height:76px; padding:11px} .damage-summary .final-damage{grid-column:1/-1}
-}
 .global-source-panel{margin-top:20px; border:1px solid var(--border); border-radius:12px; background:var(--panel-alt)} .global-source-panel>summary,.results-panel>summary,.attribute-equivalence-panel>summary{padding:17px 20px; cursor:pointer; font-size:14px; color:var(--text-heading)} .global-source-panel>.panel-note{padding-top:0} .global-input-group{padding:15px 20px; border-top:1px solid var(--border)}
 .global-input-group h3{font-size:12px; color:var(--text-muted); margin:0 0 14px} .global-input-note{font-size:11px; line-height:1.5; color:var(--text-muted); margin:-7px 0 14px} .global-input-grid{display:grid; grid-template-columns:repeat(4,minmax(125px,1fr)); gap:12px 15px} .global-input-grid .field{margin:0} .global-input-grid .picker{min-width:0}
 @media (min-width: 1024px) {
@@ -100,9 +96,8 @@ footer{position:relative; isolation:isolate; overflow:hidden; display:flex; flex
   white-space: nowrap;
 }
 .combat-rate-pair{grid-column:1/-1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; min-width:0} .conditional-damage-pair{grid-column:span 2; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; min-width:0} .conditional-damage-pair .stat{min-width:0} .combat-rate-pair .stat{min-width:0} .cap-overflow{color:#ff8f78}
-.damage-ratio{display:flex; justify-content:flex-end; align-items:baseline; gap:8px; padding:0 22px 14px; color:var(--text-muted); font-size:13px} .damage-ratio strong{color:var(--accent); font-size:16px; font-variant-numeric:tabular-nums}
 @media(max-width:600px) {
-  .combat-rate-pair{grid-column:span 1; grid-template-columns:1fr} .conditional-damage-pair{grid-column:span 1; grid-template-columns:1fr} .damage-ratio{padding:0 14px 14px}
+  .combat-rate-pair{grid-column:span 1; grid-template-columns:1fr} .conditional-damage-pair{grid-column:span 1; grid-template-columns:1fr}
 }
 .weapon-magic-stone-grid{display:grid; grid-template-columns:repeat(4,minmax(150px,1fr)); gap:12px 15px; padding:16px 20px} .weapon-magic-stone-grid .field{margin:0}
 .weapon-magic-stone-colors{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; padding:0 20px 20px} .weapon-magic-stone-color{min-width:0; padding:14px; border:1px solid var(--border); border-radius:9px; background:var(--panel)} .weapon-magic-stone-color h3{margin:0 0 12px; color:var(--text-heading); font-size:13px} .weapon-magic-stone-slots{display:grid; grid-template-columns:1fr; gap:8px}
@@ -122,7 +117,7 @@ footer{position:relative; isolation:isolate; overflow:hidden; display:flex; flex
 /* UX polish preview: strengthen hierarchy and make dense controls easier to scan. */
 :root{--space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:24px} body{font-size:15px; line-height:1.55}     .panel-heading{padding:18px 22px} .panel-heading>span,.beast-accessories-heading span{font-size:12px}
 .panel-note{font-size:13px; line-height:1.6; padding:15px 22px} .field{font-size:13px; line-height:1.45} .field input{min-height:44px; font-size:14px; padding:11px 13px} .picker-list button{font-size:14px} .picker-list small{font-size:12px}
-.global-input-group h3{font-size:13px} .stat summary{font-size:13px} .stat p{font-size:12px; line-height:1.55} .damage-summary span{font-size:13px} .damage-summary .final-damage strong{display:flex; align-items:baseline; white-space:nowrap} .damage-summary .damage-integer{font-size:24px} .damage-summary .damage-decimal{font-size:16px} .footer,footer{font-size:12px; line-height:1.6}
+.global-input-group h3{font-size:13px} .stat summary{font-size:13px} .stat p{font-size:12px; line-height:1.55} .footer,footer{font-size:12px; line-height:1.6}
 @media(max-width:600px) {
     .panel-heading{padding:16px 17px} .panel-note{font-size:12px; padding:13px 17px} .field{font-size:12px} .field input{font-size:13px}
 }
@@ -272,7 +267,7 @@ footer{position:relative; isolation:isolate; overflow:hidden; display:flex; flex
 .battle-panel>.panel-heading{flex-wrap:wrap;row-gap:8px}
 .battle-header-controls .toggle{cursor:pointer}
 .battle-header-controls .toggle input{margin:0}
-.equipment-panel>.panel-heading,.damage-panel>.panel-heading{flex-wrap:wrap;row-gap:4px}
+.equipment-panel>.panel-heading{flex-wrap:wrap;row-gap:4px}
 .battle-header-controls{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px 16px;margin-left:auto;min-width:0;max-width:100%}
 .boss-health-controls,.boss-health-condition,.boss-health-lowerwear{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%;font-size:13px;color:var(--text-heading)}
 .boss-health-controls{gap:10px}

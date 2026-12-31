@@ -18,6 +18,15 @@ test('屬性卡依閱讀順序排列，冷卻減少可在武器待補時獨立�
   const page = await uiPage(state, baseline);
   try {
     const { document } = page.dom.window;
+    const [before, current, gain] = document.querySelectorAll('#equipment-damage-summary strong');
+    assert.notEqual(before.textContent, '—');
+    assert.equal(current.textContent, '—');
+    assert.equal(gain.textContent, '—');
+    document.querySelector('#score-toggle').click();
+    assert.match(document.querySelector('#score-details').textContent, /請先完成/);
+    assert.equal(document.querySelector('#score-details tbody td:nth-child(3)').textContent, '—');
+    assert.equal(document.querySelector('#score-details tbody td:last-child').textContent, '—');
+    assert.equal(document.querySelector('#score-details tbody tr:last-child td:last-child').textContent, '—');
     const cards = [...document.querySelectorAll('#results .stat')];
     assert.deepEqual(cards.map(card => card.querySelector('summary span, p').textContent), [
       '攻擊力', '攻擊力等級', '攻擊力%', '強烈技傷%', '超越技傷%', '所有技能傷害%',
@@ -141,6 +150,257 @@ test('cooldown reset adds upper circuit rows and the blue set without contributi
       finalDamageInputs(withoutReset.comparisonInput, withoutReset.damage.result));
     assert.deepEqual(withoutResetStatistic(current.damage.result), withoutResetStatistic(withoutReset.damage.result));
   }
+});
+
+test('等價評分只替換藍套與上衣重置，與實際換裝後的傷害一致', async () => {
+  const runtime = await createRuntime();
+  const { projectDamage } = await runtime.load('frontend/projection.ts');
+  const { equivalentLoadoutScore } = await runtime.load('calculation/equivalent-score.ts');
+  const rowField = upperAttribute.replace(/\.Attribute$/, '.Rows');
+  const data = structuredClone(gameData);
+  const resultFor = (color, rows) => {
+    const state = structuredClone(stateA);
+    state.values['Left.Armor.SetColor'] = color;
+    state.values[rowField] = JSON.stringify(rows.map(([attribute, percentageValue]) => ({ attribute, percentageValue })));
+    return projectDamage(data, state).result;
+  };
+  for (const color of ['藍', '紅', '綠', '']) {
+    for (const rows of [
+      [['流血%', 0.15]],
+      [['重置機率%', 0.15]],
+      [['流血%', 0.09], ['重置機率%', 0.06]],
+      [['重置機率%', 0.05], ['重置機率%', 0.07], ['Boss傷害%', 0.03]],
+      [['無關傷害', 0.18]],
+    ]) {
+      const actual = resultFor(color, rows);
+      const replacement = rows.map(([key, value]) => [key === '重置機率%' ? '流血%' : key, value]);
+      const reference = resultFor(color === '藍' ? '紅' : color, replacement);
+      const original = actual.finalDamage.finalDamage;
+      const { score, resetPct, damage } = equivalentLoadoutScore(actual, data.colorSetEffects);
+      assert.ok(Math.abs(score - reference.finalDamage.finalDamage) < 1e-6, JSON.stringify({color, rows}));
+      assert.equal(resetPct, actual.attributes.stats.cooldownResetPct.finalTotal);
+      assert.equal(damage, original);
+      assert.equal(actual.finalDamage.finalDamage, original);
+    }
+  }
+  // 套裝數值維護後也應依資料換算。其他來源的重置不應計入上衣流血。
+  data.colorSetEffects.options.find(option => option.name === '紅').stats.multiplicativeDamagePct = 25;
+  const board = [['流血%', 0.09]];
+  const blue = resultFor('藍', board);
+  blue.attributes.stats.cooldownResetPct.sharedSources.push({ sourceId: 'circuit-board:lowerwear:1', valuePct: 5 });
+  const changed = equivalentLoadoutScore(blue, data.colorSetEffects);
+  assert.equal(changed.redPct, 25);
+  assert.ok(Math.abs(changed.score - resultFor('紅', board).finalDamage.finalDamage) < 1e-6);
+});
+
+test('計算結果驗算忽略上次的展開狀態，保留其他偏好和查看傷害明細捷徑', async () => {
+  const page = await uiPage(stateA, stateA, { storage: {
+    'damage-calculator.disclosures.v1': JSON.stringify({ 'calculation-inspection': true, 'weapon-magic-stone': true }),
+  } });
+  try {
+    const { document } = page.dom.window;
+    const inspection = document.querySelector('#damage-detail-heading');
+    assert.equal(inspection.open, false);
+    assert.equal(inspection.querySelector('#calculation-comparison table'), null);
+    assert.ok(document.querySelector('.weapon-magic-stone-panel').open);
+    document.querySelector('a[href="#damage-detail-heading"]').click();
+    assert.ok(inspection.open);
+  } finally { page.close(); }
+});
+
+test('主列比較等價評分，展開才顯示原配置傷害、實際重置與換算明細', async () => {
+  const page = await uiPage();
+  try {
+    const { document, Event } = page.dom.window;
+    const scores = () => [...document.querySelectorAll('#equipment-damage-summary strong')].map(node => node.textContent);
+    const toggle = document.querySelector('#score-toggle');
+    const details = document.getElementById(toggle.getAttribute('aria-controls'));
+    const values = () => [...details.querySelectorAll('td')].map(node => node.textContent);
+    const theory = () => document.querySelector('.final-damage strong').textContent;
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    assert.ok(details.hidden);
+    const [before, current] = document.querySelectorAll('#equipment-damage-summary strong');
+    const original = current.textContent;
+    assert.equal(original, before.textContent);
+    assert.deepEqual(scores(), [original, original, '0.00%']);
+    const global = document.querySelector('#global-source-settings');
+    global.open = true;
+    global.dispatchEvent(new Event('toggle'));
+    select(page, '百億/內布隆套效', '藍');
+    assert.deepEqual(scores(), [original, original, '0.00%']);
+    assert.notEqual(theory(), original);
+    assert.equal(details.childElementCount, 0);
+    page.runtime.resetCounts();
+    toggle.click();
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(details.hidden, false);
+    assert.equal(toggle.querySelector('.score-toggle-label').textContent, '查看明細');
+    assert.deepEqual(values(), [original, theory(), '-6.67%', '0.00%', '8.00%', '8%']);
+    assert.equal(details.querySelector('td.gain-positive').textContent, '8%');
+    assert.equal(details.querySelector('td.gain-negative').textContent, '-6.67%');
+    assert.match(details.textContent, /新配置已套用 1 項換算/);
+    assert.match(details.textContent, /藍套和紅套的配裝評分相同/);
+    assert.match(details.textContent, /評分會補償選擇 重置機率 時的機會成本/);
+    assert.match(details.textContent, /計算結果驗算、傷害屬性等效比較、屬性效益排行等功能照原本的傷害值計算，不受影響。/);
+    assert.equal(page.runtime.counts.evaluateLoadout ?? 0, 0);
+    details.focus();
+    details.dispatchEvent(new page.dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert.ok(details.hidden);
+    assert.equal(document.activeElement, toggle);
+    openBoard(page, boards[0]);
+    select(page, '電路板項目 1', '重置機率%');
+    input(page, controls(page)[0], '15');
+    assert.deepEqual(scores(), [original, original, '0.00%']);
+    const damage = theory();
+    assert.notEqual(damage, original);
+    toggle.click();
+    const change = ((Number(damage.replaceAll(',', '')) / Number(original.replaceAll(',', '')) - 1) * 100).toFixed(2) + '%';
+    assert.deepEqual(values(), [original, damage, change, '0.00%', '23.00%', '23%']);
+    assert.match(details.textContent, /新配置已套用 2 項換算/);
+    assert.match(details.textContent, /15% 重置機率，評分時視為 15% 流血/);
+    toggle.click();
+    assert.ok(details.hidden);
+    input(page, controls(page)[0], '12');
+    assert.equal(document.querySelector('.final-damage strong').textContent, damage);
+    assert.notEqual(scores()[1], original);
+    assert.match(scores()[2], /^-/);
+    toggle.click();
+    assert.deepEqual(values(), [original, damage, change, '0.00%', '20.00%', '20%']);
+    assert.match(details.textContent, /12% 重置機率，評分時視為 12% 流血/);
+    controls(page)[0].focus();
+    controls(page)[0].dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    assert.equal(details.hidden, false);
+    input(page, controls(page)[0], '15');
+    assert.deepEqual(values(), [original, damage, change, '0.00%', '23.00%', '23%']);
+    document.querySelector('#restore-baseline').click();
+    assert.deepEqual(scores(), [original, original, '0.00%']);
+    assert.equal(document.querySelector('.final-damage strong').textContent, original);
+    assert.match(details.textContent, /未套用換算/);
+    assert.deepEqual(values(), [original, original, '0.00%', '0.00%', '0.00%', '0%']);
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    assert.equal(details.hidden, false);
+    toggle.click();
+    assert.ok(details.hidden);
+  } finally { page.close(); }
+});
+
+test('藍套與上衣重置只換算評分，驗算、屬性等效與效益排行使用原配裝', async () => {
+  const state = structuredClone(stateA);
+  state.values['Left.Armor.SetColor'] = '藍';
+  state.values[upperAttribute] = '重置機率%';
+  state.values[upperValue] = 0.159;
+  const baseline = structuredClone(state);
+  baseline.values[upperAttribute] = '流血%';
+  const page = await uiPage(state, baseline);
+  try {
+    const { document, Event } = page.dom.window;
+    const { evaluateLoadout } = await page.runtime.load('frontend/projection.ts');
+    const { comparisonInput, damage } = evaluateLoadout(gameData, state, false, true);
+    const fmt = value => value.toLocaleString('zh-TW', { maximumFractionDigits: 3 });
+    const raw = fmt(damage.result.finalDamage.finalDamage);
+    const reference = fmt(evaluateLoadout(gameData, baseline).damage.result.finalDamage.finalDamage);
+    const [before, after, gain] = document.querySelectorAll('#equipment-damage-summary strong');
+    assert.equal(before.textContent, after.textContent);
+    assert.equal(gain.textContent, '0.00%');
+    assert.notEqual(after.textContent, raw);
+    document.querySelector('#score-toggle').click();
+    const panel = document.querySelector('#score-details');
+    assert.match(panel.textContent, /15\.9% 重置機率，評分時視為 15\.9% 流血/);
+    assert.deepEqual([...panel.querySelector('table').rows[2].cells].slice(1).map(cell => cell.textContent),
+      ['8.00%', '23.90%', '15.9%']);
+    assert.equal(panel.querySelector('table').rows[1].cells[3].className, 'gain-negative');
+    const open = selector => {
+      const element = document.querySelector(selector);
+      element.open = true;
+      element.dispatchEvent(new Event('toggle'));
+    };
+    open('.calculation-inspection-panel');
+    const row = [...document.querySelectorAll('[data-disclosure-key="comparison-all-values"] tbody tr')]
+      .find(tr => tr.cells[0].textContent === '最終傷害');
+    assert.equal(row.cells[1].textContent, reference);
+    assert.equal(row.cells[2].textContent, raw);
+    assert.equal(document.querySelector('#damage-result strong').textContent, raw);
+    open('.attribute-equivalence-panel');
+    document.querySelector('button[aria-controls="attribute-equivalence-combined"]').click();
+    assert.equal(document.querySelector('[data-combined-result="base"]').textContent, raw);
+    assert.equal(document.querySelector('[data-combined-result="simulated"]').textContent, raw);
+    document.querySelector('.benefit-shortcut').click();
+    const { rankAttributeBenefits, benefitAttributes } = await page.runtime.load('calculation/attribute-benefit.ts');
+    const expected = rankAttributeBenefits(benefitAttributes(gameData.attributes.attributes), comparisonInput, damage.result, 'added', 1);
+    const bleed = expected.find(item => item.key === 'bleedDamagePct');
+    assert.equal(document.querySelector('[data-benefit-key="bleedDamagePct"] td').textContent, bleed.gainPct.toFixed(4) + '%');
+  } finally { page.close(); }
+});
+
+test('重置增幅直接比較百分點，基準 23.9% 變為 8% 顯示 -15.9%', async () => {
+  const baseline = structuredClone(stateA);
+  baseline.values['Left.Armor.SetColor'] = '藍';
+  baseline.values[upperAttribute] = '重置機率%';
+  baseline.values[upperValue] = 0.159;
+  const state = structuredClone(baseline);
+  state.values[upperAttribute] = '流血%';
+  const page = await uiPage(state, baseline);
+  try {
+    const { document } = page.dom.window;
+    document.querySelector('#score-toggle').click();
+    const row = document.querySelector('#score-details table').rows[2];
+    assert.deepEqual([...row.cells].slice(1).map(cell => cell.textContent), ['23.90%', '8.00%', '-15.9%']);
+    assert.equal(row.cells[3].className, 'gain-negative');
+    document.querySelector('#restore-baseline').click();
+    assert.equal(row.cells[3].textContent, '0%');
+    assert.equal(row.cells[3].className, '');
+  } finally { page.close(); }
+});
+
+test('只有基準配置需要換算時，明細標示正確來源，還原後合併相同說明', async () => {
+  const baseline = structuredClone(stateA);
+  baseline.values['Left.Armor.SetColor'] = '藍';
+  baseline.values[upperAttribute] = '重置機率%';
+  const page = await uiPage(stateA, baseline);
+  try {
+    const { document } = page.dom.window;
+    document.querySelector('#score-toggle').click();
+    const panel = document.querySelector('#score-details');
+    const table = panel.querySelector('table');
+    assert.match(panel.textContent, /基準配置已套用 2 項換算/);
+    assert.doesNotMatch(panel.textContent, /新配置已套用/);
+    assert.equal(document.querySelector('.equipment-damage-gain strong').textContent, '0.00%');
+    assert.deepEqual([...table.rows[2].querySelectorAll('td')].map(cell => cell.textContent), ['23.00%', '0.00%', '-23%']);
+    assert.equal(table.rows[1].cells[3].className, 'gain-positive');
+    document.querySelector('#restore-baseline').click();
+    assert.equal(panel.querySelector('table'), table);
+    assert.match(panel.textContent, /兩套配置均已套用 2 項換算/);
+    assert.equal(panel.querySelectorAll('li').length, 2);
+    assert.equal(table.rows[2].cells[2].textContent, '23.00%');
+  } finally { page.close(); }
+});
+
+test('未設基準時，藍套與單列上衣重置評分沿用破防更新結果', async () => {
+  const state = structuredClone(stateA);
+  state.values['Left.Armor.SetColor'] = '藍';
+  state.values[upperAttribute] = '重置機率%';
+  const page = await uiPage(state, null);
+  try {
+    const { document } = page.dom.window;
+    const [before, current, gain] = document.querySelectorAll('#equipment-damage-summary strong');
+    document.querySelector('#score-toggle').click();
+    const details = document.querySelector('#score-details');
+    assert.equal(details.querySelectorAll('td:not([hidden])').length, 2);
+    assert.equal(details.querySelector('tbody tr:last-child td:nth-child(3)').textContent, '23.00%');
+    const { projectDamage } = await page.runtime.load('frontend/projection.ts');
+    const fmt = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 3 });
+    const reference = rate => fmt.format(projectDamage(gameData, stateA, rate).result.finalDamage.finalDamage);
+    assert.equal(before.textContent, '—');
+    assert.equal(gain.textContent, '—');
+    assert.equal(current.textContent, reference(0));
+    const expected = reference(0.2);
+    page.runtime.resetCounts();
+    input(page, document.querySelector('[data-defense-manual]'), '20');
+    assert.equal(current.textContent, expected);
+    assert.equal(details.querySelector('td:nth-child(3)').textContent, document.querySelector('.final-damage strong').textContent);
+    assert.notEqual(details.querySelector('td:nth-child(3)').textContent, expected);
+    assert.equal(page.runtime.counts.resolveLoadoutSources ?? 0, 0);
+  } finally { page.close(); }
 });
 
 test('upper circuit reset chance can be edited and survives export, import and reload', async () => {

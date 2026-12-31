@@ -113,6 +113,11 @@ test('production result shortcuts address unique focusable destinations', async 
       assert.equal(document.querySelectorAll(target).length, 1, target);
       assert.equal(document.querySelector(target).getAttribute('tabindex'), '-1', target);
     }
+    assert.equal(document.querySelector('.damage-panel'), null);
+    const inspection = document.querySelector('#damage-detail-heading');
+    assert.equal(inspection.querySelector('summary').textContent.trim(), '計算結果驗算');
+    document.querySelector('a[href="#damage-detail-heading"]').click();
+    assert.ok(inspection.open && inspection.closest('.results-panel').open);
   } finally {
     for (const window of staticWindows) window.close();
     page.close();

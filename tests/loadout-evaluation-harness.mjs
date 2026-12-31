@@ -1,3 +1,4 @@
+import { snapToBoundary } from '../calculation/precision.ts';
 import { referenceGameData } from './balance-reference.mjs';
 import { readSitePage } from '../scripts/site-shell.mjs';
 import { readFile } from 'node:fs/promises';
@@ -196,9 +197,41 @@ export function resultHtml(document) {
   }));
 }
 
+// The old ratio is only needed to serialize the original HTML fixtures.
+export function historicalDamageRatio(currentFinalDamage, previousFinalDamage, formatter) {
+  const damageRatio = previousFinalDamage === undefined || previousFinalDamage === 0
+    ? null
+    : snapToBoundary(currentFinalDamage / previousFinalDamage * 100, 100);
+  const damageDifference = damageRatio === null ? null : damageRatio - 100;
+  const damageDifferenceClass = damageDifference === null || damageDifference === 0 ? '' : damageDifference > 0 ? 'positive' : 'negative';
+  const damageRatioClass = damageDifference === null || damageDifference === 0 ? '' : damageDifference > 0 ? 'damage-ratio-positive' : 'damage-ratio-negative';
+  const damageDifferenceLabel = damageDifference === null ? '—' : (damageDifference > 0 ? '+' : '') + formatter.format(damageDifference) + '%';
+  return '<div class="damage-ratio ' + damageRatioClass + '"><div class="damage-ratio-group"><span>新配置是舊配置的</span><strong>' + (damageRatio === null ? '無法計算' : formatter.format(damageRatio) + '%') + '</strong></div><div class="damage-ratio-group"><span>與基準差異</span><strong class="' + damageDifferenceClass + '">' + damageDifferenceLabel + '</strong></div></div>';
+}
+
 // Keep the historical digests tied to the original display wording.
 export function historicalResultHtml(document) {
-  return Object.fromEntries(Object.entries(resultHtml(document))
+  const parts = resultHtml(document);
+  // These same values now live in the attack card, inspection and raw damage table.
+  const range = document.querySelector('#results .attack-range');
+  if (range) {
+    parts.results = parts.results.replace(range.outerHTML, '');
+    const attacks = [...range.children].map(row =>
+      `<div><span>${row.firstChild.textContent.trim()}</span>${row.querySelector('strong').outerHTML}</div>`).join('');
+    const final = parts['damage-result'].replace('<span>理論傷害</span>', '<span>最終傷害</span>');
+    let ratio = '';
+    if (!parts['comparison-label']) {
+      const toggle = document.querySelector('#score-toggle');
+      toggle.click();
+      const [, before, after] = document.querySelector('#score-details table').rows[1].cells;
+      const read = cell => Number(cell.textContent.replaceAll(',', ''));
+      ratio = historicalDamageRatio(read(after), before.hidden ? undefined : read(before),
+        new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 3 }));
+      toggle.click();
+    }
+    parts['damage-result'] = `<div class="damage-summary">${attacks}${final}</div>${ratio}`;
+  }
+  return Object.fromEntries(Object.entries(parts)
     .map(([section, content]) => {
       let historical = content?.replaceAll('聖獸迷鏡變換', '聖獸迷鏡效果')
         .replaceAll('<span>百億套效</span>', '<span>百億紅上衣、暴上</span>')

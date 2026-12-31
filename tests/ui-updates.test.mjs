@@ -40,7 +40,9 @@ test('Battle defense editor has its own disclosure key and does not change loado
     assert.equal(document.querySelectorAll('input[type=file]').length, 1);
     assert.ok(document.querySelector('#profile-manager input[type=file]'));
     assert.equal(panel.nextElementSibling.className,'damage-toolbar');
-    assert.equal(panel.nextElementSibling.nextElementSibling.className,'equipment-workspace');
+    const details = panel.nextElementSibling.nextElementSibling;
+    assert.equal(details.id, 'score-details');
+    assert.equal(details.nextElementSibling.className, 'equipment-workspace');
     assert.equal(panel.open,false);
     assert.deepEqual([...panel.querySelectorAll('[data-defense-mode]')].map(button=>button.textContent),['直接輸入','逐項設定']);
     assert.equal(panel.querySelector('.defense-summary-values').children[1].querySelector('span').textContent,'裝備以外的破防來源');
@@ -1231,10 +1233,10 @@ test('單欄裝備更新沿用攻擊與傷害數字，待補輸入修復後重�
   const page = await uiPage(stateA, null);
   t.after(() => page.close());
   const { document } = page.dom.window;
-  const numbers = () => [...document.querySelectorAll('#damage-result .damage-summary strong, #equipment-damage-summary .damage-integer')];
+  const numbers = () => [...document.querySelectorAll('#damage-result .final-damage strong, #equipment-damage-summary .damage-integer')];
   const output = doc => ['#damage-result', '#equipment-damage-summary', '#results'].map(id => doc.querySelector(id).innerHTML);
   const original = numbers();
-  assert.equal(original.length, 4);
+  assert.equal(original.length, 2);
   const before = original.map(node => node.textContent);
   selectPicker(page, '武器強化', 'Lv.13');
   assert.ok(original.every(node => node.isConnected));
@@ -1246,6 +1248,11 @@ test('單欄裝備更新沿用攻擊與傷害數字，待補輸入修復後重�
   selectPicker(page, '武器強化', 'Lv.13');
   assert.deepEqual(output(document), upgraded);
   openStatCards(page, 'stat:attackPower');
+  const { projectDamage } = await page.runtime.load('frontend/projection.ts');
+  const { formatNumber } = await page.runtime.load('frontend/data.ts');
+  const { lowerDamage, upperDamage } = projectDamage(gameData, page.readState()).result.attack;
+  assert.deepEqual([...document.querySelectorAll('[data-disclosure-key="stat:attackPower"] .attack-range strong')].map(n => n.textContent),
+    [formatNumber(lowerDamage), formatNumber(upperDamage)]);
   selectPicker(page, '武器強化', 'Lv.12');
   const fresh = await uiPage(page.readState(), null);
   t.after(() => fresh.close());

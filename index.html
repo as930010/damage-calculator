@@ -26,7 +26,7 @@
               <div class="workspace-intro">
                 <h1>裝備傷害比較</h1>
                 <a class="workspace-jump" href="#equipment-config-heading">前往裝備配置</a>
-                <p class="workspace-summary">比較配裝的理論最高傷害，不計冷卻與動作速度。</p>
+                <p class="workspace-summary">用等價評分比較配裝，展開明細可查看原配置的理論傷害與技能重置機率。</p>
               </div>
             </header>
             <section class="battle-panel">
@@ -39,7 +39,13 @@
               <span id="transfer-status" role="status" aria-live="polite"></span>
             </section>
             <div class="damage-toolbar">
-              <div id="equipment-damage-summary" class="equipment-damage-summary" aria-live="polite"></div>
+              <div class="loadout-metrics">
+                <button type="button" id="score-toggle" aria-expanded="false" aria-controls="score-details">
+                  <span id="score-title">等價配裝評分</span>
+                  <span class="score-toggle-label">查看明細</span>
+                </button>
+                <div id="equipment-damage-summary" class="equipment-damage-summary" role="group" aria-labelledby="score-title" aria-live="polite"></div>
+              </div>
               <div class="toolbar-actions">
                 <div class="history-actions" role="group" aria-label="操作歷史"></div>
                 <div class="baseline-buttons" role="group" aria-label="比較基準">
@@ -49,6 +55,7 @@
                 <div class="mobile-transfer-actions" role="group" aria-label="配置匯入與匯出" hidden></div>
               </div>
             </div>
+            <div id="score-details" role="region" aria-label="等價配裝評分明細" tabindex="0" hidden></div>
             <div class="equipment-workspace">
               <section class="equipment-panel">
                 <div class="panel-heading">
@@ -102,20 +109,17 @@
               <summary>目前填寫的屬性</summary>
               <p class="panel-note">包含裝備、冰裝、飾品、聖獸、關卡、效果設定等所有已填入的屬性加總 <span id="comparison-label"></span></p>
               <div id="results" aria-live="polite"></div>
-              <section class="damage-panel">
-                <div class="panel-heading">
-                  <h2 id="damage-detail-heading" class="site-inpage-target" tabindex="-1">攻擊與最終傷害</h2>
-                  <a class="site-inpage-link" href="#equipment-config-heading">返回裝備配置</a>
-                </div>
-                <div id="damage-result" aria-live="polite"></div>
-                <details class="calculation-inspection-panel" data-disclosure-key="calculation-inspection">
-                  <summary>計算結果驗算</summary>
-                  <div class="calculation-inspection-content">
-                    <div id="calculation-comparison" class="calculation-comparison" aria-live="polite"><p>先點選「設為比較基準」保存目前配置，表格就會比較基準與目前配裝。</p></div>
-                    <div id="calculation-details"></div>
+              <details id="damage-detail-heading" class="calculation-inspection-panel site-inpage-target" tabindex="-1">
+                <summary>計算結果驗算</summary>
+                <div class="calculation-inspection-content">
+                  <div class="inspection-heading">
+                    <div id="damage-result" aria-live="polite"></div>
+                    <a class="site-inpage-link" href="#equipment-config-heading">返回裝備配置</a>
                   </div>
-                </details>
-              </section>
+                  <div id="calculation-comparison" class="calculation-comparison" aria-live="polite"><p>先點選「設為比較基準」保存目前配置，表格就會比較基準與目前配裝。</p></div>
+                  <div id="calculation-details"></div>
+                </div>
+              </details>
             </details>
           </section>
         </template>
@@ -140,6 +144,14 @@
           <section class="site-credits-block" aria-labelledby="site-updates-heading">
             <h2 id="site-updates-heading">更新紀錄</h2>
             <ol class="site-release-list" tabindex="0" aria-label="更新紀錄，捲動可查看更多">
+              <li>
+                <time datetime="2026-12-31">2026-12-31</time>
+                <div><strong>v6.06.05</strong><p>EX技能更新為正式中譯、被動賦靈錄預設+1%流血</p></div>
+              </li>
+              <li>
+                <time datetime="2026-12-31">2026-12-31</time>
+                <div><strong>v6.06.03</strong><p>新增「重置機率」的機會成本補償提高評分，避免期望傷害值誤導強弱</p></div>
+              </li>
               <li>
                 <time datetime="2026-12-30">2026-12-30</time>
                 <div><strong>v6.05.103</strong><p>新增腥紅噩夢，極大幅優化全站讀取速度、降低資源佔用</p></div>

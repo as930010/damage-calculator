@@ -251,9 +251,9 @@ function cssAtWidth(sources, width) {
 
 const componentMarkup = `<div class="app-shell"><main class="workbench"><div class="canvas-title-input"><div class="field">
   <label>稱號</label><div class="picker-control"><input></div>
-</div></div><section class="results-panel"><section class="damage-panel"><div class="damage-summary">
-  <div>最小</div><div>最大</div><div class="final-damage">最終</div>
-</div></section></section></main></div>`;
+</div></div><div class="damage-toolbar"><div class="loadout-metrics">
+  <div class="equipment-damage-summary"><div class="equipment-damage-card">基準配置</div></div>
+</div></div><div id="score-details"><table><tbody><tr><th>理論傷害</th><td>100</td></tr></tbody></table></div></main></div>`;
 const widths = [1280, 701, 700, 601, 600, 441, 440, 390, 375];
 
 test("core CSS owns damage-summary and title layout without activity CSS", async () => {
@@ -262,10 +262,13 @@ test("core CSS owns damage-summary and title layout without activity CSS", async
     const dom = new JSDOM(`<!doctype html><style>${cssAtWidth([sharedStyles, polish], width)}</style>${componentMarkup}`);
     try {
       const style = selector => dom.window.getComputedStyle(dom.window.document.querySelector(selector));
-      assert.equal(style(".damage-summary").gridTemplateColumns, "repeat(3,minmax(0,1fr))", `damage columns at ${width}`);
-      assert.equal(style(".damage-summary").gap, width <= 700 ? "8px" : "12px");
-      assert.equal(style(".damage-summary").padding, width <= 700 ? "12px" : "16px 22px 22px");
-      assert.equal(style(".damage-summary>div").minHeight, width <= 700 ? "76px" : "88px");
+      assert.equal(style(".equipment-damage-summary").gridTemplateColumns, width <= 700
+        ? "minmax(0,1fr) minmax(0,1.1fr) minmax(0,.72fr)" : "minmax(0,1fr) minmax(0,1.15fr) minmax(0,.8fr)");
+      assert.equal(style(".equipment-damage-card").minHeight, width <= 700 ? "42px" : "54px");
+      assert.equal(style("#score-details").display, "grid");
+      assert.ok(["", "static"].includes(style("#score-details").position), `details must stay in normal flow at ${width}`);
+      assert.equal(style("#score-details td").textAlign, "left");
+      assert.equal(style("#score-details td").verticalAlign, "baseline");
       assert.equal(style(".canvas-title-input").width, width <= 700 ? "190px" : "min(32%, 210px)");
       assert.equal(style(".canvas-title-input").left, width <= 700 ? "110px" : "max(82px, 19% - 62.5px)");
       assert.equal(style(".canvas-title-input .field").display, "grid");

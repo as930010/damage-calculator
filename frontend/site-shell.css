@@ -248,7 +248,8 @@ body.site-page {
   line-height: 1.5;
 }
 .site-page details:not(.stat):not(.site-credits-notes) > summary::-webkit-details-marker { display: none; }
-.site-page details:not(.stat):not(.site-credits-notes) > summary::before {
+.site-page details:not(.stat):not(.site-credits-notes) > summary::before,
+.score-toggle-label::after {
   content: "";
   display: block;
   flex: 0 0 7px;
@@ -262,7 +263,8 @@ body.site-page {
   transform: rotate(-45deg);
   transition: transform .16s ease;
 }
-.site-page details:not(.stat):not(.site-credits-notes)[open] > summary::before { transform: rotate(45deg); }
+.site-page details:not(.stat):not(.site-credits-notes)[open] > summary::before,
+#score-toggle[aria-expanded="true"] > .score-toggle-label::after { transform: rotate(45deg); }
 .site-page-buff .skill-reference > summary::before { width: 8px; height: 8px; flex-basis: 8px; border-width: 2px; }
 .site-page-main .site-credits-notes > summary::before { display: inline-grid; flex: 0 0 1em; width: 1em; height: 1.3em; place-items: center; text-align: center; }
 
@@ -691,7 +693,7 @@ html:is(
    scroll the page when a shortcut inside the sticky row receives focus. */
 .site-page-main .workbench {
   --damage-toolbar-top: max(12px, env(safe-area-inset-top));
-  --damage-toolbar-clearance: calc(var(--damage-toolbar-top) + 96px);
+  --damage-toolbar-clearance: calc(var(--damage-toolbar-top) + var(--toolbar-height, 96px));
 }
 .damage-toolbar ~ *,
 .damage-toolbar ~ * :is(a, button, input, select, textarea, summary, details, [tabindex]):not(.picker-list *) {
@@ -738,16 +740,16 @@ html:is(
 .damage-toolbar .toolbar-actions .history-action-glyph { font-size: 17px; line-height: 1; }
 
 @media (min-width: 701px) and (max-width: 1120px) {
-  .site-page-main .workbench { --damage-toolbar-clearance: calc(var(--damage-toolbar-top) + 144px); }
+  .site-page-main .workbench { --toolbar-height: 144px; }
 }
 @media (max-width: 700px) {
-  .site-page-main .workbench { --damage-toolbar-clearance: calc(var(--damage-toolbar-top) + 84px); }
+  .site-page-main .workbench { --toolbar-height: 100px; }
   .damage-toolbar { min-height: 70px; }
   .mobile-inspector-open .damage-toolbar { visibility: hidden; }
   .mobile-inspector-open #inspector { --damage-toolbar-clearance: 0px; }
 }
 @media (max-height: 500px) and (max-width: 1120px), (max-height: 360px) {
-  .damage-toolbar { position: static; }
+  .damage-toolbar { position: relative; top: auto; }
   .site-page-main .workbench { --damage-toolbar-clearance: 0px; }
 }
 
@@ -769,7 +771,6 @@ html:is(
   }
 
   body.site-page-main .equipment-damage-gain strong {
-    font-size: 28px;
     font-weight: 750;
     line-height: 1.1;
     font-variant-numeric: tabular-nums;

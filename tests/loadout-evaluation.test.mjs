@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRuntime, createPage, gameData, sample, legacyEvaluation, normalize,
-  evaluationSnapshot, digest, historicalResultHtml, historicalEvaluationData } from './loadout-evaluation-harness.mjs';
+  evaluationSnapshot, digest, historicalDamageRatio, historicalResultHtml, historicalEvaluationData } from './loadout-evaluation-harness.mjs';
 import { scenarios, comparisons, engineInput } from './loadout-evaluation-scenarios.mjs';
 
 const fixture = JSON.parse(await readFile(new URL('./fixtures/loadout-evaluation.json', import.meta.url), 'utf8'));
@@ -543,12 +543,12 @@ test('damage summary view retains zero/missing baselines, signed changes and pre
     assert.ok(html.includes(`<strong class="${style}">${text}</strong>`));
   }
   assert.equal(view.renderFinalDamageNumber(1234.123456, number), '<span class="damage-integer">1,234</span><span class="damage-decimal">.123</span>');
-  assert.ok(view.renderDamageRatio(100, 0, number).includes('無法計算'));
-  assert.ok(view.renderDamageRatio(110, 100, number).includes('+10%'));
-  assert.ok(view.renderDamageRatio(90, 100, number).includes('-10%'));
+  assert.ok(historicalDamageRatio(100, 0, number).includes('無法計算'));
+  assert.ok(historicalDamageRatio(110, 100, number).includes('+10%'));
+  assert.ok(historicalDamageRatio(90, 100, number).includes('-10%'));
   for (const value of [99.99999999999999, 100.00000000000001]) {
     assert.ok(view.renderEquipmentDamageSummary(value, 100, number, percent).includes('<strong class="">0.00%</strong>'));
-    assert.ok(view.renderDamageRatio(value, 100, number).includes('<strong class="">0%</strong>'));
+    assert.ok(historicalDamageRatio(value, 100, number).includes('<strong class="">0%</strong>'));
   }
 });
 

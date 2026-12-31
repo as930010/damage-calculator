@@ -20,7 +20,7 @@ import { availableWeaponEngravingEffects, clearInvalidWeaponEngravingFields, wea
 import { abyssWeapon, defaultWeapon, selectedWeapon, selectedWeaponGrowth, weaponTypeField } from '../calculation/weapon-types.ts';
 import { createResultCardsView, renderDamageFormula, updateBattleFormula, type StatCardContent } from './result-cards-view.ts';
 import { sourceLabel as resolveSourceLabel } from './source-labels.ts';
-import { renderEquipmentDamageSummary, renderFinalDamageNumber, renderDamageRatio, updateDamageNumber } from './damage-summary-view.ts';
+import { createScoreSummary, renderEquipmentDamageSummary, renderFinalDamageNumber, updateDamageNumber } from './damage-summary-view.ts';
 import { initializeSkillSelections } from '../features/buff-simulator/calculation/class-skill-definitions.ts';
 import { getClassSkillVersionOptions, isClassSkillVersionEnabled, normalizeClassSkillVersions } from '../calculation/class-skill-versions.ts';
 import { type AccessoryEffectOption } from '../calculation/equipment-effects.ts';
@@ -1682,6 +1682,8 @@ async function start() {
     }
   }
   const inspection = document.querySelector<HTMLDetailsElement>('.calculation-inspection-panel')!;
+  const openInspection = () => { resultsDisclosure.open = true; inspection.open = true; };
+  app.querySelector('a[href="#damage-detail-heading"]')!.addEventListener('click', openInspection);
   const comparison = inspection.querySelector<HTMLElement>('#calculation-comparison')!;
   // Keep the small numeric snapshot, not two hidden tables or the whole evaluation.
   let comparisonRows: ReturnType<typeof compareLoadoutResults> | undefined;
@@ -1710,10 +1712,11 @@ async function start() {
   }
   const statsTarget = resultsDisclosure.querySelector<HTMLElement>('#results')!;
   const equipmentDamageSummary = document.getElementById('equipment-damage-summary')!;
+  const updateScore = createScoreSummary(damageToolbar, data.colorSetEffects, visibleNumberFormatter, twoDecimalFormatter, writeHtml);
   const damageTarget = document.getElementById('damage-result')!;
   const calculationDetailsTarget = document.getElementById('calculation-details')!;
-  // 沒有比較配置時，兩處傷害數字與攻擊範圍共用固定的畫面結構。
-  let damageNumbers: { summary: Element; final: Element; lower: Element; upper: Element } | undefined;
+  // 評分只顯示在工具列，驗算一律讀原配置的傷害。
+  let damageNumbers: { summary: Element; final: Element } | undefined;
   const cardContents = new Map<string, StatCardContent>();
   const cardList = { layout: [] as string[] };
   type CardView = { card: HTMLDetailsElement; summary: Element; body: Element };
@@ -1783,20 +1786,23 @@ async function start() {
     const damageCalculationError = currentEvaluation.damageError;
     const baselineEvaluation = baselineEvaluationCache.get(data, baseline, calculationDataRevision, battleDefense.rate, battleDefense.defenseIgnoreAdditive);
     const baselineDamage = baselineEvaluation?.damage ?? null;
+    const { score, baselineScore } = updateScore(currentDamage?.result, baselineDamage?.result);
     const baselineAttributes = baselineEvaluation?.attributes ?? null;
     baselineIsValid = baselineAttributes !== null;
     if (!currentDamage) renderCalculationComparison(undefined, baselineDamage?.result);
-    if (baseline || !currentDamage) damageNumbers = undefined;
-    if (damageNumbers && currentDamage) {
-      const { summary, final, lower, upper } = damageNumbers;
-      const { attack, finalDamage } = currentDamage.result;
-      updateDamageNumber(finalDamage.finalDamage, visibleNumberFormatter, summary, final);
-      if (previous?.attack.lowerDamage !== attack.lowerDamage) lower.textContent = fmt(attack.lowerDamage);
-      if (previous?.attack.upperDamage !== attack.upperDamage) upper.textContent = fmt(attack.upperDamage);
+    if (baseline || score === undefined) damageNumbers = undefined;
+    if (damageNumbers && currentDamage && score !== undefined) {
+      const { summary, final } = damageNumbers;
+      const { finalDamage } = currentDamage.result;
+      if (score === finalDamage.finalDamage) updateDamageNumber(score, visibleNumberFormatter, summary, final);
+      else {
+        updateDamageNumber(score, visibleNumberFormatter, summary);
+        updateDamageNumber(finalDamage.finalDamage, visibleNumberFormatter, final);
+      }
       renderedHtml.delete(equipmentDamageSummary);
       renderedHtml.delete(damageTarget);
     } else {
-      writeHtml(equipmentDamageSummary, renderEquipmentDamageSummary(currentDamage?.result.finalDamage.finalDamage, baselineDamage?.result.finalDamage.finalDamage, visibleNumberFormatter, twoDecimalFormatter));
+      writeHtml(equipmentDamageSummary, renderEquipmentDamageSummary(score, baselineScore, visibleNumberFormatter, twoDecimalFormatter));
     }
     try {
       if (!currentEvaluation.attributes) throw currentEvaluation.attributeError;
@@ -1817,11 +1823,9 @@ async function start() {
         const { result } = currentDamage;
         renderCalculationComparison(result, baselineDamage?.result);
         if (!damageNumbers) {
-          const damageRatioHtml = baseline && before ? renderDamageRatio(result.finalDamage.finalDamage, baselineDamage?.result.finalDamage.finalDamage, visibleNumberFormatter) : '';
-          writeHtml(damageTarget, `<div class="damage-summary"><div><span>最小攻擊力</span><strong>${fmt(result.attack.lowerDamage)}</strong></div><div><span>最大攻擊力</span><strong>${fmt(result.attack.upperDamage)}</strong></div><div class="final-damage"><span>最終傷害</span><strong>${renderFinalDamageNumber(result.finalDamage.finalDamage, visibleNumberFormatter)}</strong></div></div>${damageRatioHtml}`);
-          if (!baseline) {
-            const [lower, upper] = damageTarget.querySelectorAll('.damage-summary strong');
-            damageNumbers = { lower, upper, summary: equipmentDamageSummary.querySelector('.damage-integer')!,
+          writeHtml(damageTarget, `<div class="final-damage"><span>理論傷害</span><strong>${renderFinalDamageNumber(result.finalDamage.finalDamage, visibleNumberFormatter)}</strong></div>`);
+          if (!baseline && score !== undefined) {
+            damageNumbers = { summary: equipmentDamageSummary.querySelector('.damage-integer')!,
               final: damageTarget.querySelector('.final-damage .damage-integer')! };
           }
         }
@@ -2175,5 +2179,6 @@ async function start() {
     saveStatus.textContent = optimizerApplyMessage;
   }
   disclosurePreferences.restore(document);
+  if (location.hash === '#damage-detail-heading') openInspection();
 }
 start().catch(error => { document.querySelector('#app')!.innerHTML = `<section class="error-card"><h1>無法載入工具</h1><p>${h(error instanceof Error ? error.message : error)}</p></section>`; });

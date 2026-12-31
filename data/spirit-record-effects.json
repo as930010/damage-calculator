@@ -15,7 +15,8 @@
     "allSkillDamagePct": 1,
     "adaptabilityPct": 1,
     "defenseIgnorePct": 1.2,
-    "cooldownReductionPct": 2
+    "cooldownReductionPct": 2,
+    "bleedDamagePct": 1
   },
   "branchBonuses": [
     {
