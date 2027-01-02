@@ -1,5 +1,5 @@
 import { combineDefenseRates, isDefensePercentageDraft, parseDefensePercentage } from '../calculation/battle-defense.ts';
-import { NO_TEAM, findTeamDefenseSource, replaceTeamDefenseSource, teamRevision, teamSnapshotUpdateReason, type BattleDefenseStore } from './battle-defense-state.ts';
+import { NO_TEAM, findTeamDefenseSource, sameTeamSnapshot, teamRevision, teamSnapshotUpdateReason, type BattleDefenseStore } from './battle-defense-state.ts';
 import { TEAM_STATE_KEY } from '../features/buff-simulator/frontend/storage-keys.ts';
 import { loadTeamDefenseDataRevision, loadTeamDefenseReferences, type TeamDefenseDraft } from './team-defense-loader.ts';
 
@@ -240,8 +240,7 @@ function bindControls(root: HTMLDetailsElement, store: BattleDefenseStore, teamU
   const renderSources = (sourceArea: HTMLElement, modeChanged: boolean) => {
     const value = store.value;
     const team = currentTeam();
-    const teamChanged = team?.id !== renderedTeam?.id || (team?.snapshot !== renderedTeam?.snapshot
-      && JSON.stringify(team?.snapshot) !== JSON.stringify(renderedTeam?.snapshot));
+    const teamChanged = team?.id !== renderedTeam?.id || !sameTeamSnapshot(team?.snapshot, renderedTeam?.snapshot);
     // Keep the saved input order for calculation; only the view puts the team last.
     const visibleSources = team ? [...value.sources.filter(source => source !== team), team] : value.sources;
     if (rows.size) {
@@ -418,15 +417,18 @@ function bindControls(root: HTMLDetailsElement, store: BattleDefenseStore, teamU
     const request = ++importRequest; importButton.disabled = true; importStatus.textContent = '正在讀取隊伍…';
     let imported = false;
     try {
-      const refs = await loadTeamDefenseReferences(savedReference() ?? null, teamUrl, mode);
+      const saved = savedReference();
+      const refs = await loadTeamDefenseReferences(saved ?? null, teamUrl, mode);
       if (request !== importRequest || disposed) return;
       const ref = refs.refs.find(ref => ref.target === selectedTarget);
       if (!ref) { importStatus.textContent = `目前尚無已保存的${targetLabels[selectedTarget] ?? '隊伍'}配置。`; target.focus(); return; }
       // Older checks may still be in flight when an explicit import completes.
       versionRequest = undefined;
       versionCheckFailed = false; currentDataRevision = checkedSnapshotRevision = refs.dataRevision;
-      store.set({ ...store.value, sources: replaceTeamDefenseSource(store.value, { mode: refs.mode, target: ref.target, rate: ref.rate, contributions: ref.contributions,
-        sourceRevision: refs.sourceRevision, dataRevision: refs.dataRevision, defenseIgnoreAdditive: ref.defenseIgnoreAdditive ?? 0, importedAt: new Date().toISOString() }) });
+      // 只回填這次引用的存檔。等待期間若有其他分頁改動，新的存檔仍會另行比對。
+      if (saved) saved.revision = refs.sourceRevision;
+      store.importSnapshot({ mode: refs.mode, target: ref.target, rate: ref.rate, contributions: ref.contributions,
+        sourceRevision: refs.sourceRevision, dataRevision: refs.dataRevision, defenseIgnoreAdditive: ref.defenseIgnoreAdditive ?? 0, importedAt: new Date().toISOString() });
       imported = true;
       importStatus.textContent = '已引用破防率快照。隊伍變更後可按「重新引用」。';
     } catch (error) {

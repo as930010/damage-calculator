@@ -177,8 +177,15 @@ test('weapon UI keeps selections across checkbox, enhancement, history, baseline
   assert.equal(current()[first.valueField], 'enhancement');
   assert.equal(currentSource(), undefined);
   const exported = await page.exportJson();
+  const controls = [...document.querySelectorAll('#inspector input')];
+  const evaluations = page.evaluated.length;
   pick(first.effectField, 'Boss 傷害增加%');
+  assert.equal(page.evaluated.length, evaluations, '未勾選時仍同步可用效果及數值，但不重算傷害');
+  assert.ok(controls.every(input => input.isConnected));
+  assert.equal(picker(first.valueField).value, '');
+  assert.equal(current()[first.valueField], undefined);
   assert(choices(second.effectField).some(node => node.textContent === '攻擊力%'));
+  assert(!choices(second.effectField).some(node => node.textContent === 'Boss 傷害增加%'));
   assert(!choices(first.valueField).some(node => node.textContent.includes('強化×')));
   document.querySelector('#restore-baseline').click();
   assert.equal(current()['Weapon.ENHC'], 'Lv.11');

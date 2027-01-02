@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRuntime } from './loadout-evaluation-harness.mjs';
-import { openStatCards, publishedData as gameData, publishedPage as uiPage, stateA, workloadActions } from './ui-update-harness.mjs';
+import { openInspectorSection, openStatCards, publishedData as gameData, publishedPage as uiPage, stateA, workloadActions } from './ui-update-harness.mjs';
 import { upgradeCatalogState } from '../dist/frontend/legacy-catalog.js';
 
 test('屬性卡依閱讀順序排列，冷卻減少可在武器待補時獨立比較', async () => {
@@ -84,8 +84,12 @@ const boards = [
   { slot: 'shoes', gear: 'inner-shoes', attribute: 'Left.Armor.Shoes.Circuit.Attribute', value: 'Left.Armor.Shoes.Circuit.Value', max: 2 },
 ];
 const rows = page => JSON.parse(page.readState().values[rowsField]);
-const openGloves = page => page.dom.window.document.querySelector('.gear-slot[data-slot-id="inner-gloves"]').click();
-const openBoard = (page, board) => page.dom.window.document.querySelector(`.gear-slot[data-slot-id="${board.gear}"]`).click();
+const openGloves = page => openBoard(page, boards[3]);
+function openBoard(page, board) {
+  const doc = page.dom.window.document;
+  doc.querySelector(`.gear-slot[data-slot-id="${board.gear}"]`).click();
+  openInspectorSection(doc, '電路板');
+}
 const controls = page => [...page.dom.window.document.querySelectorAll('.circuit-board-row input[type="number"]')];
 function input(page, control, value) {
   control.value = value;
@@ -498,7 +502,7 @@ test('unrelated-damage X resets paired inputs to disabled zero and survives impo
   const page = await uiPage(state);
   let reload;
   try {
-    const open = () => page.dom.window.document.querySelector('.gear-slot[data-slot-id="inner-upper"]').click();
+    const open = () => openBoard(page, boards[0]);
     open();
     const attribute = page.dom.window.document.querySelector('input[aria-label="電路板項目 1"]');
     attribute.closest('.picker').querySelector('.picker-clear').click();
@@ -513,7 +517,7 @@ test('unrelated-damage X resets paired inputs to disabled zero and survives impo
     const exported = await page.exportJson(); await page.importJson(JSON.stringify(exported)); open();
     assert.equal(page.readState().values[upperAttribute], '無關傷害');
     reload = await uiPage(page.readState());
-    reload.dom.window.document.querySelector('.gear-slot[data-slot-id="inner-upper"]').click();
+    openBoard(reload, boards[0]);
     value = controls(reload)[0];
     assert.equal(value.value, '0'); assert.equal(value.disabled, true);
     select(page, '電路板項目 1', 'Boss傷害%');
@@ -684,6 +688,10 @@ test('circuit editor remount releases detached row events and commits each activ
     for (let i = 0; i < 5; i++) {
       openGloves(page);
       const old = page.dom.window.document.querySelector('.circuit-board-add');
+      openGloves(page);
+      assert.equal(page.dom.window.document.querySelector('.circuit-board-add'), old, '重選相同部位保留編輯器');
+      openBoard(page, boards[4]);
+      assert.equal(old.isConnected, false, '切換部位後才測試已卸載的按鈕');
       openGloves(page);
       page.runtime.resetCounts();
       const before = JSON.stringify(page.readState());

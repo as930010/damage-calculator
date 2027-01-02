@@ -110,6 +110,7 @@ export async function createRuntime({ dom, data = gameData, sourceReader, transf
         : file === 'calculation/final-damage.ts' ? ['calculateFinalDamage']
         : file === 'frontend/projection.ts' ? ['projectAttributes', 'resolveLoadoutSources', 'projectDamage', 'projectCombatRates', 'evaluateLoadout']
         : file === 'calculation/loadout-engine.ts' ? ['calculateLoadout', 'calculateLoadoutCombatRates', 'prepareLoadoutAttributes', 'evaluatePreparedLoadout']
+        : file === 'frontend/loadout-field-transfer.ts' ? ['invalidLoadoutFields']
         : file === 'frontend/main.ts' ? ['renderResults']
         : file === 'frontend/catalog-index.ts' ? ['createCatalogIndex', 'equipmentTransferCode', 'resolveFieldChoices', 'matchEquipment', 'resolveEquipmentCode']
         : file === 'frontend/input-validation.ts' ? ['findValidationCatalog', 'createValidationCatalogIndex'] : [];

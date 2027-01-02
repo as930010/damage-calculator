@@ -22,27 +22,40 @@ export interface SavedSimulatorState {
   optionDisclosureOpen: Partial<Record<TeamKey, boolean>>;
 }
 
-/** Shared with snapshot consumers; invalid values follow the simulator's existing defaults. */
-export function parseSavedSimulatorState(raw: string | null, catalog: CoreCatalog): SavedSimulatorState | null {
+/** 隊伍頁還原全部設定。引用破防時只整理指定的隊伍，active 代表存檔最後使用的模式。 */
+export function parseSavedSimulatorState(raw: string | null, catalog: CoreCatalog,
+  defenseMode?: TeamMode | 'active'): SavedSimulatorState | null {
   if (!raw) return null;
   const saved = JSON.parse(raw) as Partial<SavedSimulatorState> | null;
-  if (!saved || saved.version !== 1 || !['single', 'challenge'].includes(saved.mode ?? '')) return null;
-  const result: SavedSimulatorState = { version: 1, mode: saved.mode!, membersByTeam: {}, optionsByTeam: {}, bossReductions: {}, optionDisclosureOpen: {} };
-  for (const team of ['single', 'first', 'second'] as const) {
-    const members = saved.membersByTeam?.[team];
-    result.membersByTeam[team] = Array.from({ length: team === 'single' ? 6 : 4 }, (_, i) =>
-      Array.isArray(members) && typeof members[i] === 'string' ? members[i].slice(0, 120) : '');
-    for (const [index, value] of result.membersByTeam[team].entries()) {
-      const versions = normalizeMemberSkillVersions(catalog, resolveTeamClass(catalog, value), saved.classSkillVersionsByTeam?.[team]?.[index]);
+  if (!saved || saved.version !== 1 || (saved.mode !== 'single' && saved.mode !== 'challenge')) return null;
+  const mode = !defenseMode || defenseMode === 'active' ? saved.mode : defenseMode;
+  const result: SavedSimulatorState = { version: 1, mode, membersByTeam: {}, optionsByTeam: {}, bossReductions: {}, optionDisclosureOpen: {} };
+  const teams: readonly TeamKey[] = !defenseMode ? ['single', 'first', 'second']
+    : mode === 'single' ? ['single'] : ['first', 'second'];
+  for (const team of teams) {
+    const stored = saved.membersByTeam?.[team];
+    const members = Array.isArray(stored) ? stored : [];
+    const slots = Array<string>(team === 'single' ? 6 : 4).fill('');
+    result.membersByTeam[team] = slots;
+    const selections = saved.classSkillVersionsByTeam?.[team];
+    const count = Math.min(slots.length, members.length);
+    for (let index = 0; index < count; index++) {
+      const name = members[index];
+      if (typeof name !== 'string' || !name) continue;
+      slots[index] = name.slice(0, 120);
+      const selection = selections?.[index];
+      if (!selection) continue;
+      const versions = normalizeMemberSkillVersions(catalog, resolveTeamClass(catalog, slots[index]), selection);
       if (!versions) continue;
       result.classSkillVersionsByTeam ??= {};
       (result.classSkillVersionsByTeam[team] ??= {})[index] = versions;
     }
     const options: Record<string, boolean | number> = {};
+    const previous = saved.optionsByTeam?.[team];
     for (const option of catalog.loadoutOptions) {
-      const value = saved.optionsByTeam?.[team]?.[option.id];
+      const value = previous?.[option.id];
       if (option.userInput?.kind === 'support-magazine') {
-        const levelKey = supportMagazineLevelKey(option.id), previous = saved.optionsByTeam?.[team];
+        const levelKey = supportMagazineLevelKey(option.id);
         if (previous && (Object.hasOwn(previous, option.id) || Object.hasOwn(previous, levelKey))) {
           options[option.id] = typeof value === 'boolean' ? value : false;
           options[levelKey] = normalizeSupportMagazineLevel(previous[levelKey]);
@@ -54,16 +67,19 @@ export function parseSavedSimulatorState(raw: string | null, catalog: CoreCatalo
       } else if (option.presentation !== 'background') options[option.id] = typeof value === 'boolean' ? value : option.defaultSelected;
     }
     result.optionsByTeam[team] = options;
-    if (typeof saved.optionDisclosureOpen?.[team] === 'boolean') result.optionDisclosureOpen[team] = saved.optionDisclosureOpen[team];
+    if (!defenseMode && typeof saved.optionDisclosureOpen?.[team] === 'boolean') result.optionDisclosureOpen[team] = saved.optionDisclosureOpen[team];
   }
+  if (defenseMode) return result;
   for (const mode of ['single', 'challenge'] as const) {
     const value = saved.bossReductions?.[mode];
     if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value < 1) {
       result.bossReductions[mode] = value;
     }
   }
-  const preferences = normalizeSkillSelections(saved.classSkillVersionPreferences, [...catalog.classSkillVersions.values()].flat());
-  if (preferences) result.classSkillVersionPreferences = preferences;
+  if (saved.classSkillVersionPreferences) {
+    const preferences = normalizeSkillSelections(saved.classSkillVersionPreferences, [...catalog.classSkillVersions.values()].flat());
+    if (preferences) result.classSkillVersionPreferences = preferences;
+  }
   const damageBasis = parseDamageBasis(saved.damageBasis, catalog.damageBase);
   if (damageBasis) result.damageBasis = damageBasis;
   return result;
@@ -83,12 +99,15 @@ export function normalizeMemberSkillVersions(catalog: CoreCatalog, record: Class
 }
 
 export function resolveSavedMembers(catalog: CoreCatalog, names: readonly string[], mode: TeamMode,
-  skillsByPosition?: Record<number, MemberSkillVersions>): SelectedMember[] {
+  skillsByPosition?: Record<number, MemberSkillVersions>, unknownClassError?: string): SelectedMember[] {
   const members: SelectedMember[] = [];
   for (let index = 0; index < names.length; index++) {
     if (!names[index]) continue;
     const entry = teamClassEntry(catalog, names[index]);
-    if (!entry) continue;
+    if (!entry) {
+      if (unknownClassError && names[index].trim()) throw new Error(unknownClassError);
+      continue;
+    }
     const { record } = entry;
     const skills = catalog.classSkillVersions.get(record.code);
     const effects: EffectValues = skills?.length ? { ...entry[mode] } : entry[mode];

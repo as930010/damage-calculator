@@ -1,5 +1,5 @@
 import { resolveClassId } from './class-effects.ts';
-import type { ClassCombatEffectsDocument, CombatAttribute, StatContribution } from './types.ts';
+import type { ClassCombatEffectProfile, ClassCombatEffectsDocument, CombatAttribute, StatContribution } from './types.ts';
 import { classSkillSourcePrefix, classSkillVersionOptions, getClassSkillVersionOptions as findClassSkillVersionOptions, normalizeSkillSelections, type ClassSkillVersionOption } from '../features/buff-simulator/calculation/class-skill-definitions.ts';
 
 const calculatorOptions = classSkillVersionOptions.filter(option => option.scope === 'both');
@@ -20,11 +20,14 @@ export function classSkillVersionSourceLabel(sourceId: string): string | undefin
 export function resolveClassSkillVersionContributions(classId: string,
   convertedStatEffects: Readonly<Record<string, StatContribution['stats']>>,
   selections?: Readonly<Record<string, boolean>>): StatContribution[] {
-  return getClassSkillVersionOptions(classId).flatMap(option => {
+  const sources: StatContribution[] = [];
+  if (!selections) return sources;
+  for (const option of calculatorOptions) {
+    if (option.classId !== classId || !isClassSkillVersionEnabled(option, selections)) continue;
     const effect = convertedStatEffects[option.id];
-    return effect && isClassSkillVersionEnabled(option, selections)
-      ? [{ sourceId: classSkillSourcePrefix + option.id, stats: effect }] : [];
-  });
+    if (effect) sources.push({ sourceId: classSkillSourcePrefix + option.id, stats: effect });
+  }
+  return sources;
 }
 
 export function isClassSkillVersionEnabled(option: ClassSkillVersionOption, selections?: Readonly<Record<string, boolean>>): boolean {
@@ -40,13 +43,16 @@ export function normalizeClassSkillVersions(value: unknown): Record<string, bool
 export function applyClassSkillVersions(document: ClassCombatEffectsDocument, requestedClassId: string,
   selections?: Readonly<Record<string, boolean>>): ClassCombatEffectsDocument {
   const classId = resolveClassId(document, requestedClassId);
-  const excludedEffects = getClassSkillVersionOptions(classId).flatMap(option =>
-    isClassSkillVersionEnabled(option, selections) ? [] : convertedCombatEffects[option.id] ?? []);
-  if (!excludedEffects.length) return document;
-  const profile = { ...document.classes[classId] };
-  for (const attribute of ['critRate', 'extremization'] as const) {
-    const excluded = new Set(excludedEffects.filter(effect => effect.attribute === attribute).map(effect => effect.effectId));
-    if (excluded.size) profile[attribute] = profile[attribute].filter(effect => !excluded.has(effect.id));
+  let profile: ClassCombatEffectProfile | undefined;
+  for (const option of calculatorOptions) {
+    if (option.classId !== classId || isClassSkillVersionEnabled(option, selections)) continue;
+    const excluded = convertedCombatEffects[option.id];
+    if (!excluded?.length) continue;
+    profile ??= { ...document.classes[classId] };
+    for (const { attribute, effectId } of excluded) {
+      profile[attribute] = profile[attribute].filter(effect => effect.id !== effectId);
+    }
   }
+  if (!profile) return document;
   return { ...document, classes: { ...document.classes, [classId]: profile } };
 }

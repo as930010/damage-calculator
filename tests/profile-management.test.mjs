@@ -144,6 +144,31 @@ test('merge resolves both ID and Unicode name conflicts; replace is a single val
  assert.equal(merged.profiles.length,4);assert.equal(new Set(merged.profiles.map(p=>p.id)).size,4);assert.equal(new Set(merged.profiles.map(p=>p.name)).size,4);assert.deepEqual(merged.profiles[2].loadout,a.loadout);
  assert.deepEqual(ok(lib.restoreProfiles(backup,'replace')).profiles,[a,b]);
 });
+test('匯入配置會隔離來源與共用快照，重複匯入仍檢查最新內容', () => {
+  for (const mode of ['merge', 'replace']) {
+    const {lib, map} = libraryFixture();
+    const source = ok(lib.getStore());
+    const state = source.profiles[0].loadout;
+    state.classSkillVersions = {'FP.FatalShotConverted':false};
+    state.bossHealthCondition = {enabled:true, comparison:'below', lowerwear:'lowerwearB'};
+    source.profiles[0].baseline = source.profiles[1].loadout = state;
+    const original = structuredClone(source);
+    assert.equal(ok(lib.importProfiles(source, mode)), undefined);
+    assert.deepEqual(source, original);
+    const saved = ok(lib.getStore());
+    const [first, second] = saved.profiles.slice(-2);
+    assert.notEqual(first.loadout.values, second.loadout.values);
+    assert.notEqual(first.loadout.classSkillVersions, first.baseline.classSkillVersions);
+    assert.notEqual(first.loadout.bossHealthCondition, second.loadout.bossHealthCondition);
+    state.values['Resonance.Adapt.Points'] = '101';
+    state.classSkillVersions['FP.FatalShotConverted'] = true;
+    state.bossHealthCondition.enabled = false;
+    const before = new Map(map);
+    assert.equal(lib.importProfiles(source, mode).error.code, 'invalid-data');
+    assert.deepEqual(map, before);
+    assert.deepEqual(ok(lib.getStore()), saved);
+  }
+});
 for(const raw of ['{','{}','{"format":"wrong","version":1}','x'.repeat(5*1024*1024+1)])test('bad backup is rejected without changing stored library: '+raw.slice(0,15),()=>{
  const {lib,map}=libraryFixture(),before=new Map(map);assert.throws(()=>parseProfileBackup(raw));assert.deepEqual(map,before);
 });
@@ -362,6 +387,14 @@ test('shared archive preserves types, omitted fields, baseline deltas and indepe
   const archive = JSON.parse(exportProfileBackup(store));
   assert.equal(archive.snapshots.length, 2);
   assert.equal(archive.snapshots[1].base, 0);
+  ok(lib.restoreProfiles(store, 'replace'));
+  const saved = JSON.parse(lib.exportBackup().json);
+  assert.deepEqual({...saved, updatedAt:archive.updatedAt}, archive);
+  const single = lib.exportBackup(a.id);
+  assert.equal(single.name, a.name);
+  assert.deepEqual(parseProfileBackup(single.json).profiles, [a]);
+  assert.deepEqual(ok(lib.getStore()), store);
+  assert.throws(() => lib.exportBackup('missing'), /找不到指定配置/);
   assert.deepEqual(parseProfileBackup(JSON.stringify(archive)), store);
   const restored = parseProfileBackup(JSON.stringify(archive));
   restored.profiles[0].loadout.values['Stage.Adapt'] = 90;
@@ -394,6 +427,15 @@ test('unsafe numbers are rejected before copying or stringifying the input', () 
   for (const value of ['1e999','-1e999','9007199254740992','NaN','Infinity'])
     assert.throws(() => parseArchiveJson('{"value":'+value+'}'));
   assert.equal(parseArchiveJson('{"value":"0.002"}').value, '0.002');
+});
+
+test('匯入前檢查巢狀物件與陣列，保留同名文字內容', () => {
+  for (const key of ['__proto__','constructor','prototype']) {
+    assert.throws(() => parseArchiveJson('{"nested":[[{"' + key + '":0}]]}'), /欄位名稱/);
+    assert.deepEqual(parseArchiveJson(JSON.stringify({names:[key]})), {names:[key]});
+  }
+  assert.throws(() => parseArchiveJson('{"nested":[{"a":[1e999]}]}'), /非有限/);
+  assert.throws(() => parseArchiveJson('{"nested":[9007199254740992]}'), /安全範圍/);
 });
 
 test('explicit unrelated appraisals survive legacy decode, restart and a second export; absent fields stay absent', async () => {
@@ -764,6 +806,29 @@ test('unified import rejects invalid formats and oversized files, cancellation a
     assert.match(page.doc.querySelector('#profile-message').textContent,/草稿已變更/);
     assert.equal(working(page).values['Stage.BossDEF'],'50');
   } finally {page.close();}
+});
+
+test('配置面板預設收合時只更新狀態，首次展開才建立跨分頁更新後的切換按鈕', async () => {
+  const p = await pageFor({extra:{'damage-calculator.disclosures.v1':JSON.stringify({'loadout-profiles':false})}});
+  try {
+    const panel = p.doc.querySelector('#profile-manager');
+    assert.equal(panel.open, false);
+    assert.equal(panel.querySelector('#profile-current').textContent, p.a.name + ' · 已儲存');
+    assert.equal(chips(p).length, 0);
+    const updated = saved(p);
+    updated.profiles[1].name = '另一分頁的新名稱';
+    p.storage.setItem(profilesKey, JSON.stringify(updated));
+    p.dom.window.dispatchEvent(new p.dom.window.StorageEvent('storage', {key:profilesKey}));
+    assert.equal(chips(p).length, 0);
+    panel.querySelector('summary').click();
+    await flush();
+    assert.deepEqual(chips(p).map(button => button.textContent), [p.a.name, '另一分頁的新名稱']);
+    assert.equal(activeChip(p).dataset.profileId, p.a.id);
+    assert.ok(chips(p).every(button => !button.disabled));
+    assert.equal(panel.querySelectorAll('[data-manage-id]').length, 0);
+    await switchTo(p, p.b.id);
+    assert.equal(activeChip(p).dataset.profileId, p.b.id);
+  } finally { p.close(); }
 });
 
 test('chip navigation renders 30 named profiles in store order with a unique active button', async () => {

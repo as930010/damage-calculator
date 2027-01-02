@@ -6,10 +6,11 @@ import type {
   ResolvedPercentEffect,
 } from "./types.ts";
 import { snapToInteger } from "./precision.ts";
+import { rateSourceIndex, repeatedRateSource } from "./combat-rate-sources.ts";
 
-function requireFinite(value: number, label: string): void {
+function requireFinite(value: number, label: string, suffix = ""): void {
   if (!Number.isFinite(value)) {
-    throw new TypeError(`${label} must be a finite number.`);
+    throw new TypeError(`${label}${suffix} must be a finite number.`);
   }
 }
 
@@ -45,47 +46,40 @@ function calculateRate(
   const finalAdjustmentPct = input.finalAdjustmentPct ?? 0;
   requireFinite(finalAdjustmentPct, "finalAdjustmentPct");
 
-  const diminishingSources: EffectValueDetail[] = [];
+  // 保留原有各類來源的累計順序，建立明細時同步加總。
+  let diminishingAddedPct = 0;
+  let multiplierProduct = 1;
+  let nonDiminishingPct = 0;
   const multipliers: MultiplierDetail[] = [];
   const nonDiminishingSources: EffectValueDetail[] = [];
-  const seenSourceIds = new Set<string>();
+  const seenSourceIds = rateSourceIndex(input.effects);
 
-  for (const effect of input.effects) {
-    requireFinite(effect.valuePct, `${effect.sourceId}.valuePct`);
+  for (let i = 0; i < input.effects.length; i++) {
+    const effect = input.effects[i];
+    requireFinite(effect.valuePct, effect.sourceId, ".valuePct");
     if (!effect.sourceId.trim()) {
       throw new TypeError("Effect sourceId must be a non-empty string.");
     }
-    if (seenSourceIds.has(effect.sourceId)) {
+    if (repeatedRateSource(input.effects, i, "sourceId", seenSourceIds)) {
       throw new TypeError(`Effect sourceId duplicates ${effect.sourceId}.`);
     }
-    seenSourceIds.add(effect.sourceId);
 
     if (effect.method === "diminishing") {
-      diminishingSources.push({ sourceId: effect.sourceId, valuePct: effect.valuePct });
+      diminishingAddedPct += effect.valuePct;
     } else if (effect.method === "multiplicative") {
-      multipliers.push({
-        sourceId: effect.sourceId,
-        valuePct: effect.valuePct,
-        factor: 1 + effect.valuePct / 100,
-      });
+      const factor = 1 + effect.valuePct / 100;
+      multiplierProduct *= factor;
+      multipliers.push({ sourceId: effect.sourceId, valuePct: effect.valuePct, factor });
     } else if (effect.method === "nonDiminishing") {
+      nonDiminishingPct += effect.valuePct;
       nonDiminishingSources.push({ sourceId: effect.sourceId, valuePct: effect.valuePct });
     } else {
       throw new TypeError(`Unsupported calculation method for ${effect.sourceId}.`);
     }
   }
 
-  const diminishingAddedPct = diminishingSources.reduce(
-    (sum, source) => sum + source.valuePct,
-    0,
-  );
   const rawStatPct = input.baseRawStatPct + diminishingAddedPct;
   const tierRate = tierRateForStat(rawStatPct);
-  const multiplierProduct = multipliers.reduce((product, item) => product * item.factor, 1);
-  const nonDiminishingPct = nonDiminishingSources.reduce(
-    (sum, source) => sum + source.valuePct,
-    0,
-  );
   return {
     baseRawStatPct: input.baseRawStatPct,
     diminishingAddedPct,

@@ -32,7 +32,7 @@ export async function loadThemes(root) {
 function createThemePreferences(themes, styleUrl) {
   const key = 'damage-calculator-preview-theme';
   const findTheme = value => value && themes.find(theme => theme.id === value);
-  const requested = new URL(location.href).searchParams.get('preview-theme');
+  const requested = location.search && new URLSearchParams(location.search).get('preview-theme');
   const read = name => { try { return window[name].getItem(key); } catch { return null; } };
   const save = (value, local = read('localStorage')) => {
     try {
@@ -70,18 +70,25 @@ function createThemePreferences(themes, styleUrl) {
     return selectedSheet;
   }
   // Listen immediately so a change in another tab during page load is preserved.
-  const state = { themes, current: initial, persistence: save(initial.id, local), select };
+  const state = {
+    themes, current: initial, persistence: save(initial.id, local), select,
+    get waitingForStyle() {
+      return !state.styleFailed && document.getElementById('site-theme-style')?.media === 'not all';
+    },
+  };
   const reveal = () => document.documentElement.removeAttribute('data-wait-theme');
   // 監聽實際樣式表，略過 head 裡同網址的預載提示。快取命中時也可能先於選單程式完成。
   function themeStyleReady(event) {
     const link = event.target;
-    if (!link.matches?.('link[rel="stylesheet"][data-theme-style]')) return;
+    if (link.id !== 'site-theme-style') return;
     document.removeEventListener('load', themeStyleReady, true);
     document.removeEventListener('error', themeStyleReady, true);
     if (event.type === 'load') link.media = 'all';
     else state.styleFailed = true;
     state.onStyleReady?.();
     delete state.onStyleReady;
+    state.mountPicker?.();
+    delete state.mountPicker;
   }
   function select(value, persist = true) {
     const next = findTheme(value);
@@ -116,8 +123,7 @@ function createThemePreferences(themes, styleUrl) {
     document.addEventListener('readystatechange', () => {
       const effect = state.current.sheet && applySheets(state.current.id, true);
       function showPage() {
-        if (!state.styleFailed && document.documentElement.dataset.previewTheme
-          && document.querySelector('link[data-theme-style][media="not all"]')) state.onStyleReady = reveal;
+        if (document.documentElement.dataset.previewTheme && state.waitingForStyle) state.onStyleReady = reveal;
         else reveal();
       }
       if (!effect || effect.sheet) return showPage();

@@ -6,7 +6,7 @@ import { decodeSingle, encodeSingle, parseArchiveJson } from './loadout-archive.
 import { readProfileArchive, snapshot } from './loadout-profiles.ts';
 import { migrateImportedBossDefense } from '../features/buff-simulator/frontend/boss-defense-migration.ts';
 
-export { readProfileArchive };
+export { readProfileArchive, encodeSingle };
 export * from './loadout-field-transfer.ts';
 
 export function exportWorkingLoadout(state: LoadoutState): string {
@@ -32,8 +32,8 @@ export function readLoadoutArchive(raw: JsonRecord, current: LoadoutState, data:
   }
   if (raw.format === 'damage-calculator-loadout' && (raw.formatVersion === 4 || raw.formatVersion === 5)) {
     const decoded = decodeSingle(raw);
-    const state = snapshot(decoded, { readPreviousHeadCooldown: true });
-    const clearedFields = Object.keys(decoded.values).filter(field => !Object.hasOwn(state.values, field));
+    const clearedFields: string[] = [];
+    const state = snapshot(decoded, { readPreviousHeadCooldown: true, clearedFields });
     assertCatalogSelections(data, state.values);
     migrateImportedBossDefense(raw.updatedAt, state);
     return { state, clearedFields, exact: true };

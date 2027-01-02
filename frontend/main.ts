@@ -230,6 +230,7 @@ async function start() {
   battlePanel.querySelector('.character-settings')!.append(skillShareControl.root);
   const renderSkillDamageShare = skillShareControl.render;
   const inspectorPanel = document.querySelector<HTMLElement>('#inspector')!;
+  let activeSlotButton: HTMLButtonElement | undefined;
   const inspectorBackdrop = document.querySelector<HTMLElement>('#inspector-backdrop')!;
   const toolbarActions = app.querySelector<HTMLElement>('.toolbar-actions')!;
   const mobileInspectorQuery = window.matchMedia('(max-width: 700px)');
@@ -258,17 +259,14 @@ async function start() {
     suspendedEditorBackground.clear();
     inspectorPanel.removeAttribute('role');
     inspectorBackdrop.hidden = true;
-    const trigger = selectedBeastSlotId
-      ? [...document.querySelectorAll<HTMLElement>('#beast-accessory-fields [data-beast-slot-id]')].find(button => button.dataset.beastSlotId === selectedBeastSlotId)
-      : [...document.querySelectorAll<HTMLElement>('#slots [data-slot-id]')].find(button => button.dataset.slotId === selected.id);
-    if (mobileInspectorQuery.matches || !toolbarActions.contains(document.activeElement)) trigger?.focus();
+    if (mobileInspectorQuery.matches || !toolbarActions.contains(document.activeElement)) activeSlotButton?.focus();
     if (mobileInspectorQuery.matches) {
       disposeInspector();
       inspectorPanel.replaceChildren();
     }
   };
-  const openInspector = () => {
-    if (!mobileInspectorQuery.matches) return renderInspector();
+  const openInspector = (previous?: HTMLButtonElement) => {
+    if (!mobileInspectorQuery.matches) return renderInspector(previous);
     document.body.classList.add('mobile-inspector-open');
     inspectorPanel.setAttribute('role', 'dialog');
     renderInspector();
@@ -285,6 +283,7 @@ async function start() {
       !document.querySelector('dialog[open]')) closeMobileInspector();
   });
   mobileInspectorQuery.addEventListener('change', event => {
+    releasePreviousInspector();
     if (event.matches) return;
     if (document.body.classList.contains('mobile-inspector-open')) closeMobileInspector();
     if (!inspectorPanel.childElementCount) renderInspector();
@@ -352,6 +351,13 @@ async function start() {
   const classPickerChoices = Object.freeze(catalogIndex.activeClasses.map(entry => Object.freeze({ value: entry.id, label: entry.name })));
   const equipmentPickerChoices = new Map<string, readonly PickerOption[]>();
   const growthChoices = new Map<string, readonly PickerOption[]>();
+  // 固定選項隨本頁的遊戲資料共用。涉及其他部位的排除條件仍在展開時判斷。
+  let weaponEnhancements: readonly PickerOption[] | undefined;
+  let armorEnhancements: readonly PickerOption[] | undefined;
+  let forgingChoices: readonly PickerOption[] | undefined;
+  let weaponAttributes: readonly PickerOption[] | undefined;
+  let nephronAttributes: readonly PickerOption[] | undefined;
+  let magazineOptions: readonly PickerOption[] | undefined;
   const orderedEquipmentItems = new Map<string, ReturnType<typeof catalogIndex.equipmentItems>>();
   const refreshHistoryControls = () => {
     refreshProfiles();
@@ -450,6 +456,7 @@ async function start() {
       button: null as HTMLButtonElement | null, displayed: new Array<string | number | undefined>(dependencies.length) };
   });
   let displayedAveraging: boolean, displayedAlternate: boolean;
+  const lowerwearViews = slotViews.filter(view => view.isPants || view.slot.enabledBy);
   function refreshSlots(candidates = slotViews) {
     const averaging = isLowerwearAveraging(), alternate = alternateLowerwearAvailable();
     const modeChanged = displayedAveraging !== averaging || displayedAlternate !== alternate;
@@ -517,22 +524,20 @@ async function start() {
     if (changed.length) renderBeastAccessories(changed);
     if (displayedColor !== state.masterBeastSpiritStoneColor || displayedPotential !== val('MasterBeast.OverallPotential')) renderMasterBeastColorSelector();
   };
-  // Groups backed entirely by loadout values can release their fields while closed.
-  // Inspector sections with local drafts keep their controls after first use.
-  function deferredEditor(panel: HTMLDetailsElement, render: () => void, release?: () => void) {
+  // 全域設定與武器魔力石都由配裝還原，收合後可釋放欄位。
+  function deferredEditor(panel: HTMLDetailsElement, render: () => void, release: () => void) {
     disclosurePreferences.restore(panel);
     let mounted = false;
     const sync = (event?: Event) => {
       if (event && !panel.isConnected) return;
       if (!panel.open) {
-        if (mounted && release) {
+        if (mounted) {
           release();
           mounted = false;
         }
       } else if (!mounted || !event) {
         render();
         mounted = true;
-        if (!release) panel.removeEventListener('toggle', sync);
       }
     };
     panel.addEventListener('toggle', sync);
@@ -567,7 +572,8 @@ async function start() {
   // Imports are already persisted. Preserve the first edit's normalization even
   // if the user edits a stage field before opening any equipment controls.
   let importedEquipment = false;
-  const update = (change: 'equipment' | 'effects' | 'battle' | 'restore' | { fieldId: string } = 'equipment', persistedImport = false) => {
+  const update = (change: 'equipment' | 'effects' | 'battle' | 'lowerwear' | 'restore' | { fieldId: string; inactiveEffect?: boolean } = 'equipment', persistedImport = false) => {
+    releasePreviousInspector();
     const editedField = typeof change === 'object' && !importedEquipment ? change.fieldId : undefined;
     if (editedField !== undefined) {
       normalizeEquipmentEdit(state.values, catalogIndex, editedField);
@@ -585,8 +591,12 @@ async function start() {
     // Imports report completion (including dropped fields) in the profile manager.
     saveStatus.textContent = persistedImport ? '' : sampleMode ? '驗算範例模式：本頁調整不儲存'
       : saveState(state) ? '已儲存於此裝置' : '此瀏覽器無法儲存設定';
-    if (change !== 'battle' && change !== 'effects') refreshEquipmentUi(editedField);
-    renderResults(change === 'battle' ? 'battle' : 'full');
+    if (change === 'lowerwear') refreshSlots(lowerwearViews);
+    else if (change !== 'battle' && change !== 'effects') refreshEquipmentUi(editedField);
+    // 匯入後首次整理、上次計算失敗或效果開始／停止生效時仍要重算。
+    if (typeof change !== 'object' || !change.inactiveEffect || !editedField || !battleSource?.damage) {
+      renderResults(change === 'battle' ? 'battle' : 'full');
+    }
     refreshHistoryControls();
   };
   const sourceLabel = (sourceId: string) => resolveSourceLabel(sourceId, data, state);
@@ -601,7 +611,7 @@ async function start() {
     }
     return message;
   }
-  const inspectorPickers = new Map<string, HTMLElement>();
+  let inspectorPickers = new Map<string, HTMLElement>();
   function setFieldDisabled(picker: HTMLElement, disabled: boolean, hint: string, placeholder = '搜尋或選擇…') {
     toggleClass(picker, 'field-disabled', disabled);
     if (disabled) {
@@ -615,14 +625,20 @@ async function start() {
     input.disabled = disabled;
     input.placeholder = disabled ? hint : placeholder;
   }
-  const field = (parent: HTMLElement, label: string, fieldId: string, choices: readonly PickerOption[], redraw: boolean | (() => void) = false, disabled = false, disabledHint = '請先選擇屬性') => {
+  const field = (parent: HTMLElement, label: string, fieldId: string, choices: readonly PickerOption[], syncDependents?: () => void, disabled = false, disabledHint = '請先選擇屬性') => {
+    const beastSkill = beastSkills.find(skill => skill.effect === fieldId || skill.value === fieldId);
+    const engraving = weaponEngravingSlots.find(slot => slot.effectField === fieldId || slot.valueField === fieldId);
+    // 舊聖獸配裝未設定勾選時仍採計有效數值。刻印石則須勾選，且強化檔位也算有效值。
+    const inactive = beastSkill ? () => val(beastSkill.enabled) === '0' || !Number(val(beastSkill.value))
+      : engraving ? () => val(engraving.enabledField) !== '1' || !val(engraving.valueField)
+      : undefined;
     const picker = createPicker(label, choices, val(fieldId), value => {
-      if (typeof redraw === 'function' && val(fieldId) === value) return;
+      if (syncDependents && val(fieldId) === value) return;
+      const wasInactive = inactive?.();
       const transformSlot = data.transformations.slots.find(slot => slot.choiceField === fieldId);
       if (transformSlot && state.values[fieldId] === UNRELATED_TRANSFORMATION && value !== UNRELATED_TRANSFORMATION) {
         delete state.values[transformSlot.valueField];
       }
-      const beastSkill = beastSkills.find(skill => skill.effect === fieldId || skill.value === fieldId);
       if (beastSkill && val(fieldId) !== value) {
         if (!val(beastSkill.enabled)) {
           const participates = beastSkillParticipates(beastSkill, readBeastSkillSelection(beastSkill, state.values));
@@ -641,7 +657,7 @@ async function start() {
         if (!validRolls?.some(roll => String(roll) === val(rollField))) delete state.values[rollField];
       }
       state.values[fieldId] = value;
-      if (weaponEngravingSlots.some(slot => slot.effectField === fieldId)) clearInvalidWeaponEngravingFields(state.values);
+      if (engraving?.effectField === fieldId) clearInvalidWeaponEngravingFields(state.values);
       if (transformSlot) {
         const cleaned = normalizeTransformationValues(data.transformations, state.values, catalogIndex.transformationRules);
         if (cleaned.messages.length) transferStatus.textContent = cleaned.messages.join(' ');
@@ -660,17 +676,12 @@ async function start() {
           transferStatus.textContent = `已清除不符合目前裝備的鑑定選項（${cleared.length} 個欄位）。`;
         }
       }
-      update(clearedOtherSlot ? 'equipment' : { fieldId });
+      update(clearedOtherSlot ? 'equipment' : { fieldId, inactiveEffect: wasInactive && inactive?.() });
       if (rightIceFields.has(fieldId)) refreshRightIceSelectors();
-      if (typeof redraw === 'function') redraw();
-      else if (redraw) {
-        const opened = [...document.querySelectorAll<HTMLDetailsElement>('#inspector details[open]')].map(node => node.querySelector('summary')!.textContent);
-        renderInspector();
-        document.querySelectorAll<HTMLDetailsElement>('#inspector details').forEach(node => { node.open = opened.includes(node.querySelector('summary')!.textContent); });
-      }
+      syncDependents?.();
     }, undefined, fieldId.startsWith('MasterBeast.') || progressChoices.has(fieldId));
     picker.dataset.fieldId = fieldId;
-    if (!redraw && !disabled && !selectedBeastSlotId && equipmentProgressFields(selected, catalogIndex).includes(fieldId)) {
+    if (!syncDependents && !disabled && !selectedBeastSlotId && equipmentProgressFields(selected, catalogIndex).includes(fieldId)) {
       inspectorPickers.set(fieldId, picker);
     }
     if (disabled) setFieldDisabled(picker, true, disabledHint);
@@ -933,10 +944,23 @@ async function start() {
     wrapper.append(input); parent.append(wrapper);
     return input;
   };
-  const section = (parent: HTMLElement, label: string, open = false, preferenceLabel = label) => {
+  // 部位編輯區可能有未送出的草稿，只延後首次建立。建立時已讀取展開偏好，不必再搜尋子區塊。
+  const waitingSections = new WeakMap<HTMLDetailsElement, () => void>();
+  inspectorPanel.addEventListener('toggle', event => {
+    const panel = event.target;
+    if (!(panel instanceof HTMLDetailsElement) || !panel.open) return;
+    const mount = waitingSections.get(panel);
+    if (!mount) return;
+    waitingSections.delete(panel);
+    mount();
+  }, true);
+  function editorSection(parent: HTMLElement, label: string, render: (body: HTMLElement) => void, open = false, preferenceLabel = label) {
     const key = `inspector:${selectedBeastSlotId ?? selected.id}:${preferenceLabel}`;
-    return createEditorSection(parent, label, key, disclosurePreferences.preferredOpen(key, open));
-  };
+    const expanded = disclosurePreferences.preferredOpen(key, open);
+    const body = createEditorSection(parent, label, key, expanded);
+    if (expanded) render(body);
+    else waitingSections.set(body.parentElement as HTMLDetailsElement, () => render(body));
+  }
   const appendParticipationToggle = (parent: HTMLElement, fieldId: string, caption: string, name: string, checked: boolean) => {
     const toggle = document.createElement('label');
     toggle.className = 'toggle';
@@ -1222,14 +1246,18 @@ async function start() {
     field(root, '稱號', 'Effect.Title', titleChoices);
   }
   function openEquipmentSlot(button: HTMLButtonElement) {
-    const previous = inspectorPanel.parentElement!.querySelector('.gear-slot[aria-pressed="true"]');
-    if (previous !== button) {
+    const previous = activeSlotButton;
+    if (previous === button) {
+      // 手機關閉後仍會選中原部位，再次點選時要重新開啟編輯區。
+      if (!mobileInspectorQuery.matches && inspectorPanel.childElementCount) return;
+    } else {
       previous?.classList.remove('selected');
       previous?.setAttribute('aria-pressed', 'false');
+      activeSlotButton = button;
       button.classList.add('selected');
       button.setAttribute('aria-pressed', 'true');
     }
-    openInspector();
+    openInspector(previous);
   }
   function positionBeastAccessories(root: HTMLElement) {
     const rightIceEarring = data.layout.slots.find(slot => slot.selectionField === 'Right.Ice.Earring');
@@ -1270,76 +1298,97 @@ async function start() {
     }
   }
   let circuitEditor: ReturnType<typeof mountCircuitBoardEditor> | undefined;
+  // 聖獸技能與刻印石的「無關傷害」都顯示 0，存檔仍各自沿用原有規則。
+  function effectRoll(grid: HTMLElement, effectField: string, valueField: string, label: string,
+    choicesFor: (effect: string) => PickerOption[], emptyHint: string, unrelatedHint: string) {
+    let picker: HTMLElement;
+    return () => {
+      const effect = val(effectField);
+      const unrelated = effect === 'unrelated';
+      const choices = unrelated ? [] : choicesFor(effect);
+      const hint = unrelated ? unrelatedHint : emptyHint;
+      if (!picker) {
+        picker = field(grid, '數值', valueField, choices, undefined, !choices.length, hint);
+        picker.querySelector('input')!.setAttribute('aria-label', label);
+        if (unrelated) updatePicker(picker, '0', true);
+      } else {
+        replacePickerOptions(picker, choices, unrelated ? '0' : val(valueField));
+        setFieldDisabled(picker, !choices.length, hint);
+      }
+      if (!choices.length) picker.querySelector<HTMLButtonElement>('.picker-clear')!.hidden = true;
+    };
+  }
   function renderBeastInspector(panel: HTMLElement) {
     const slot = beastAccessorySlots.find(candidate => candidate.id === selectedBeastSlotId)!;
     panel.innerHTML = renderEquipmentHeading('聖獸飾品', slot.label, slot.icon, '', '', true);
-    const fixed = section(panel, '固定效果', true);
-    if (slot.fixedFields) slot.fixedFields.forEach((fieldId, index) => field(
-      fixed,
-      `固定效果 ${index + 1}`,
-      fieldId,
-      validationChoices(fieldId),
-    ));
-    else fixed.insertAdjacentHTML('beforeend', `<p class="panel-note">${h(slot.label)}的鑑定效果與傷害無關，無需設定。</p>`);
+    editorSection(panel, '固定效果', fixed => {
+      if (slot.fixedFields) slot.fixedFields.forEach((fieldId, index) => field(
+        fixed,
+        `固定效果 ${index + 1}`,
+        fieldId,
+        validationChoices(fieldId),
+      ));
+      else fixed.insertAdjacentHTML('beforeend', `<p class="panel-note">${h(slot.label)}的鑑定效果與傷害無關，無需設定。</p>`);
+    }, true);
 
-    const stone = section(panel, '精靈石', true);
-    if (slot.stoneFields && slot.stoneCategory) {
-      const [attributeField, valueField] = slot.stoneFields;
-      const stoneGrid = attributeValueGrid(stone);
-      const rolls = () => slot.stoneCategory === 'head' && val(attributeField) === headCooldownStoneAttribute
-        ? headCooldownStoneChoices : validationChoices(valueField, true);
-      const disabled = () => !val(attributeField) || val(attributeField) === '無關傷害';
-      field(stoneGrid, '精靈石屬性', attributeField, options(data.masterBeast.customAttributeOptions[slot.stoneCategory]), () => {
-        replacePickerOptions(roll, rolls(), val(valueField));
-        setFieldDisabled(roll, disabled(), '請先選擇屬性');
-      });
-      const roll = field(stoneGrid, '精靈石數值（%）', valueField, rolls(), false, disabled());
-    } else {
-      stone.insertAdjacentHTML('beforeend', `<p class="panel-note">盔甲精靈石的個別屬性不影響傷害，無需設定。精靈石套裝增幅 ${fmt(data.masterBeast.armorSpiritStoneSetEffect.multiplicativeDamagePct)}% 已預設套用。</p>`);
-    }
-
-    const mirrorArea = section(panel, '迷鏡變換', true, '迷鏡效果');
-    const mirrorGrid = attributeValueGrid(mirrorArea, 'beast-mirror-grid');
-    const mirrorOptions = options(data.masterBeast.customAttributeOptions.mirror);
-    const rules = data.masterBeast.mirrorValueRules;
-    slot.mirrorFields.forEach(([attributeField, valueField], index) => {
-      const limits = { min: 0, max: rules.default.maxPct, step: rules.default.stepPct };
-      field(mirrorGrid, '迷鏡變換屬性', attributeField, mirrorOptions, syncMirror);
-      const input = numeric(mirrorGrid, '數值(%)', valueField, true, limits, false, true);
-      input.setAttribute('aria-label', `迷鏡變換 ${index + 1} 數值(%)`);
-      function syncMirror() {
-        const attribute = val(attributeField);
-        const rule = rules.byAttribute[attribute] ?? rules.default;
-        limits.max = rule.maxPct;
-        limits.step = rule.stepPct;
-        input.max = String(limits.max);
-        input.step = String(limits.step);
-        input.value = val(valueField) === '' ? '' : String(canonicalizeNumber(Number(val(valueField)) * 100));
-        input.removeAttribute('aria-invalid');
-        setFieldDisabled(input.parentElement!, attribute === '無關傷害', '此屬性無需數值', '請填寫數值');
+    editorSection(panel, '精靈石', stone => {
+      if (slot.stoneFields && slot.stoneCategory) {
+        const [attributeField, valueField] = slot.stoneFields;
+        const stoneGrid = attributeValueGrid(stone);
+        const rolls = () => slot.stoneCategory === 'head' && val(attributeField) === headCooldownStoneAttribute
+          ? headCooldownStoneChoices : validationChoices(valueField, true);
+        const disabled = () => !val(attributeField) || val(attributeField) === '無關傷害';
+        field(stoneGrid, '精靈石屬性', attributeField, options(data.masterBeast.customAttributeOptions[slot.stoneCategory]), () => {
+          replacePickerOptions(roll, rolls(), val(valueField));
+          setFieldDisabled(roll, disabled(), '請先選擇屬性');
+        });
+        const roll = field(stoneGrid, '精靈石數值（%）', valueField, rolls(), undefined, disabled());
+      } else {
+        stone.insertAdjacentHTML('beforeend', `<p class="panel-note">盔甲精靈石的個別屬性不影響傷害，無需設定。精靈石套裝增幅 ${fmt(data.masterBeast.armorSpiritStoneSetEffect.multiplicativeDamagePct)}% 已預設套用。</p>`);
       }
-      syncMirror();
-    });
+    }, true);
+
+    editorSection(panel, '迷鏡變換', mirrorArea => {
+      const mirrorGrid = attributeValueGrid(mirrorArea, 'beast-mirror-grid');
+      const mirrorOptions = options(data.masterBeast.customAttributeOptions.mirror);
+      const rules = data.masterBeast.mirrorValueRules;
+      slot.mirrorFields.forEach(([attributeField, valueField], index) => {
+        const initialAttribute = val(attributeField);
+        const initialRule = rules.byAttribute[initialAttribute] ?? rules.default;
+        const limits = { min: 0, max: initialRule.maxPct, step: initialRule.stepPct };
+        field(mirrorGrid, '迷鏡變換屬性', attributeField, mirrorOptions, syncMirror);
+        const input = numeric(mirrorGrid, '數值(%)', valueField, true, limits, false, true);
+        input.setAttribute('aria-label', `迷鏡變換 ${index + 1} 數值(%)`);
+        const setDisabled = (disabled: boolean) => setFieldDisabled(input.parentElement!, disabled, '此屬性無需數值', '請填寫數值');
+        if (initialAttribute === '無關傷害') setDisabled(true);
+        function syncMirror() {
+          const attribute = val(attributeField);
+          const rule = rules.byAttribute[attribute] ?? rules.default;
+          limits.max = rule.maxPct;
+          limits.step = rule.stepPct;
+          input.max = String(limits.max);
+          input.step = String(limits.step);
+          input.value = val(valueField) === '' ? '' : String(canonicalizeNumber(Number(val(valueField)) * 100));
+          input.removeAttribute('aria-invalid');
+          setDisabled(attribute === '無關傷害');
+        }
+      });
+    }, true, '迷鏡效果');
 
     const skill = beastSkills.find(candidate => candidate.slotId === slot.id);
-    if (skill) {
+    if (skill) editorSection(panel, '聖獸技能', area => {
       const row = document.createElement('div');
       row.className = 'skill-participation-row';
-      section(panel, '聖獸技能', true).append(row);
+      area.append(row);
       const checked = beastSkillParticipates(skill, readBeastSkillSelection(skill, state.values));
       appendParticipationToggle(row, skill.enabled, '該聖獸技能是否參與計算', slot.label, checked);
       const grid = attributeValueGrid(row);
-      const choices = beastSkillValueChoices(skill, state.values[skill.effect]);
-      const unrelated = choices[0] === 0;
-      field(grid, '技能屬性', skill.effect, skill.effects.map(({ id, label }) => ({ value: id, label })), true);
-      const picker = field(grid, '數值', skill.value, unrelated ? [] : choices.map(value => ({ value: String(value), label: `${value}%` })),
-        false, unrelated || !choices.length, unrelated ? '此屬性無需數值' : '先選技能屬性');
-      picker.querySelector('input')!.setAttribute('aria-label', `${slot.label} 聖獸技能數值`);
-      if (unrelated) {
-        updatePicker(picker, '0', true);
-        picker.querySelector<HTMLButtonElement>('.picker-clear')!.hidden = true;
-      }
-    }
+      const syncRoll = effectRoll(grid, skill.effect, skill.value, `${slot.label} 聖獸技能數值`,
+        effect => beastSkillValueChoices(skill, effect).map(value => ({ value: String(value), label: `${value}%` })),
+        '先選技能屬性', '此屬性無需數值');
+      field(grid, '技能屬性', skill.effect, skill.effects.map(({ id, label }) => ({ value: id, label })), syncRoll);
+      syncRoll();
+    }, true);
   }
   function renderSlots(slots: typeof slotViews) {
     const container = document.getElementById('slots')!;
@@ -1370,6 +1419,7 @@ async function start() {
       const inactive = !!slot.enabledBy && !alternateLowerwearAvailable();
       const progress = inactive ? 'empty' : equipmentProgress(slot, state, catalogIndex, entry);
       const pressed = !selectedBeastSlotId && selected.id === slot.id;
+      if (pressed) activeSlotButton = button;
       toggleClass(button, 'inactive', inactive);
       toggleClass(button, 'right-ice-effect-1', rightIceEffectIndex === 1);
       toggleClass(button, 'right-ice-effect-2', rightIceEffectIndex === 2);
@@ -1379,24 +1429,84 @@ async function start() {
       writeHtml(button, renderSlotContent(null, slot.label, selectedItemName, progress, rightIceEffectIndex));
     }
   }
+  // 桌機快速比對兩個部位時，只短暫保留上一個未操作的面板，避免沿用輸入草稿或展開中的選單。
+  let previousInspector: {
+    button: HTMLButtonElement; nodes: ChildNode[]; pickers: typeof inspectorPickers; timer: number;
+  } | undefined;
+  let inspectorTouched = false;
+  function takePreviousInspector() {
+    const previous = previousInspector;
+    if (previous) {
+      window.clearTimeout(previous.timer);
+      previousInspector = undefined;
+    }
+    return previous;
+  }
+  function releasePreviousInspector() {
+    const previous = takePreviousInspector();
+    if (!previous) return;
+    for (const node of previous.nodes) if (node instanceof HTMLElement) disposePickers(node);
+  }
+  function touchInspector() {
+    inspectorTouched = true;
+    releasePreviousInspector();
+  }
+  for (const type of ['focus', 'pointerdown', 'click', 'input', 'change', 'keydown']) {
+    inspectorPanel.addEventListener(type, touchInspector, true);
+  }
+  window.addEventListener('pagehide', releasePreviousInspector);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') releasePreviousInspector();
+  });
   function disposeInspector() {
     inspectorPickers.clear();
     circuitEditor?.dispose();
     circuitEditor = undefined;
     disposePickers(inspectorPanel);
   }
-  function renderInspector() {
+  function renderInspector(previousButton?: HTMLButtonElement) {
     // On phones the empty inspector is only a host until a slot is opened.
     if (mobileInspectorQuery.matches && !inspectorPanel.childElementCount && !document.body.classList.contains('mobile-inspector-open')) return;
-    disposeInspector();
+    const reuse = previousButton && previousInspector?.button === activeSlotButton ? takePreviousInspector() : undefined;
+    if (!reuse) releasePreviousInspector();
+    if (previousButton && !inspectorTouched && !circuitEditor && document.visibilityState === 'visible') {
+      previousInspector = {
+        button: previousButton, nodes: [...inspectorPanel.childNodes], pickers: inspectorPickers,
+        timer: window.setTimeout(releasePreviousInspector, 10_000),
+      };
+      if (!reuse) inspectorPickers = new Map();
+    } else disposeInspector();
+    inspectorTouched = false;
+    if (reuse) {
+      inspectorPickers = reuse.pickers;
+      inspectorPanel.replaceChildren(...reuse.nodes);
+      return;
+    }
     const content = document.createElement('div');
     if (selectedBeastSlotId) renderBeastInspector(content);
     else renderEquipmentInspector(content);
     inspectorPanel.replaceChildren(...content.childNodes);
   }
+  // 變換和刻印石各自判斷互斥規則。改一列時，其他列只更新可選屬性。
+  function exclusiveFields(available: (id: string) => readonly PickerOption[]) {
+    const pickers = new Map<string, HTMLElement>();
+    return (grid: HTMLElement, label: string, id: string, syncRoll: () => void) => {
+      const picker = field(grid, label, id, available(id), () => {
+        for (const [other, control] of pickers) {
+          if (other !== id) replacePickerOptions(control, available(other), val(other));
+        }
+        syncRoll();
+      });
+      pickers.set(id, picker);
+    };
+  }
+  function transformationFields(ids: string[], attributes: readonly PickerOption[]) {
+    return exclusiveFields(id => attributes.filter(option => option.value === UNRELATED_TRANSFORMATION
+      || !ids.some(other => other !== id && val(other) === option.value)));
+  }
   function renderEquipmentInspector(panel: HTMLElement) {
     const group = data.layout.groups.find(group => group.id === selected.group)!;
-    const innerwearSlot = selected.innerwearId ? data.innerwear.slots.find(slot => slot.id === selected.innerwearId) : undefined;
+    const innerwearSlot = selected.innerwearId ? catalogIndex.innerwearById(selected.innerwearId) : undefined;
     const innerwearType = innerwearSlot && val(innerwearSlot.typeField) === "內布隆" ? "內布隆" : "百億";
     const typeSwitch = innerwearSlot ? `<div class="innerwear-type-switch" role="group" aria-label="內裝防具類型"><button type="button" data-innerwear-type="百億" aria-pressed="${innerwearType === "百億"}">百億</button><button type="button" data-innerwear-type="內布隆" aria-pressed="${innerwearType === "內布隆"}">內布隆</button></div>` : "";
     const weapon = selectedWeapon(state.values);
@@ -1421,7 +1531,7 @@ async function start() {
     if (selected.enabledBy && !alternateLowerwearAvailable()) { panel.insertAdjacentHTML('beforeend', '<p class="panel-note">請先啟用上方「強/排褲切換」，或在 Boss 體力條件中選用強/排褲。設定會保留於裝置，停用時不參與計算。</p>'); return; }
     if (selected.selectionField) {
       const selectionField = selected.selectionField;
-      const mapping = catalogIndex.equipmentMappings.get(selectionField)!;
+      const mapping = catalogIndex.equipmentMapping(selectionField)!;
       let items = orderedEquipmentItems.get(selectionField);
       if (!items) {
         const slotItems = catalogIndex.equipmentItems(mapping);
@@ -1439,9 +1549,19 @@ async function start() {
         })));
         equipmentPickerChoices.set(selectionField, choices);
       }
-      field(panel, selected.sharedSelection ? '左冰套裝（五部位共用）' : '選擇裝備', selectionField, choices, isAccessory);
-      if (isAccessory) {
-        const appraisalGroup = data.accessoryEffects.groups.find(entry => entry.selectionField === selectionField);
+      const appraisalGroup = isAccessory ? data.accessoryEffects.groups.find(entry => entry.selectionField === selectionField) : undefined;
+      const picker = field(panel, selected.sharedSelection ? '左冰套裝（五部位共用）' : '選擇裝備', selectionField, choices, isAccessory ? syncAccessory : undefined);
+      let accessoryNodes: Element[] = [];
+      function syncAccessory() {
+        for (const node of accessoryNodes) {
+          if (node instanceof HTMLDetailsElement) {
+            disclosurePreferences.remember(node);
+            disposePickers(node);
+            for (const id of appraisalGroup?.inputFields ?? []) inspectorPickers.delete(id);
+          }
+          node.remove();
+        }
+        const panel = document.createElement('div');
         const selectedItem = identity.itemForField(selectionField, val(selectionField));
         if (selectedItem?.description) {
           const description = document.createElement('p');
@@ -1457,66 +1577,66 @@ async function start() {
           if (!appraisal || appraisal.canAppraise === null || appraisal.effectCount === null) {
             panel.insertAdjacentHTML('beforeend', '<p class="panel-note">此飾品的「是否可鑑定」與「鑑定效果條數」尚未設定；未確認前不會套用鑑定效果。更新 <code>data/equipment/accessories.json</code> 後即可啟用。</p>');
           } else if (appraisal.canAppraise && Number.isInteger(appraisal.effectCount) && appraisal.effectCount > 0 && appraisal.effectCount <= appraisalGroup.inputFields.length) {
-            const appraisalArea = section(panel, '飾品鑑定', true);
-            const itemOptions = appraisalGroup.optionsByEquipmentId?.[selectedItem.id] ?? appraisalGroup.options;
-            const choices: PickerOption[] = itemOptions.map((option: AccessoryEffectOption) => ({ value: option.id, label: option.name }));
-            appraisalGroup.inputFields.slice(0, appraisal.effectCount).forEach((fieldId, index) => field(appraisalArea, `鑑定效果 ${index + 1}`, fieldId, choices));
+            const effectCount = appraisal.effectCount;
+            editorSection(panel, '飾品鑑定', appraisalArea => {
+              const itemOptions = appraisalGroup.optionsByEquipmentId?.[selectedItem.id] ?? appraisalGroup.options;
+              const choices: PickerOption[] = itemOptions.map((option: AccessoryEffectOption) => ({ value: option.id, label: option.name }));
+              appraisalGroup.inputFields.slice(0, effectCount).forEach((fieldId, index) => field(appraisalArea, `鑑定效果 ${index + 1}`, fieldId, choices));
+            }, true);
           } else if (appraisal.canAppraise) {
             panel.insertAdjacentHTML('beforeend', '<p class="input-warning">此飾品的鑑定效果條數資料不正確，請檢查裝備 JSON。</p>');
           }
         }
+        accessoryNodes = [...panel.children];
+        picker.after(...accessoryNodes);
       }
+      if (isAccessory) syncAccessory();
     }
-    if (selected.innerwearId) {
-      const slot = data.innerwear.slots.find(slot => slot.id === selected.innerwearId)!;
-      field(panel, '強化', slot.enhancementField, options(Object.keys(data.innerwear.enhancementStats).map(level => 'Lv.' + level)));
-      field(panel, '鍛造', slot.forgingField, options(Object.keys(data.innerwear.forgingAttack)));
+    if (innerwearSlot) {
+      armorEnhancements ??= options(Object.keys(data.innerwear.enhancementStats).map(level => 'Lv.' + level));
+      forgingChoices ??= options(Object.keys(data.innerwear.forgingAttack));
+      field(panel, '強化', innerwearSlot.enhancementField, armorEnhancements);
+      field(panel, '鍛造', innerwearSlot.forgingField, forgingChoices);
       if (innerwearType === '內布隆') {
-        const nephronField = data.nephronArmor.fields.find(entry => entry.slotId === slot.id)!;
-        const transformationArea = section(panel, '屬性變換', true);
-        const transformationGrid = attributeValueGrid(transformationArea, 'nephron-transformation-grid');
-        const attributes = data.nephronArmor.transformations.map(entry => ({
-          value: entry.name, label: entry.name.replace('（依強化等級）', '(×強化)'),
-        }));
-        const availableAttributes = (id: string) => attributes.filter(option => option.value === '無關傷害'
-          || !nephronField.transformFields.some(other => other.attributeField !== id && val(other.attributeField) === option.value));
-        const attributePickers = new Map<string, HTMLElement>();
-        nephronField.transformFields.forEach(({ attributeField, valueField }, index) => {
-          const label = '變換 ' + (index + 1);
-          const picker = field(transformationGrid, label + ' 屬性', attributeField, availableAttributes(attributeField), () => {
-            for (const [id, other] of attributePickers) {
-              if (id !== attributeField) replacePickerOptions(other, availableAttributes(id), val(id));
+        const nephronField = data.nephronArmor.fields.find(entry => entry.slotId === innerwearSlot.id)!;
+        editorSection(panel, '屬性變換', transformationArea => {
+          const transformationGrid = attributeValueGrid(transformationArea, 'nephron-transformation-grid');
+          const attributes = nephronAttributes ??= data.nephronArmor.transformations.map(entry => ({
+            value: entry.name, label: entry.name.replace('（依強化等級）', '(×強化)'),
+          }));
+          const addAttribute = transformationFields(nephronField.transformFields.map(entry => entry.attributeField), attributes);
+          nephronField.transformFields.forEach(({ attributeField, valueField }, index) => {
+            const label = '變換 ' + (index + 1);
+            addAttribute(transformationGrid, label + ' 屬性', attributeField, syncRoll);
+            let roll: HTMLElement;
+            function syncRoll() {
+              const name = val(attributeField);
+              const tiers = data.nephronArmor.transformations.find(entry => entry.name === name)?.tierValuesPct ?? [];
+              const choices = tiers.map(value => ({ value: String(value / 100), label: value + '%' }));
+              const hint = name === '無關傷害' ? '此屬性無需數值' : '請先選擇屬性';
+              if (!roll) roll = field(transformationGrid, label + ' 數值（%）', valueField, choices, undefined, !tiers.length, hint);
+              else {
+                replacePickerOptions(roll, choices, name === '無關傷害' ? '0' : val(valueField));
+                setFieldDisabled(roll, !tiers.length, hint);
+              }
             }
             syncRoll();
           });
-          attributePickers.set(attributeField, picker);
-          let roll: HTMLElement;
-          function syncRoll() {
-            const name = val(attributeField);
-            const tiers = data.nephronArmor.transformations.find(entry => entry.name === name)?.tierValuesPct ?? [];
-            const choices = tiers.map(value => ({ value: String(value / 100), label: value + '%' }));
-            const hint = name === '無關傷害' ? '此屬性無需數值' : '請先選擇屬性';
-            if (!roll) roll = field(transformationGrid, label + ' 數值（%）', valueField, choices, false, !tiers.length, hint);
-            else {
-              replacePickerOptions(roll, choices, name === '無關傷害' ? '0' : val(valueField));
-              setFieldDisabled(roll, !tiers.length, hint);
+        }, true);
+
+        editorSection(panel, '彈匣', magazineArea => {
+          const magazineGrid = attributeValueGrid(magazineArea, 'nephron-magazine-grid');
+          const otherMagazineIds = new Set<string>();
+          for (const entry of data.nephronArmor.fields) {
+            if (entry.slotId === nephronField.slotId) continue;
+            const armor = catalogIndex.innerwearById(entry.slotId);
+            if (armor && val(armor.typeField) === '內布隆') {
+              const id = val(entry.magazineField);
+              if (id) otherMagazineIds.add(id);
             }
           }
-          syncRoll();
-        });
-
-        const magazineArea = section(panel, '彈匣', true);
-        const magazineGrid = attributeValueGrid(magazineArea, 'nephron-magazine-grid');
-        const equippedNephronFields = data.nephronArmor.fields.filter(entry => {
-          const armor = data.innerwear.slots.find(candidate => candidate.id === entry.slotId);
-          return !!armor && val(armor.typeField) === '內布隆';
-        });
-        const otherMagazineIds = new Set(equippedNephronFields.filter(entry => entry.slotId !== nephronField.slotId)
-          .map(entry => val(entry.magazineField)).filter(Boolean));
-        const selectedMagazine = val(nephronField.magazineField);
-        const magazineChoices = data.nephronArmor.magazines
-          .filter(magazine => !otherMagazineIds.has(magazine.id) || magazine.id === selectedMagazine)
-          .map(magazine => {
+          const selectedMagazine = val(nephronField.magazineField);
+          magazineOptions ??= data.nephronArmor.magazines.map(magazine => {
             const attributeName = (key: string) => key === 'multiplicativeDamagePct'
               ? '乘算%' : data.attributes.attributes.find(attribute => attribute.key === key)?.name ?? key;
             const levelKeys = [magazine.levelStatKey ?? magazine.statKey, ...(magazine.additionalLevelStatKeys ?? [])];
@@ -1526,41 +1646,46 @@ async function start() {
             ].join(' · ') || (magazine.otherEffects ?? []).join('；');
             return { value: magazine.id, label: magazine.name, detail };
           });
-        let levelPicker: HTMLElement;
-        function syncMagazineLevel() {
-          const id = val(nephronField.magazineField);
-          const magazine = data.nephronArmor.magazines.find(entry => entry.id === id);
-          const fixed = magazine?.fixedLevel;
-          const levels = fixed === undefined ? data.nephronArmor.levelLabels : [`Lv.${fixed}`];
-          const choices = levels.map(level => {
-            const amount = magazine?.levelValuesPct[Number(level.match(/[0-9]+/)?.[0]) - 1];
-            const prefix = magazine?.statKey === 'multiplicativeDamagePct' ? '乘算傷害增幅：' : '數值：';
-            return { value: level, label: level, detail: amount === undefined ? undefined : prefix + amount + '%' };
-          });
-          const disabled = !id || fixed !== undefined;
-          const hint = fixed === undefined ? '請先選擇彈匣' : `此彈匣固定為 Lv.${fixed}`;
-          if (!levelPicker) levelPicker = field(magazineGrid, '彈匣等級', nephronField.magazineLevelField, choices, false, disabled, hint);
-          else {
-            replacePickerOptions(levelPicker, choices, val(nephronField.magazineLevelField));
-            setFieldDisabled(levelPicker, disabled, hint);
+          const magazineChoices = otherMagazineIds.size
+            ? magazineOptions.filter(option => !otherMagazineIds.has(option.value) || option.value === selectedMagazine)
+            : magazineOptions;
+          let levelPicker: HTMLElement;
+          function syncMagazineLevel() {
+            const id = val(nephronField.magazineField);
+            const magazine = data.nephronArmor.magazines.find(entry => entry.id === id);
+            const fixed = magazine?.fixedLevel;
+            const levels = fixed === undefined ? data.nephronArmor.levelLabels : [`Lv.${fixed}`];
+            const choices = levels.map(level => {
+              const amount = magazine?.levelValuesPct[Number(level.match(/[0-9]+/)?.[0]) - 1];
+              const prefix = magazine?.statKey === 'multiplicativeDamagePct' ? '乘算傷害增幅：' : '數值：';
+              return { value: level, label: level, detail: amount === undefined ? undefined : prefix + amount + '%' };
+            });
+            const disabled = !id || fixed !== undefined;
+            const hint = fixed === undefined ? '請先選擇彈匣' : `此彈匣固定為 Lv.${fixed}`;
+            if (!levelPicker) levelPicker = field(magazineGrid, '彈匣等級', nephronField.magazineLevelField, choices, undefined, disabled, hint);
+            else {
+              replacePickerOptions(levelPicker, choices, val(nephronField.magazineLevelField));
+              setFieldDisabled(levelPicker, disabled, hint);
+            }
+            levelPicker.querySelector<HTMLButtonElement>('.picker-clear')!.disabled = fixed !== undefined;
+            magazineArea.querySelector('.panel-note')?.remove();
+            magazineArea.querySelector('.input-warning')?.remove();
+            if (magazine?.otherEffects?.length) {
+              const note = document.createElement('p'); note.className = 'panel-note';
+              note.textContent = magazine.otherEffects.join('；'); magazineArea.append(note);
+            }
+            if (id && otherMagazineIds.has(id)) {
+              magazineArea.insertAdjacentHTML('beforeend', '<p class="input-warning">相同名稱的彈匣不可重複裝備。</p>');
+            }
           }
-          levelPicker.querySelector<HTMLButtonElement>('.picker-clear')!.disabled = fixed !== undefined;
-          magazineArea.querySelector('.panel-note')?.remove();
-          magazineArea.querySelector('.input-warning')?.remove();
-          if (magazine?.otherEffects?.length) {
-            const note = document.createElement('p'); note.className = 'panel-note';
-            note.textContent = magazine.otherEffects.join('；'); magazineArea.append(note);
-          }
-          if (id && otherMagazineIds.has(id)) {
-            magazineArea.insertAdjacentHTML('beforeend', '<p class="input-warning">相同名稱的彈匣不可重複裝備。</p>');
-          }
-        }
-        field(magazineGrid, '彈匣種類', nephronField.magazineField, magazineChoices, syncMagazineLevel);
-        syncMagazineLevel();
+          field(magazineGrid, '彈匣種類', nephronField.magazineField, magazineChoices, syncMagazineLevel);
+          syncMagazineLevel();
+        }, true);
       }
     }
     if (selected.weapon) {
-      field(panel, '武器強化', 'Weapon.ENHC', options(Object.keys(data.attack.weaponEnhancementFactors).map(level => `Lv.${level}`)));
+      weaponEnhancements ??= options(Object.keys(data.attack.weaponEnhancementFactors).map(level => `Lv.${level}`));
+      field(panel, '武器強化', 'Weapon.ENHC', weaponEnhancements);
       const growth = selectedWeaponGrowth(data.growth, state.values);
       let choices = growthChoices.get(growth.settingKey);
       if (!choices) {
@@ -1571,103 +1696,118 @@ async function start() {
       }
       field(panel, '武器成長', growth.settingKey, choices);
     }
-    if (selected.stoneFields?.length) {
-      const area = section(panel, '魔法石', true);
-      const visibleStoneFields = innerwearSlot && innerwearType === "百億" ? selected.stoneFields.slice(0, 4) : selected.stoneFields;
+    const stoneFields = selected.stoneFields;
+    if (stoneFields?.length) editorSection(panel, '魔法石', area => {
+      const visibleStoneFields = innerwearSlot && innerwearType === "百億" ? stoneFields.slice(0, 4) : stoneFields;
       for (const [index, fieldId] of visibleStoneFields.entries()) {
-        const mapping = catalogIndex.equipmentMappings.get(fieldId)!;
+        const mapping = catalogIndex.equipmentMapping(fieldId)!;
         field(area, `魔法石 ${index + 1}`, fieldId, magicStoneChoices(mapping));
       }
-    }
-    if (selected.innerwearId) {
-      if (innerwearType !== "內布隆") {
-        const appraisal = data.appraisals.slots.find(slot => slot.id === selected.innerwearId)!;
-        const area = section(panel, '鑑定'); appraisal.inputFields.forEach((fieldId, i) => field(area, `鑑定 ${i + 1}`, fieldId, data.appraisals.options.map(option => ({ value: option.id, label: option.name }))));
-      }
-      const circuit = data.circuits.inputs.find(slot => slot.slot === selected.innerwearId)!;
-      const board = section(panel, '電路板');
-      const readRows = () => readCircuitBoardRows(state.values, circuit.attributeField, circuit.valueField);
-      const storeRows = (rows: ReturnType<typeof readRows>) => {
-        state.values[circuitBoardRowsField(circuit.attributeField)] = serializeCircuitBoardRows(rows);
-        state.values[circuit.attributeField] = rows[0].attribute;
-        state.values[circuit.valueField] = normalizeCircuitPercentage(rows[0].percentageValue);
-      };
-      circuitEditor = mountCircuitBoardEditor(board, circuit.attributeOptions, readRows, rows => { storeRows(rows); update({ fieldId: circuit.attributeField }); },
-        (rows, index) => circuitAttributeOptions(circuit, rows, index));
-      const conditionalCircuitConflict = lowerwearConditionalCircuitConflict();
-      if (conditionalCircuitConflict && (circuit.slot === "lowerwear" || circuit.slot === "lowerwearAlternative")) {
+    }, true);
+    const armorId = selected.innerwearId;
+    if (armorId) {
+      const isLowerwear = armorId === "lowerwear" || armorId === "lowerwearAlternative";
+      if (innerwearType !== "內布隆") editorSection(panel, '鑑定', area => {
+        const appraisal = data.appraisals.slots.find(slot => slot.id === armorId)!;
+        const choices = data.appraisals.options.map(option => ({ value: option.id, label: option.name }));
+        appraisal.inputFields.forEach((fieldId, i) => field(area, `鑑定 ${i + 1}`, fieldId, choices));
+      });
+      editorSection(panel, '電路板', board => {
+        const circuit = data.circuits.inputs.find(slot => slot.slot === armorId)!;
+        const readRows = () => readCircuitBoardRows(state.values, circuit.attributeField, circuit.valueField);
+        circuitEditor = mountCircuitBoardEditor(board, circuit.attributeOptions, readRows, rows => {
+          state.values[circuitBoardRowsField(circuit.attributeField)] = serializeCircuitBoardRows(rows);
+          state.values[circuit.attributeField] = rows[0].attribute;
+          state.values[circuit.valueField] = normalizeCircuitPercentage(rows[0].percentageValue);
+          update({ fieldId: circuit.attributeField });
+        }, (rows, index) => circuitAttributeOptions(circuit, rows, index));
+        const conditionalCircuitConflict = isLowerwear && lowerwearConditionalCircuitConflict();
+        if (!conditionalCircuitConflict) return;
         const warning = document.createElement("p");
         warning.className = "input-warning";
         warning.textContent = "下衣與強/排褲不可同時選擇「" + conditionalCircuitConflict + "」。請讓兩套配置分別使用「強者%」與「排熱%」，以符合 Boss 體力切換條件。";
         board.append(warning);
-      }
-      const chip = data.chipSlots.slots.find(slot => slot.id === selected.innerwearId)!;
-      const chipArea = section(panel, '芯片與芯片調校');
-      const chipGrid = attributeValueGrid(chipArea);
-      field(chipGrid, '芯片屬性', chip.attributeField, chipAttributeOptions(chip), true);
-      const chosen = data.chips.chips.find(entry => entry.id === val(chip.attributeField));
-      const tuningChoices: PickerOption[] = chosen?.tuningLevels.map(level => ({
-        value: level.level,
-        label: level.level,
-        detail: `${fmt(level.value)}%`,
-      })) ?? [];
-      field(chipGrid, '芯片調校等級', chip.tuningField, tuningChoices, false, val(chip.attributeField) === '');
-      const conditionalChipConflict = lowerwearConditionalChipConflict();
-      if (conditionalChipConflict && (chip.id === "lowerwear" || chip.id === "lowerwearAlternative")) {
-        const warning = document.createElement("p");
-        warning.className = "input-warning";
-        warning.textContent = "下衣與強/排褲不可同時使用「" + conditionalChipConflict + "」芯片。請讓兩套配置分別使用「強者%」與「排熱%」，以符合 Boss 體力切換條件。";
-        chipArea.append(warning);
-      }
+      });
+      editorSection(panel, '芯片與芯片調校', chipArea => {
+        const chip = data.chipSlots.slots.find(slot => slot.id === armorId)!;
+        const chipGrid = attributeValueGrid(chipArea);
+        let tuning: HTMLElement;
+        let warning: HTMLElement | undefined;
+        const syncTuning = () => {
+          const attribute = val(chip.attributeField);
+          const chosen = data.chips.chips.find(entry => entry.id === attribute);
+          const choices = chosen?.tuningLevels.map(level => ({
+            value: level.level,
+            label: level.level,
+            detail: `${fmt(level.value)}%`,
+          })) ?? [];
+            if (!tuning) tuning = field(chipGrid, '芯片調校等級', chip.tuningField, choices, undefined, !attribute);
+          else {
+            replacePickerOptions(tuning, choices, val(chip.tuningField));
+            setFieldDisabled(tuning, !attribute, '請先選擇屬性');
+          }
+          if (!isLowerwear) return;
+          warning?.remove();
+          const conflict = lowerwearConditionalChipConflict();
+          if (!conflict) return;
+          warning = document.createElement("p");
+          warning.className = "input-warning";
+          warning.textContent = "下衣與強/排褲不可同時使用「" + conflict + "」芯片。請讓兩套配置分別使用「強者%」與「排熱%」，以符合 Boss 體力切換條件。";
+          chipArea.append(warning);
+        };
+        field(chipGrid, '芯片屬性', chip.attributeField, chipAttributeOptions(chip), syncTuning);
+        syncTuning();
+      });
     }
     if (selected.weapon) {
-      const weaponSection = (label: string, render: (body: HTMLElement) => void) => {
-        const body = section(panel, label);
-        const sync = deferredEditor(body.closest('details')!, () => render(body));
-        sync();
-      };
-      weaponSection('武器鑑定', appraisal => {
+      editorSection(panel, '武器鑑定', appraisal => {
         Object.values(data.weaponAppraisals.groups).forEach((group, i) => field(appraisal, `鑑定 ${i + 1}`, group.settingKey,
           group.options.map(option => ({ value: option.id, label: option.name }))));
       });
-      if (weapon === defaultWeapon) weaponSection('武器變換', transform => {
+      if (weapon === defaultWeapon) editorSection(panel, '武器變換', transform => {
         const transformationGrid = attributeValueGrid(transform, 'weapon-transformation-grid');
-        data.transformations.slots.forEach((slot, i) => {
-          const selectedElsewhere = new Set(data.transformations.slots
-            .filter(other => other.choiceField !== slot.choiceField)
-            .map(other => val(other.choiceField))
-            .filter(Boolean));
-          const availableOptions = data.transformations.rules
-            .filter(rule => !selectedElsewhere.has(rule.choice))
-            .map(rule => ({ value: rule.choice, label: rule.label }));
-          availableOptions.push({ value: UNRELATED_TRANSFORMATION, label: UNRELATED_TRANSFORMATION });
-          field(transformationGrid, `變換 ${i + 1}`, slot.choiceField, availableOptions, true);
-          const unrelated = val(slot.choiceField) === UNRELATED_TRANSFORMATION;
-          const rule = catalogIndex.transformationRules.get(val(slot.choiceField));
-          const choices = rule ? transformationRolls(rule).map(roll => ({
-            value: String(roll / rule.valueMultiplier), label: String(roll) + (rule.valueMultiplier === 1 ? ' 級' : '%'),
-          })) : [];
-          const raw = state.values[slot.valueField];
-          const chosen = rule && raw !== undefined ? choices.find(option => Math.abs((Number(option.value) - Number(raw)) * rule.valueMultiplier) <= 1e-8) : undefined;
-          const picker = createPicker(`變換 ${i + 1} 數值`, choices, unrelated ? '0' : chosen?.value ?? '', value => {
-            if (value === '') delete state.values[slot.valueField];
-            else state.values[slot.valueField] = Number(value);
-            update({ fieldId: slot.valueField });
-          });
-          picker.dataset.fieldId = slot.valueField;
-          picker.querySelector('label')!.textContent = '數值';
-          if (!rule) {
-            picker.querySelector<HTMLInputElement>('input')!.disabled = true;
-            picker.querySelector<HTMLButtonElement>('.picker-clear')!.hidden = true;
+        const { slots, rules } = data.transformations;
+        const attributes = weaponAttributes ??= [
+          ...rules.map(rule => ({ value: rule.choice, label: rule.label })),
+          { value: UNRELATED_TRANSFORMATION, label: UNRELATED_TRANSFORMATION },
+        ];
+        const addAttribute = transformationFields(slots.map(slot => slot.choiceField), attributes);
+        slots.forEach(({ choiceField, valueField }, i) => {
+          const label = `變換 ${i + 1}`;
+          addAttribute(transformationGrid, label, choiceField, syncRoll);
+          let picker: HTMLElement;
+          function syncRoll() {
+            const name = val(choiceField);
+            const rule = catalogIndex.transformationRules.get(name);
+            const choices = rule ? transformationRolls(rule).map(roll => ({
+              value: String(roll / rule.valueMultiplier), label: String(roll) + (rule.valueMultiplier === 1 ? ' 級' : '%'),
+            })) : [];
+            const raw = state.values[valueField];
+            const chosen = rule && raw !== undefined ? choices.find(option => Math.abs((Number(option.value) - Number(raw)) * rule.valueMultiplier) <= 1e-8) : undefined;
+            const display = name === UNRELATED_TRANSFORMATION ? '0' : chosen?.value ?? '';
+            if (!picker) {
+              picker = createPicker(label + ' 數值', choices, display, value => {
+                if (value === '') delete state.values[valueField];
+                else state.values[valueField] = Number(value);
+                update({ fieldId: valueField });
+              });
+              picker.dataset.fieldId = valueField;
+              picker.querySelector('label')!.textContent = '數值';
+              transformationGrid.append(picker);
+            } else replacePickerOptions(picker, choices, display);
+            picker.querySelector('input')!.disabled = !rule;
+            picker.querySelector<HTMLButtonElement>('.picker-clear')!.hidden = !rule || display === '';
           }
-          transformationGrid.append(picker);
+          syncRoll();
         });
       });
-      weaponSection('刻印石', renderWeaponEngravings);
+      editorSection(panel, '刻印石', renderWeaponEngravings);
     }
   }
   function renderWeaponEngravings(engraving: HTMLElement) {
     const participationLabel = '該刻印石是否參與計算';
+    const addEffect = exclusiveFields(fieldId => availableWeaponEngravingEffects(state.values, fieldId)
+      .map(({ id, label }) => ({ value: id, label })));
     for (const { line, enabledField, effectField, valueField } of weaponEngravingSlots) {
       const label = `刻印石 ${line}`;
       const row = document.createElement('div');
@@ -1676,16 +1816,11 @@ async function start() {
       row.setAttribute('aria-label', label);
       appendParticipationToggle(row, enabledField, participationLabel, label, val(enabledField) === '1');
       const grid = attributeValueGrid(row);
-      const effects = availableWeaponEngravingEffects(state.values, effectField);
-      field(grid, '效果', effectField, effects.map(({ id, label }) => ({ value: id, label })), true);
-      const unrelated = val(effectField) === 'unrelated';
-      const valueOptions = weaponEngravingEffect(state.values[effectField])?.values ?? [];
-      const valuePicker = field(grid, '數值', valueField,
-        valueOptions.map(value => ({ value, label: weaponEngravingValueLabel(value) })),
-        false, !valueOptions.length, unrelated ? '無需選擇數值' : '請先選擇效果');
-      valuePicker.querySelector('input')!.setAttribute('aria-label', `${label} 數值`);
-      if (unrelated) updatePicker(valuePicker, '0', true);
-      if (!valueOptions.length) valuePicker.querySelector<HTMLButtonElement>('.picker-clear')!.hidden = true;
+      const syncRoll = effectRoll(grid, effectField, valueField, `${label} 數值`,
+        effect => (weaponEngravingEffect(effect)?.values ?? []).map(value => ({ value, label: weaponEngravingValueLabel(value) })),
+        '請先選擇效果', '無需選擇數值');
+      addEffect(grid, '效果', effectField, syncRoll);
+      syncRoll();
       engraving.append(row);
     }
   }
@@ -2011,10 +2146,20 @@ async function start() {
     bossHealthLowerwear.value = condition.lowerwear;
     bossHealthLowerwear.parentElement!.hidden = !condition.enabled;
   };
+  function updateLowerwearMode() {
+    // 體力門檻只改變傷害。下衣平均會影響電路板與芯片，強／排褲的啟用狀態另影響可編輯性。
+    const averagingChanged = displayedAveraging !== isLowerwearAveraging();
+    const availabilityChanged = displayedAlternate !== alternateLowerwearAvailable();
+    update(averagingChanged || availabilityChanged ? 'lowerwear' : 'effects');
+    if (!selectedBeastSlotId && ((averagingChanged && pants.includes(selected)) || (availabilityChanged && selected.enabledBy))) {
+      renderInspector();
+    }
+  }
   const applyBossHealthControls = () => {
     state.bossHealthCondition = normalizeBossHealthCondition({ enabled: bossHealthEnabled.checked,
       comparison: bossHealthComparison.value, lowerwear: bossHealthLowerwear.value });
-    syncBossHealthControls(); update(); renderInspector();
+    syncBossHealthControls();
+    updateLowerwearMode();
   };
   for (const control of [bossHealthEnabled, bossHealthComparison, bossHealthLowerwear]) control.addEventListener('change', applyBossHealthControls);
   syncBossHealthControls();
@@ -2061,7 +2206,7 @@ async function start() {
     }
   };
   renderBattleSettings();
-  toggle.addEventListener('change', () => { state.lowerwearAlternativeEnabled = toggle.checked; update(); renderInspector(); });
+  toggle.addEventListener('change', () => { state.lowerwearAlternativeEnabled = toggle.checked; updateLowerwearMode(); });
   // A history entry or import can add, replace or remove a field. Unknown
   // dependencies still use a full inspector refresh, including on first load.
   function restoreEditorFields(before: LoadoutState['values'], after: LoadoutState['values']) {
@@ -2138,6 +2283,7 @@ async function start() {
       }
     };
   const profilesUi = mountProfileManager({root: battlePanel, draft: profileDraft, readOnly: sampleMode,
+    preferredOpen: disclosurePreferences.preferredOpen,
     mobileTransferActions, working: () => ({loadout: state, baseline}), validate: validateProfile,
     loadTransfer,
     readLoadout: async archive => {
@@ -2149,7 +2295,7 @@ async function start() {
         // The v3 decoder also serves recovery tools. Never apply an unresolved
         // equipment hash as an empty slot through the interactive importer.
         const values = archive.values as Record<string, unknown>;
-        const unresolved = imported.clearedFields.filter(field => catalogIndex.equipmentMappings.has(field)
+        const unresolved = imported.clearedFields.filter(field => catalogIndex.equipmentMapping(field)
           && typeof values[String(codeForFieldId(field))] === 'number');
         if (unresolved.length) throw Error('舊配裝的裝備代碼無法核對（' + unresolved.join('、') + '）。');
         normalizePortraitAwakeningValues(candidate);

@@ -5,6 +5,7 @@ import { calculateAttack, resolveAttackParameters } from '../dist/calculation/at
 import { calculateFinalDamage } from '../dist/calculation/final-damage.js';
 import { calculateProductStat } from '../dist/calculation/multiplicative.js';
 import { calculateCriticalRate, calculateExtremizationRate, updateCriticalPenalty } from '../dist/calculation/probability.js';
+import { resolveCombatRateSources } from '../dist/calculation/combat-rate-sources.js';
 import { parseTranscendenceSkillDamageShareInput } from '../dist/frontend/state.js';
 
 const { attack } = JSON.parse(await readFile(new URL('../dist/data/game-data.json', import.meta.url), 'utf8'));
@@ -41,6 +42,23 @@ test('實戰致命與極大化在遞減後保留真正的不足及超限量', ()
     assert.equal(rate(1e-13).valueBeforeUpperCap, 1);
     assert.ok(rate(-1e-8).finalRate < 1);
     assert.ok(Math.abs(rate(.1).valueBeforeUpperCap - 1.001) < 1e-14);
+  }
+});
+
+test('機率來源在短、長清單均保留同值不同來源，拒絕重複代碼', () => {
+  for (const length of [2, 8, 9]) {
+    const sources = Array.from({ length }, (_, i) => ({
+      id: '來源' + i, attributes: ['critRate'], method: 'multiplicative',
+      valueSource: { kind: 'parameter', key: 'bonus' },
+    }));
+    const resolve = () => resolveCombatRateSources({ schemaVersion: 2, sources }, { parameters: { bonus: 5 }, selections: {} });
+    const effects = resolve().critRate.map(effect => ({ ...effect, sourceId: effect.id }));
+    const calculate = () => calculateCriticalRate({ baseRawStatPct: 50, effects });
+    assert.deepEqual(calculate().multipliers.map(effect => effect.sourceId), sources.map(rule => rule.id));
+    effects.at(-1).sourceId = effects[0].sourceId;
+    assert.throws(calculate, /Effect sourceId duplicates 來源0/);
+    sources.at(-1).id = sources[0].id;
+    assert.throws(resolve, /Duplicate combat-rate source id: 來源0/);
   }
 });
 
@@ -92,6 +110,7 @@ test('強烈技傷與超越技傷依占比加權，90／10 範例為 215.63%', (
   };
   const baseline = calculateFinalDamage({ ...input, transcendenceSkillDamagePct: 0, strongSkillDamagePct: 0 });
   const combined = calculateFinalDamage(input);
+  assert.equal(calculateFinalDamage(input, 'value'), combined.finalDamage);
   const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-12, `${actual} != ${expected}`);
 
   close(combined.skillDamageWeighting.transcendenceFactor, 2.277);
@@ -102,6 +121,7 @@ test('強烈技傷與超越技傷依占比加權，90／10 範例為 215.63%', (
   close(calculateFinalDamage({ ...input, transcendenceSkillDamageSharePct: 100 }).skillDamageWeighting.combinedFactor, 2.277);
   close(calculateFinalDamage({ ...input, transcendenceSkillDamageSharePct: 0 }).skillDamageWeighting.combinedFactor, 1.07);
   assert.throws(() => calculateFinalDamage({ ...input, transcendenceSkillDamageSharePct: 101 }), /between 0 and 100/);
+  assert.throws(() => calculateFinalDamage({ ...input, transcendenceSkillDamageSharePct: 101 }, 'value'), /between 0 and 100/);
 
   const panelValuesInput = { ...input, transcendenceSkillDamagePct: 115, strongSkillDamagePct: 90 };
   for (const [share, expectedPct] of [[100, 215], [90, 212.5], [80, 210], [70, 207.5], [60, 205], [50, 202.5], [40, 200]]) {

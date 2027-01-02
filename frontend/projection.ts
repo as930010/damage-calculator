@@ -8,7 +8,7 @@ import { resolveWeaponTransformationsFromFields } from "../calculation/weapon-tr
 import { beastArmorSkillFields, beastRingSkills, readBeastSkillSelection } from "../calculation/beast-armor-skill.ts";
 import { resolveWeaponEngravingSources } from "../calculation/weapon-engravings.ts";
 import { abyssWeapon, resolveWeaponEnhancementMilestones, selectedWeapon, selectedWeaponGrowth } from "../calculation/weapon-types.ts";
-import { type CooldownContribution, damageContributions, circuitRowContribution, resolveAccessoryEffectOptions, resolveArmorAppraisals, resolveAtmaSetEffects, tunedChipContribution, resolveColorSetEffects, resolveMasterBeastEffects, resolveNamedStatOption, resolveRaidSetEffects, resolveResonanceEffects, resolveRightIceSetEffects, resolveSpiritRecordEffects, resolveSpiritRecordSelections, resolveWeaponGrowth } from "../calculation/equipment-effects.ts";
+import { type CooldownContribution, appendBeastMirror, appendDamageContributions, circuitRowContribution, appendAccessoryAppraisals, appendArmorAppraisals, resolveAtmaSetEffects, tunedChipContribution, resolveColorSetEffects, resolveMasterBeastEffects, resolveNamedStatOption, resolveRaidSetEffects, resolveResonanceEffects, resolveRightIceSetEffects, resolveSpiritRecordEffects, resolveSpiritRecordSelections, resolveWeaponGrowth } from "../calculation/equipment-effects.ts";
 import type { AttributeRule, CharacterAttributeResult, StatContribution } from "../calculation/types.ts";
 import { calculateLoadoutCombatRates, loadoutDefensePercent, prepareLoadoutAttributes, evaluatePreparedLoadout, updateBattleDamage, type LoadoutCalculationInput, type LoadoutCalculationResult } from "../calculation/loadout-engine.ts";
 import { resolveClassDamagePassiveContributions } from "../calculation/class-damage-passives.ts";
@@ -16,22 +16,6 @@ import { applyClassSkillVersions, resolveClassSkillVersionContributions } from '
 import type { GameData, RequiredSelection } from "./data.ts";
 import { DEFAULT_TRANSCENDENCE_SKILL_DAMAGE_SHARE_PCT, normalizePortraitAwakeningSplit, type LoadoutState } from "./state.ts";
 import { circuitBoardView, validateCircuitBoardRows, type CircuitBoardRow } from "./circuit-board-rows.ts";
-
-/** A transient rules view excludes unused pants before any validation or source resolution. */
-function singleLowerwearData(data: GameData, selected: 'lowerwearA' | 'lowerwearB'): GameData {
-  const excluded = selected === 'lowerwearA' ? 'lowerwearB' : 'lowerwearA';
-  const slots = <T extends { wearSet: string }>(entries: readonly T[]) => entries.filter(entry => entry.wearSet !== excluded);
-  return { ...data,
-    mapping: { ...data.mapping, selections: data.mapping.selections.filter(entry => entry.configuration !== excluded),
-      magicStoneSelections: { ...data.mapping.magicStoneSelections,
-        inputGroups: data.mapping.magicStoneSelections.inputGroups.filter(entry => entry.configuration !== excluded) } },
-    innerwear: { ...data.innerwear, slots: slots(data.innerwear.slots) },
-    nephronArmor: { ...data.nephronArmor, fields: slots(data.nephronArmor.fields) },
-    appraisals: { ...data.appraisals, slots: slots(data.appraisals.slots) },
-    chipSlots: { ...data.chipSlots, slots: slots(data.chipSlots.slots) },
-    circuits: { ...data.circuits, inputs: slots(data.circuits.inputs) },
-  };
-}
 
 /** A manual boss-health choice excludes the opposite phase even for trial equipment. */
 export function activePhaseSource(source: StatContribution, comparison?: 'above' | 'below'): StatContribution {
@@ -47,10 +31,10 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
   state = upgradeCatalogState(state);
   const identity = catalogIdentity(data);
   const condition = state.bossHealthCondition?.enabled ? state.bossHealthCondition : undefined;
-  if (condition) {
-    data = singleLowerwearData(data, condition.lowerwear);
-    state = { ...state, lowerwearAlternativeEnabled: condition.lowerwear === 'lowerwearB' };
-  }
+  // 指定體力時只讀選中的下衣，在驗證前略過另一套。未指定時沿用原本的雙褲開關。
+  const excludedLowerwear = condition && (condition.lowerwear === 'lowerwearA' ? 'lowerwearB' : 'lowerwearA');
+  const alternativeEnabled = condition ? condition.lowerwear === 'lowerwearB' : state.lowerwearAlternativeEnabled;
+  const dual = !condition && alternativeEnabled;
   const values = state.values;
   const weapon = selectedWeapon(values);
   const isAbyssWeapon = weapon === abyssWeapon;
@@ -60,12 +44,12 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
   const text = (key: string) => String(values[key] ?? "");
   const number = (key: string) => values[key] === undefined || values[key] === "" ? undefined : Number(values[key]);
   // 第五顆魔法石、內布隆變換與百億鑑定共用同一份穿戴判斷。
-  const enabledValues: Record<string, boolean> = { "Lowerwear.Alternative.Enabled": state.lowerwearAlternativeEnabled };
+  const enabledValues: Record<string, boolean> = { "Lowerwear.Alternative.Enabled": alternativeEnabled };
   const nephronSlots = new Map<string, typeof data.nephronArmor.fields[number]['wearSet']>();
   const nephronSelections: NephronArmorInput[] = [];
   const filled = (id: string) => values[id] !== undefined && values[id] !== '';
   for (const field of data.nephronArmor.fields) {
-    if (field.enabledBy && !state.lowerwearAlternativeEnabled) continue;
+    if (field.wearSet === excludedLowerwear || (field.enabledBy && !alternativeEnabled)) continue;
     const slot = data.innerwear.slots.find(entry => entry.id === field.slotId);
     if (!slot || values[slot.typeField] !== '內布隆') continue;
     nephronSlots.set(slot.id, field.wearSet);
@@ -81,8 +65,8 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
     });
   }
   const equipment = resolveSimulatorEquipmentContributions(data.mapping, data.catalogs,
-    { selectedItems: values, enabledValues }, identity.itemForField);
-  const inner = resolveInnerwearSources(data.innerwear, data.attack, state.Job, values, state.lowerwearAlternativeEnabled);
+    { selectedItems: values, enabledValues, excludedLowerwear }, identity.itemForField);
+  const inner = resolveInnerwearSources(data.innerwear, data.attack, state.Job, values, alternativeEnabled, excludedLowerwear);
   const selectionMatches = (rule?: RequiredSelection) => !rule || (typeof rule.value === 'string'
     ? text(rule.settingKey) === rule.value : rule.value.includes(text(rule.settingKey)));
   const shared = [
@@ -117,25 +101,23 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
       })
       .map(selection => data.nephronArmor.magazines.find(entry => entry.id === selection.magazine)?.medalGroup));
     const lowerwearA = bonusesFor(condition?.lowerwear ?? 'lowerwearA');
-    const lowerwearB = !condition && state.lowerwearAlternativeEnabled ? bonusesFor('lowerwearB') : lowerwearA;
+    const lowerwearB = dual ? bonusesFor('lowerwearB') : lowerwearA;
     if (lowerwearA === lowerwearB || JSON.stringify(lowerwearA) === JSON.stringify(lowerwearB)) groups.shared.push(...lowerwearA);
     else lowerwearBonusSources = { lowerwearA, lowerwearB };
   }
-  for (const entry of resolveArmorAppraisals(data.appraisals, {
-    optionsBySlot: Object.fromEntries(data.appraisals.slots.map((slot) => [
-      slot.id, nephronSlots.has(slot.id) ? [] : slot.inputFields.map(text),
-    ])),
-    enabledInputs: { "Lowerwear.Alternative.Enabled": state.lowerwearAlternativeEnabled },
-  })) groups[entry.wearSet].push(...entry.contributions);
+  for (const slot of data.appraisals.slots) {
+    if (slot.wearSet === excludedLowerwear || nephronSlots.has(slot.id) || (slot.enabledBy && !enabledValues[slot.enabledBy])) continue;
+    appendArmorAppraisals(groups[slot.wearSet], data.appraisals, slot.id, slot.inputFields, text);
+  }
   for (const slot of data.chipSlots.slots) {
-    if (slot.enabledBy && !state.lowerwearAlternativeEnabled) continue;
+    if (slot.wearSet === excludedLowerwear || (slot.enabledBy && !alternativeEnabled)) continue;
     const chipName = text(slot.attributeField), tuning = text(slot.tuningField);
     if (!chipName && !tuning) continue;
     const chip = data.chips.chips.find((entry) => entry.id === chipName);
     if (!chip || !tuning) throw new RangeError("請填完整系統芯片與芯片調校等級。");
     groups[slot.wearSet].push(tunedChipContribution(chip, tuning, `chip:${slot.id}`));
   }
-  if (state.lowerwearAlternativeEnabled && !condition) {
+  if (dual) {
     const lowerwearChip = data.chipSlots.slots.find(slot => slot.id === "lowerwear")!;
     const alternativeChip = data.chipSlots.slots.find(slot => slot.id === "lowerwearAlternative")!;
     const lowerwearAttribute = text(lowerwearChip.attributeField);
@@ -152,7 +134,7 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
   let requiredCircuitValue = 0;
   let lowerwearRows: readonly CircuitBoardRow[] = [], alternativeRows: readonly CircuitBoardRow[] = [];
   for (const slot of data.circuits.inputs) {
-    if (!state.lowerwearAlternativeEnabled && slot.wearSet === "lowerwearB") continue;
+    if (slot.wearSet === excludedLowerwear || (!alternativeEnabled && slot.wearSet === "lowerwearB")) continue;
     const rows = circuitBoardView(values, slot);
     validateCircuitBoardRows(rows, slot.attributeOptions, slot.slot + "電路板");
     if (slot.slot === "lowerwear") lowerwearRows = rows;
@@ -168,7 +150,7 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
       if (slot.slot === "gloves" && row.attribute === requiredCircuitAttribute) requiredCircuitValue += row.percentageValue ?? 0;
     }
   }
-  if (state.lowerwearAlternativeEnabled && !condition) {
+  if (dual) {
     const conflict = lowerwearRows.find(row => (row.attribute === '強者%' || row.attribute === '排熱%') && (row.percentageValue ?? 0) > 0
       && alternativeRows.some(peer => peer.attribute === row.attribute && (peer.percentageValue ?? 0) > 0));
     if (conflict) {
@@ -208,9 +190,11 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
       if (stats) groups.shared.push({ sourceId, stats });
     }
   }
-  const accessoryAppraisalSelections: Record<string, string> = {};
-  const accessoryAppraisalEquipment: Record<string, string> = {};
-  for (const group of data.accessoryEffects.groups) {
+  // 先驗證裝備條數，再查選項，保留原本的錯誤提示順序。
+  const accessories = data.accessoryEffects.groups;
+  const appraisalCounts = new Array<number>(accessories.length).fill(0);
+  for (let i = 0; i < accessories.length; i++) {
+    const group = accessories[i];
     const itemId = text(group.selectionField);
     if (!itemId) continue;
     const item = identity.itemForField(group.selectionField, itemId);
@@ -220,24 +204,29 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
       if (!Number.isInteger(appraisal.effectCount) || appraisal.effectCount < 1 || appraisal.effectCount > group.inputFields.length) {
         throw new RangeError(`${itemId} 的鑑定條數必須介於 1 與 ${group.inputFields.length} 之間。`);
       }
-      for (const fieldId of group.inputFields.slice(0, appraisal.effectCount)) accessoryAppraisalSelections[fieldId] = text(fieldId);
-      accessoryAppraisalEquipment[group.selectionField] = itemId;
+      appraisalCounts[i] = appraisal.effectCount;
     } else if (appraisal.effectCount !== 0) {
       throw new RangeError(`${itemId} 不可鑑定時，鑑定條數必須設為 0。`);
     }
   }
-  groups.shared.push(...resolveAccessoryEffectOptions(data.accessoryEffects, accessoryAppraisalSelections, accessoryAppraisalEquipment));
+  for (let i = 0; i < accessories.length; i++) {
+    if (!appraisalCounts[i]) continue;
+    const group = accessories[i];
+    appendAccessoryAppraisals(groups.shared, group, text(group.selectionField), text, appraisalCounts[i]);
+  }
   const { accessoryFields, rightIceSelections, itemForField } = identity;
   const series = rightIceSelections.map(({ selectionField }) => itemForField(selectionField, text(selectionField))?.seriesId);
-  groups.shared.push(
-    ...resolveRightIceSetEffects(data.rightIceSets, series, data.rightIceSets.selectionFields.map(text)),
-    ...damageContributions(resolveResonanceEffects(data.resonance, values), cooldown),
-    ...resolveRaidSetEffects(data.raidSets, accessoryFields.map(text), weapon),
-  );
-  const atmaPieces = accessoryFields.filter(field => itemForField(field, text(field))?.atmaPiece).length;
+  shared.push(...resolveRightIceSetEffects(data.rightIceSets, series, data.rightIceSets.selectionFields.map(text)));
+  appendDamageContributions(shared, resolveResonanceEffects(data.resonance, values), cooldown);
+  const accessoryIds = accessoryFields.map(text);
+  shared.push(...resolveRaidSetEffects(data.raidSets, accessoryIds, weapon));
+  let atmaPieces = 0;
+  for (let i = 0; i < accessoryFields.length; i++) {
+    if (itemForField(accessoryFields[i], accessoryIds[i])?.atmaPiece) atmaPieces++;
+  }
   groups.shared.push(...resolveAtmaSetEffects(data.atma, atmaPieces, text("Atma.Element"), text("Atma.Color")));
   const manual = ([attribute, value]: readonly [string, string]) => ({ attribute: text(attribute), value: number(value) });
-  groups.shared.push(...damageContributions(resolveMasterBeastEffects(data.masterBeast, {
+  const beast = resolveMasterBeastEffects(data.masterBeast, {
     armorSkill: readBeastSkillSelection(beastArmorSkillFields, values),
     ringSkills: beastRingSkills.map(skill => readBeastSkillSelection(skill, values)),
     overallOption: text("MasterBeast.OverallPotential"), headOptions: beastFields.head.fixedFields!.map(text),
@@ -245,11 +234,17 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
     headManual: manual(beastFields.head.stoneFields!),
     necklaceManual: manual(beastFields.necklace.stoneFields!),
     ringManual: [manual(beastFields.ring1.stoneFields!), manual(beastFields.ring2.stoneFields!)],
-    mirrorManual: beastMirrorFields.map(manual),
-  }), cooldown));
+  });
+  for (let i = 0; i < beastMirrorFields.length; i++) {
+    const [attribute, value] = beastMirrorFields[i];
+    appendBeastMirror(beast, data.masterBeast, i + 1, text(attribute), number(value));
+  }
+  appendDamageContributions(shared, beast, cooldown);
   const selectedSpiritClasses = data.spiritRecord.classSelectors.settingKeys.map(text);
   const selectedSpiritRecords = resolveSpiritRecordSelections(data.spiritRecord, selectedSpiritClasses);
-  groups.shared.push(...damageContributions(resolveSpiritRecordEffects(data.spiritRecord, state.Job, data.classes.classes.find(entry => entry.id === state.Job)!.attackType, selectedSpiritRecords), cooldown));
+  const job = data.classes.classes.find(entry => entry.id === state.Job);
+  if (!job) throw new RangeError(`找不到職業設定：${state.Job}`);
+  appendDamageContributions(shared, resolveSpiritRecordEffects(data.spiritRecord, job.id, job.attackType, selectedSpiritRecords), cooldown);
   const addNamedOption = (catalog: readonly import("../calculation/equipment-effects.ts").NamedStatOption[], fieldId: string,
     source: string, key: 'id' | 'name' = 'id') => {
     const contribution = resolveNamedStatOption(catalog, text(fieldId), `${source}:${fieldId}`, key);
@@ -292,25 +287,32 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
     });
   }
   for (const stage of data.otherEffects.guildFountain) addNamedOption(stage.options, stage.settingKey, `guild-fountain-${stage.stage}`, 'name');
-  if (!state.lowerwearAlternativeEnabled) groups.lowerwearB = [];
+  // 這些陣列只屬於本次試算。保留來源順序，排除另行計入的基礎值並套用體力條件。
+  let kept = 0;
+  for (let i = 0; i < shared.length; i++) {
+    const source = shared[i];
+    if (source.sourceId === "character-base" || source.sourceId === "weapon-base-attack") continue;
+    shared[kept++] = condition ? activePhaseSource(source, condition.comparison) : source;
+  }
+  shared.length = kept;
   if (condition) {
     groups.lowerwearA = condition.lowerwear === 'lowerwearB' ? groups.lowerwearB : groups.lowerwearA;
-    groups.lowerwearB = [];
-    for (const group of ['shared', 'lowerwearA', 'lowerwearB'] as const) {
-      groups[group] = groups[group].map(source => activePhaseSource(source, condition.comparison));
+    for (let i = 0; i < groups.lowerwearA.length; i++) {
+      groups.lowerwearA[i] = activePhaseSource(groups.lowerwearA[i], condition.comparison);
     }
   }
-  const rules: AttributeRule[] = data.attributes.attributes.filter((entry) => entry.active && entry.aggregation === "sum")
-    .map((entry) => ({ key: entry.key, aggregation: "sum", cap: entry.cap }));
+  const rules: AttributeRule[] = [];
+  for (const entry of data.attributes.attributes) {
+    if (entry.active && entry.aggregation === "sum") rules.push({ key: entry.key, aggregation: "sum", cap: entry.cap });
+  }
   const calculationSources = {
-    shared: groups.shared.filter(source => source.sourceId !== "character-base" && source.sourceId !== "weapon-base-attack"),
-    lowerwearA: groups.lowerwearA, lowerwearB: groups.lowerwearB,
-    lowerwearAlternativeEnabled: condition ? false : state.lowerwearAlternativeEnabled,
+    shared, lowerwearA: groups.lowerwearA, lowerwearB: dual ? groups.lowerwearB : [],
+    lowerwearAlternativeEnabled: dual,
   };
   return { attributeRules: rules, characterBaseStats, sources: calculationSources,
     ...(lowerwearBonusSources ? { lowerwearBonusSources } : {}),
     ...(condition ? { bossHealthCondition: condition.comparison } : {}),
-    attackParameters: data.attack, classId: state.Job,
+    attackParameters: data.attack, classId: job.id, attackType: job.attackType,
     weaponEnhancementLevel,
     ...(isAbyssWeapon ? { weaponAttackLevelOffset: data.growth.abyss.attackLevelOffset } : {}) };
 
@@ -339,8 +341,6 @@ function finalBattleSettings(state: LoadoutState) {
 }
 
 function combatRateInputs(data: GameData, state: LoadoutState, attributes: CharacterAttributeResult) {
-  const job = data.classes.classes.find(entry => entry.id === state.Job);
-  if (!job) throw new RangeError(`找不到職業設定：${state.Job}`);
   const combatRateSourceValues = {
     parameters: { yellowBeastSpiritStoneRatePct: data.parameters.yellowBeastSpiritStoneRatePct },
     selections: {
@@ -351,8 +351,8 @@ function combatRateInputs(data: GameData, state: LoadoutState, attributes: Chara
     },
   };
   return {
-    classId: job.id,
-    classCombatEffects: applyClassSkillVersions(data.classCombatEffects, job.id, state.classSkillVersions),
+    classId: state.Job,
+    classCombatEffects: applyClassSkillVersions(data.classCombatEffects, state.Job, state.classSkillVersions),
     baseCritRatePct: attributes.stats.critRatePct?.finalTotal ?? 0,
     baseExtremizationPct: attributes.stats.extremizationPct?.finalTotal ?? 0,
     combatRateSourceRules: data.combatRateSources,
@@ -370,14 +370,12 @@ export function projectCombatRates(data: GameData, state: LoadoutState) {
 /** Full formula path from the computed attack range through final damage. */
 function damageInputs(data: GameData, state: LoadoutState, attributes: CharacterAttributeResult,
   sources: ReturnType<typeof resolveLoadoutSources>) {
-  const job = data.classes.classes.find(entry => entry.id === state.Job);
-  if (!job) throw new RangeError(`找不到職業設定：${state.Job}`);
-  const weaponText = String(state.values["Weapon.ENHC"] ?? "");
-  const weaponLevel = Number(weaponText.match(/[0-9]+/)?.[0]);
-  if (!Number.isSafeInteger(weaponLevel)) throw new RangeError("請先選擇武器強化等級。");
+  const weaponLevel = sources.weaponEnhancementLevel;
+  if (weaponLevel === undefined || !Number.isSafeInteger(weaponLevel)) throw new RangeError("請先選擇武器強化等級。");
   const rateInputs = combatRateInputs(data, state, attributes);
+  const classCritDamage = data.parameters.characterBaseByClass?.[sources.classId]?.critDamagePct;
   return {
-    classId: job.id, attackType: job.attackType,
+    classId: sources.classId, attackType: sources.attackType,
     attributeRules: sources.attributeRules,
     characterBaseStats: sources.characterBaseStats,
     sources: sources.sources,
@@ -392,8 +390,8 @@ function damageInputs(data: GameData, state: LoadoutState, attributes: Character
     combatRateSourceValues: rateInputs.combatRateSourceValues,
     targetCritPenaltyPct: rateInputs.targetCritPenaltyPct,
     ...finalBattleSettings(state),
-    critDamageProductBasePct: data.parameters.characterBaseByClass?.[job.id]?.critDamagePct === undefined ? data.parameters.critDamageProductBasePct : data.parameters.characterBaseByClass[job.id].critDamagePct - 100,
-    critDamageProductBaselinePctToSubtract: data.parameters.characterBaseByClass?.[job.id]?.critDamagePct ?? data.parameters.critDamageProductBaselinePctToSubtract,
+    critDamageProductBasePct: classCritDamage === undefined ? data.parameters.critDamageProductBasePct : classCritDamage - 100,
+    critDamageProductBaselinePctToSubtract: classCritDamage ?? data.parameters.critDamageProductBaselinePctToSubtract,
   };
 }
 

@@ -68,6 +68,8 @@ export interface SimulatorEquipmentSelectionInput {
   selectedItems: Readonly<Record<string, string | number | null | undefined>>;
   /** Named boolean switches such as Lowerwear.Alternative.Enabled. */
   enabledValues?: Readonly<Record<string, boolean | undefined>>;
+  /** 指定 Boss 體力時，未穿的下衣與魔法石不參與驗證。 */
+  excludedLowerwear?: "lowerwearA" | "lowerwearB";
 }
 
 export interface SimulatorEquipmentContributionGroups {
@@ -179,7 +181,7 @@ export function resolveSimulatorEquipmentContributions(
     checkedStones?: Map<EquipmentCatalogItem, StatContribution["stats"]>,
   ): void => {
     const { selectionField, application, enabledBy, configuration = "shared" } = selection;
-    if (enabledBy && input.enabledValues?.[enabledBy] !== true) return;
+    if (configuration === input.excludedLowerwear || (enabledBy && input.enabledValues?.[enabledBy] !== true)) return;
     const itemId = String(input.selectedItems[selectionField] ?? "");
     if (!itemId.trim()) return;
     const { catalogFile, slotId } = "catalogFile" in selection ? selection : magicStone;

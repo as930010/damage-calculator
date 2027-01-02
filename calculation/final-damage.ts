@@ -3,8 +3,8 @@ import { snapToBoundary } from './precision.ts';
 import type { FinalDamageInput, FinalDamageResult } from "./types.ts";
 
 function requireFiniteInputs(input: FinalDamageInput): void {
-  for (const key of Object.keys(input) as (keyof FinalDamageInput)[]) {
-    if (!Number.isFinite(input[key])) {
+  for (const key in input) {
+    if (Object.hasOwn(input, key) && !Number.isFinite(input[key as keyof FinalDamageInput])) {
       throw new TypeError(`Final damage input ${key} must be a finite number.`);
     }
   }
@@ -14,8 +14,10 @@ function ratio(pct: number): number {
   return pct / 100;
 }
 
-/** Evaluate the final damage chain, weighting the two skill-damage multipliers by the selected share. */
-export function calculateFinalDamage(input: FinalDamageInput): FinalDamageResult {
+/** 批次試算只取數值，仍使用相同的輸入檢查、公式與乘算順序。 */
+export function calculateFinalDamage(input: FinalDamageInput, mode: 'value'): number;
+export function calculateFinalDamage(input: FinalDamageInput): FinalDamageResult;
+export function calculateFinalDamage(input: FinalDamageInput, mode?: 'value'): FinalDamageResult | number {
   requireFiniteInputs(input);
 
   const extremizedBase =
@@ -39,14 +41,11 @@ export function calculateFinalDamage(input: FinalDamageInput): FinalDamageResult
   const combinedSkillDamageFactor =
     transcendenceFactor * ratio(transcendenceSharePct) +
     strongFactor * ratio(strongSharePct);
-  const damageFactors = {
-    bossDamage: 1 + ratio(input.bossDamagePct),
-    polarization: 1 + ratio(input.polarizationPct),
-    skillDamage: combinedSkillDamageFactor,
-    allSkillDamage: 1 + ratio(input.allSkillDamagePct),
-    bleedDamage: 1 + ratio(input.bleedDamagePct),
-    fullHealthKillDamage: 1 + ratio(input.fullHealthKillDamagePct),
-  };
+  const bossDamage = 1 + ratio(input.bossDamagePct);
+  const polarization = 1 + ratio(input.polarizationPct);
+  const allSkillDamage = 1 + ratio(input.allSkillDamagePct);
+  const bleedDamage = 1 + ratio(input.bleedDamagePct);
+  const fullHealthKillDamage = 1 + ratio(input.fullHealthKillDamagePct);
 
   const strongerFactor = 1 + ratio(input.strongerPct);
   const heatFactor = 1 + ratio(input.heatPct);
@@ -83,12 +82,12 @@ export function calculateFinalDamage(input: FinalDamageInput): FinalDamageResult
   const finalDamage =
     extremizedBase *
     critFactor *
-    damageFactors.bossDamage *
-    damageFactors.polarization *
-    damageFactors.skillDamage *
-    damageFactors.allSkillDamage *
-    damageFactors.bleedDamage *
-    damageFactors.fullHealthKillDamage *
+    bossDamage *
+    polarization *
+    combinedSkillDamageFactor *
+    allSkillDamage *
+    bleedDamage *
+    fullHealthKillDamage *
     conditionalFactor *
     input.generalMultiplicativeDamage *
     adaptationFactor *
@@ -97,11 +96,14 @@ export function calculateFinalDamage(input: FinalDamageInput): FinalDamageResult
   if (!Number.isFinite(finalDamage)) {
     throw new RangeError("Final damage produced a non-finite value.");
   }
+  if (mode === 'value') return finalDamage;
 
   return {
     extremizedBase,
     critFactor,
-    damageFactors,
+    damageFactors: {
+      bossDamage, polarization, skillDamage: combinedSkillDamageFactor, allSkillDamage, bleedDamage, fullHealthKillDamage,
+    },
     skillDamageWeighting: {
       transcendenceSharePct,
       strongSharePct,

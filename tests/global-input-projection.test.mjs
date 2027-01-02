@@ -942,6 +942,29 @@ test('TB、DN、TW 與全部職業的賦靈錄支線加成完整且門檻正確'
     assert.deepEqual(resolveSpiritRecordSelections(doc,[job.id.toLowerCase()]),[row.branch,...row.traits]);
   }
 });
+test('賦靈錄只共用目錄，選擇次數與替換後的職業、支線及特性互不影響', () => {
+  const doc = {
+    classSelectors: { settingKeys: ['a', 'b'], classes: [
+      { classCode: 'AA', branch: 'First', traits: ['Power', 'Other'] },
+      { classCode: 'BB', branch: 'FIRST', traits: ['power', 'Other'] },
+    ] },
+    defaultMaxedStats: {},
+    branchBonuses: [{ name: 'first', eligibleClasses: ['Aa'], statKey: 'allSkillDamagePct', thresholds: [], otherwiseValue: 'count' }],
+    traits: [{ name: 'Power', statKey: 'bossDamagePct', countValues: [{ count: 2, value: 5 }], otherwiseValue: 0 }],
+  };
+  const bonuses = codes => resolveSpiritRecordEffects(doc, 'AA', 'physical', resolveSpiritRecordSelections(doc, codes))
+    .slice(1).map(source => source.stats);
+  const first = bonuses(['aa', 'BB']);
+  assert.deepEqual(bonuses(['AA']), [{ allSkillDamagePct: 1 }]);
+  assert.deepEqual(bonuses([]), []);
+  doc.traits = [];
+  assert.deepEqual(bonuses(['AA', 'bb']), [{ allSkillDamagePct: 2 }]);
+  doc.branchBonuses = [{ ...doc.branchBonuses[0], eligibleClasses: ['BB'] }];
+  assert.deepEqual(bonuses(['AA', 'BB']), []);
+  doc.classSelectors.classes = doc.classSelectors.classes.slice(1);
+  assert.throws(() => bonuses(['AA']), /找不到/);
+  assert.deepEqual(first, [{ allSkillDamagePct: 2 }, { bossDamagePct: 5 }]);
+});
 test('TB + GB/CU/EW/DB/CA/MO 的完整屬性投影包含 1 支線所有技能傷害 3%',async()=>{
   const data=await loadData(),codes=['GB','CU','EW','DB','CA','MO'],values=Object.fromEntries(data.spiritRecord.classSelectors.settingKeys.map((key,i)=>[key,codes[i]])),state={schemaVersion:3,Job:'TB',values,lowerwearAlternativeEnabled:false};
   const attributes=projectAttributes(data,state),source=attributes.stats.allSkillDamagePct.sharedSources.find(e=>e.sourceId==='spirit-record:branch:1支線');

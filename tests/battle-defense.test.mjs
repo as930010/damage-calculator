@@ -101,6 +101,20 @@ test('Versioned persistence validates snapshots and preserves incomplete source 
   assert.throws(()=>parseBattleDefense(JSON.stringify({...value,sources:[{kind:'team',id:'team',snapshot:testSnapshot(Infinity)}]})));
   assert.throws(()=>parseBattleDefense(JSON.stringify({...value,sources:[{kind:'team',id:'team',snapshot:testSnapshot(.2)},{kind:'team',id:'other-team',snapshot:testSnapshot(.3)}]})));
 });
+test('破防來源在短清單、長清單和舊版保留列之間都不能重複 ID', () => {
+  for (const size of [2, 16, 17]) {
+    const sources = Array.from({ length: size }, (_, i) => manualSource(String(i), '5'));
+    const current = { ...defaultBattleDefense(), sources };
+    const read = data => parseBattleDefense(JSON.stringify(data));
+    assert.deepEqual(read(current), current);
+    assert.throws(() => read({ ...current, legacyManualSources: [sources[0]] }));
+    sources.at(-1).id = sources[0].id;
+    sources.at(-1).category = 'class';
+    assert.throws(() => read(current));
+    assert.throws(() => read(legacyEnvironment('sources', sources)));
+  }
+});
+
 test('Team names round-trip independently of snapshots and are kept only for the same target', () => {
   const snapshot=testSnapshot(.8634800125,{defenseIgnoreAdditive:.05});
   const team={kind:'team',id:'reference',name:'我的主力隊伍',snapshot};
@@ -134,6 +148,40 @@ test('Cosmetic storage changes notify editors but not calculation consumers', ()
     sync({...team,snapshot:{...team.snapshot,defenseIgnoreAdditive:0}});
     assert.equal(calculations,2);assert.equal(store.defenseIgnoreAdditive,0);assert.equal(store.rate,.2);
   } finally {store.dispose();host.close();}
+});
+
+test('跨頁只改名稱時沿用已驗證的快照，時間和總量相同仍會辨識明細變動', () => {
+  for (const length of [1, 16, 17]) {
+    const contributions = Array.from({ length }, (_, i) => ({ id: String(i), category: 'class', label: '來源' + i, rate: .01 }));
+    const team = { kind: 'team', id: 't', snapshot: testSnapshot(.2, { contributions }) };
+    const data = { ...defaultBattleDefense(), mode: 'sources', sources: [manualSource('a', '5'), team] };
+    const host = new EventTarget();
+    host.localStorage = { getItem: () => JSON.stringify(data) };
+    const store = createBattleDefenseStore(host);
+    const sync = () => host.dispatchEvent(Object.assign(new Event('storage'), { key: BATTLE_DEFENSE_KEY }));
+    const initial = store.value;
+    const edits = [];
+    store.subscribe(edit => edits.push(edit));
+    try {
+      team.name = '新名稱';
+      sync();
+      assert.equal(store.value.sources[0], initial.sources[0]);
+      assert.equal(store.value.sources[1].snapshot, initial.sources[1].snapshot);
+      assert.deepEqual(edits.pop(), { field: 'name', id: 't', text: '新名稱' });
+      contributions[0].label = '更正名稱';
+      data.sources[0].percentage = '6';
+      sync();
+      assert.deepEqual(edits, [undefined]);
+      assert.equal(store.value.sources[1].snapshot.contributions[0].label, '更正名稱');
+      contributions.push({ ...contributions[0], category: 'loadout' });
+      sync();
+      assert.equal(store.error, '');
+      contributions.push({ ...contributions[0] });
+      sync();
+      assert.match(store.error, /明細重複/);
+      assert.equal(store.rate, null);
+    } finally { store.dispose(); }
+  }
 });
 
 test('本機增刪來源保留已驗證的快照與舊版欄位，跨頁資料仍完整驗證', () => {
@@ -175,6 +223,39 @@ test('本機增刪來源保留已驗證的快照與舊版欄位，跨頁資料�
     assert.equal(store.hasReadError, true);
     assert.equal(store.rate, null);
   } finally { store.dispose(); dom.window.close(); }
+});
+
+test('重新引用只替換有效快照，保留手動來源、未完成的草稿及同目標名稱', () => {
+  const host = new EventTarget();
+  let raw = null, writes = 0;
+  host.localStorage = { getItem: () => raw, setItem(key, text) { raw = text; writes++; } };
+  const store = createBattleDefenseStore(host);
+  try {
+    const team = { kind: 'team', id: 't', name: '原名稱', snapshot: testSnapshot(.3) };
+    store.set({ ...store.value, mode: 'sources', sources: [manualSource('a', '10'), team, manualSource('b', '2.')] });
+    const first = store.value.sources[0];
+    const snapshot = testSnapshot(.123456789, { defenseIgnoreAdditive: .05 });
+    store.importSnapshot(snapshot);
+    store.importSnapshot(snapshot);
+    assert.equal(writes, 2);
+    snapshot.sources.push('後續異動');
+    assert.equal(store.value.sources[0], first);
+    assert.equal(store.value.sources[1].name, '原名稱');
+    assert.deepEqual(store.value, parseBattleDefense(raw));
+    assert.equal(store.rate, null);
+    assert.match(store.error, /第 2 條/);
+    assert.throws(() => store.importSnapshot(testSnapshot(1.1)));
+    assert.equal(writes, 2);
+    assert.equal(store.defenseIgnoreAdditive, .05);
+    store.editField({ field: 'percentage', id: 'b', text: '2.5' });
+    assert.equal(store.rate, externalDefenseRate(store.value));
+    const [a, t, b] = store.value.sources;
+    raw = JSON.stringify({ ...store.value, sources: [t, b, a] });
+    host.dispatchEvent(Object.assign(new Event('storage'), { key: BATTLE_DEFENSE_KEY }));
+    assert.equal(store.rate, externalDefenseRate(store.value));
+    for (const id of ['a', 'b']) store.editField({ field: 'percentage', id, text: '' });
+    assert.equal(store.rate, snapshot.rate);
+  } finally { store.dispose(); }
 });
 
 test('Repeated defense updates skip writes and notifications, but failed writes can be retried', () => {
@@ -434,6 +515,30 @@ test('Readonly Buff beneficiary adapter reads saved equipment and defaults missi
     await readBeneficiaryDefense('test:data',raw);assert.equal(calls,1);
     await assert.rejects(readBeneficiaryDefense('test:data','{'));
   }finally{globalThis.fetch=fetchBefore;}
+});
+
+test('引用破防只整理指定的隊伍，隊伍頁仍完整還原三組設定', () => {
+  const saved = savedTeam('challenge');
+  saved.classSkillVersionsByTeam = { single: { 0: { 'KE.ArmorBreakConverted': true } } };
+  saved.optionDisclosureOpen = { single: true };
+  const raw = JSON.stringify(saved);
+  const full = parseSavedSimulatorState(raw, catalog);
+  const single = parseSavedSimulatorState(raw, catalog, 'single');
+  const active = parseSavedSimulatorState(raw, catalog, 'active');
+  assert.equal(single.mode, 'single');
+  assert.equal(active.mode, 'challenge');
+  assert.deepEqual(single.membersByTeam, { single: full.membersByTeam.single });
+  assert.deepEqual(single.optionsByTeam, { single: full.optionsByTeam.single });
+  assert.deepEqual(single.classSkillVersionsByTeam, saved.classSkillVersionsByTeam);
+  assert.deepEqual(active.membersByTeam, { first: full.membersByTeam.first, second: full.membersByTeam.second });
+  assert.deepEqual(active.optionsByTeam, { first: full.optionsByTeam.first, second: full.optionsByTeam.second });
+  assert.equal(active.classSkillVersionsByTeam, undefined);
+  assert.deepEqual(full.optionDisclosureOpen, saved.optionDisclosureOpen);
+  assert.deepEqual(full.bossReductions, saved.bossReductions);
+  saved.membersByTeam.single = ['KE', '  ', 'UNKNOWN'];
+  assert.throws(() => teamDefenseReferences(JSON.stringify(saved), catalog, 'test', 'single'), /有效隊伍/);
+  saved.membersByTeam.single.pop();
+  assert.doesNotThrow(() => teamDefenseReferences(JSON.stringify(saved), catalog, 'test', 'single'));
 });
 
 test('Explicit reference modes resolve both saved rosters independently of last mode and preserve scope',()=>{

@@ -1,4 +1,4 @@
-import { getClassEffects, resolveClassId } from "./class-effects.ts";
+import { profileEffects, resolveClassId } from "./class-effects.ts";
 import { calculateCriticalRate, calculateExtremizationRate } from "./probability.ts";
 import type {
   ClassCombatEffectsDocument,
@@ -31,12 +31,9 @@ export interface CombatRateEngineResult extends CombatRateResults {
  */
 export function calculateCombatRates(input: CombatRateEngineInput): CombatRateEngineResult {
   const classId = resolveClassId(input.classEffects, input.classId);
-  const classCritEffects = getClassEffects(input.classEffects, classId, "critRate");
-  const classExtremizationEffects = getClassEffects(
-    input.classEffects,
-    classId,
-    "extremization",
-  );
+  const profile = input.classEffects.classes[classId];
+  const critEffects = profileEffects(profile, classId, "critRate", input.otherCritEffects);
+  const extremizationEffects = profileEffects(profile, classId, "extremization", input.otherExtremizationEffects);
 
   const critPenaltyPct = input.targetCritPenaltyPct ?? 0;
   if (!Number.isFinite(critPenaltyPct)) {
@@ -47,15 +44,12 @@ export function calculateCombatRates(input: CombatRateEngineInput): CombatRateEn
     classId,
     critRate: calculateCriticalRate({
       baseRawStatPct: input.baseCritRatePct,
-      effects: [...classCritEffects, ...(input.otherCritEffects ?? [])],
+      effects: critEffects,
       finalAdjustmentPct: -critPenaltyPct,
     }),
     extremization: calculateExtremizationRate({
       baseRawStatPct: input.baseExtremizationPct,
-      effects: [
-        ...classExtremizationEffects,
-        ...(input.otherExtremizationEffects ?? []),
-      ],
+      effects: extremizationEffects,
     }),
   };
 }

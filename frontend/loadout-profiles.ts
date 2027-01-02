@@ -7,7 +7,7 @@ export * from './profile-store.ts';
 
 export function readProfileArchive(file: Record<string, unknown>): LoadoutProfileStore {
   const store = validateImportedProfiles(file.format === 'damage-calculator-profiles' && file.version === 1
-    ? file.library as LoadoutProfileStore : decodeLibrary(file));
+    ? file.library as LoadoutProfileStore : decodeLibrary(file, 'for-validation'));
   // Older libraries can contain profiles saved on either side of the cutoff.
   for (const profile of store.profiles) {
     migrateImportedBossDefense(file.updatedAt ?? profile.updatedAt, profile.loadout, profile.baseline);

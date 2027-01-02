@@ -1,6 +1,6 @@
 import { bossDefenseCutoff, migrateBossDefense } from '../features/buff-simulator/frontend/boss-defense-migration.ts';
 import { refreshWhenVisible } from '../features/buff-simulator/frontend/storage-keys.ts';
-import { LoadoutProfiles, exportProfileBackup, exportNamedProfile, profileBackupLimit, profilesKey,
+import { LoadoutProfiles, profileBackupLimit, profilesKey, snapshot,
   type ProfileResult, type SavedLoadoutProfile } from './profile-store.ts';
 import { parseArchiveJson } from './loadout-archive-format.ts';
 import { ProfileDraft, affectsProfileDraft } from './profile-draft.ts';
@@ -9,6 +9,7 @@ import type { LoadoutState } from './state.ts';
 
 type Working = {loadout: LoadoutState; baseline: LoadoutState | null};
 type Options = {root: HTMLElement; mobileTransferActions: HTMLElement; draft: ProfileDraft; readOnly: boolean; working: () => Working;
+  preferredOpen: (key: string, fallback: boolean) => boolean;
   readLoadout: (archive: Record<string, unknown>) => Promise<ImportedLoadout>;
   loadTransfer: () => Promise<typeof import('./loadout-transfer.ts')>;
   applyImport: (loadout: LoadoutState, baseline: LoadoutState | null) => void;
@@ -39,7 +40,8 @@ export function mountProfileManager(options: Options) {
   let library = new LoadoutProfiles(undefined, readOnly);
   const panel = element('details', undefined, 'profile-panel'); panel.id = 'profile-manager';
   panel.setAttribute('aria-label', '我的角色與配裝');
-  panel.dataset.disclosureKey = 'loadout-profiles'; panel.open = true;
+  panel.dataset.disclosureKey = 'loadout-profiles';
+  panel.open = options.preferredOpen(panel.dataset.disclosureKey, true);
   const heading = element('summary', undefined, 'profile-heading');
   const title = element('h2', '我的角色與配裝');
   const current = element('span', undefined, 'profile-current'); current.id = 'profile-current';
@@ -116,11 +118,9 @@ export function mountProfileManager(options: Options) {
   }
 
   type ChipKey = 'profileId' | 'manageId';
-  function markSelected(list: HTMLElement, key: ChipKey, id: string) {
-    for (const button of list.querySelectorAll('button')) {
-      const pressed = String(button.dataset[key] === id);
-      if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
-    }
+  function markSelected(button: HTMLButtonElement, selected: boolean) {
+    const pressed = String(selected);
+    if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
   }
   function findChip(list: HTMLElement, key: ChipKey, id: string | undefined) {
     for (const button of list.querySelectorAll('button')) if (button.dataset[key] === id) return button;
@@ -137,10 +137,14 @@ export function mountProfileManager(options: Options) {
     const id = this.dataset.manageId;
     if (!id || id === managedId) return;
     managedId = id;
-    markSelected(targets, 'manageId', id);
+    for (const button of targets.querySelectorAll('button')) markSelected(button, button === this);
   }
   // 配置名稱可以改，按鈕以永久 ID 對應，讓沒有變動的按鈕保留焦點。
-  function syncChips(list: HTMLElement, key: ChipKey) {
+  function syncChips(list: HTMLElement, key: ChipKey, selected: string | null, changed = true) {
+    if (!changed) {
+      for (const button of list.querySelectorAll('button')) markSelected(button, button.dataset[key] === selected);
+      return;
+    }
     const existing = new Map<string, HTMLButtonElement>();
     if (list.childElementCount) {
       const ids = new Set(listed.map(entry => entry.id));
@@ -164,6 +168,7 @@ export function mountProfileManager(options: Options) {
         chip.title = name;
         chip.firstElementChild!.textContent = name;
       }
+      markSelected(chip, id === selected);
       if (chip === next) next = chip.nextElementSibling;
       else list.insertBefore(chip, next);
     }
@@ -189,18 +194,26 @@ export function mountProfileManager(options: Options) {
   }
 
   // Only library operations can change the choices. Editing the draft just refreshes its badge.
+  let chipsReady = panel.open;
+  if (!chipsReady) {
+    // 收合時照常驗證配置庫、更新標題，首次展開才用最新清單建立切換按鈕。
+    panel.addEventListener('toggle', function showChips() {
+      if (!panel.open) return;
+      panel.removeEventListener('toggle', showChips);
+      chipsReady = true;
+      syncChips(chips, 'profileId', draft.profileId);
+      if (busy || readOnly || !loaded) updateControls();
+    });
+  }
   function syncList(entries = unwrap(library.listProfiles())) {
     const focused = document.activeElement as HTMLElement | null;
-    if (entries.length !== listed.length || entries.some(({ id, name }, i) => listed[i].id !== id || listed[i].name !== name)) {
-      listed = entries;
-      syncChips(chips, 'profileId');
-      if (!controls.hidden) syncChips(targets, 'manageId');
-    }
+    const changed = entries.length !== listed.length || entries.some(({ id, name }, i) => listed[i].id !== id || listed[i].name !== name);
+    if (changed) listed = entries;
     if (!listed.some(entry => entry.id === managedId)) managedId = draft.profileId ?? listed[0]?.id ?? '';
     empty.hidden = listed.length > 0;
     targetHeading.hidden = !listed.length;
-    markSelected(chips, 'profileId', draft.profileId ?? '');
-    if (!controls.hidden) markSelected(targets, 'manageId', managedId);
+    if (chipsReady) syncChips(chips, 'profileId', draft.profileId, changed);
+    if (!controls.hidden) syncChips(targets, 'manageId', managedId, changed);
     updateControls();
     if (focused && focused !== document.activeElement && focused !== document.body) restoreFocus(focused);
   }
@@ -308,8 +321,7 @@ export function mountProfileManager(options: Options) {
     manageToggle.setAttribute('aria-expanded', String(!controls.hidden));
     if (!controls.hidden) {
       managedId = draft.profileId ?? managedId;
-      syncChips(targets, 'manageId');
-      markSelected(targets, 'manageId', managedId);
+      syncChips(targets, 'manageId', managedId);
       updateControls();
       (findChip(targets, 'manageId', managedId) ?? manageToggle).focus();
     } else targets.replaceChildren();
@@ -339,20 +351,16 @@ export function mountProfileManager(options: Options) {
       notify('已刪除正式配置；目前草稿與比較基準保持不變。');
     });
   }));
-  function exportSaved(id: string) {
-    unwrap(library.checkCurrent());
-    const profile = unwrap(library.getProfile(id));
-    download(exportNamedProfile(profile), profile.name);
-  }
   const rescue = element('button', '匯出目前草稿');
   rescue.id = 'profile-export-draft';
   rescue.type = 'button';
   rescue.hidden = true;
   async function exportCurrent(name: string, report: (text: string) => void) {
     try {
-      const snapshot = structuredClone(working().loadout);
-      const { exportWorkingLoadout } = await options.loadTransfer();
-      download(exportWorkingLoadout(snapshot), name);
+      // 在等待下載前固定點擊當下的配裝。驗證已建立獨立快照，不必再複製一次。
+      const current = snapshot(working().loadout);
+      const { encodeSingle } = await options.loadTransfer();
+      download(encodeSingle(current), name);
       report(`已匯出${name}，不含比較基準。`);
     } catch (error) {
       report('匯出失敗：' + (error instanceof Error ? error.message : '請重試。'));
@@ -406,12 +414,11 @@ export function mountProfileManager(options: Options) {
     });
     describe();
     if (!await ask('匯出配置', '選擇要匯出的配置', ['匯出'], fields)) return;
-    if (all.selected) {
-      unwrap(library.checkCurrent());
-      download(exportProfileBackup(unwrap(library.getStore())), filename.value.trim() || filename.placeholder);
-      notify('已匯出全部正式配置。');
-    } else if (currentOption.selected) await exportCurrent('當前配置', notify);
-    else exportSaved(source.value);
+    if (currentOption.selected) return exportCurrent('當前配置', notify);
+    unwrap(library.checkCurrent());
+    const backup = library.exportBackup(all.selected ? undefined : source.value);
+    download(backup.json, all.selected ? filename.value.trim() || backup.name : backup.name);
+    if (all.selected) notify('已匯出全部正式配置。');
   });
   actions.append(rescue);
   const mobileImport = element('button', '匯入配置');
@@ -494,7 +501,9 @@ export function mountProfileManager(options: Options) {
       if (signal.aborted) return;
     }
     check();
-    const conflicts = store.profiles.filter(p => listed.some(e => e.id === p.id || e.name === p.name)).length;
+    const ids = new Set(listed.map(entry => entry.id));
+    const names = new Set(listed.map(entry => entry.name));
+    const conflicts = store.profiles.reduce((count, p) => ids.has(p.id) || names.has(p.name) ? count + 1 : count, 0);
     const preview = '共 ' + store.profiles.length + ' 筆：' + store.profiles.map(p => p.name).join('、') + '。';
     const merge = readOnly ? '' : '匯入至存檔區時會處理 ' + conflicts + ' 筆名稱或 ID 衝突，保留目前草稿。';
     const action = single
@@ -509,8 +518,8 @@ export function mountProfileManager(options: Options) {
       options.applyImport(profile.loadout, Object.hasOwn(profile,'baseline') ? profile.baseline ?? null : working().baseline);
       return applied;
     }
-    if (choice === '完整取代') draft.replaceLibrary(() => unwrap(library.restoreProfiles(store,'replace')));
-    else unwrap(library.restoreProfiles(store,'merge'));
+    if (choice === '完整取代') draft.replaceLibrary(() => unwrap(library.importProfiles(store,'replace')));
+    else unwrap(library.importProfiles(store,'merge'));
     return '已匯入至存檔區，當前配裝與比較基準保持不變。';
   }
 

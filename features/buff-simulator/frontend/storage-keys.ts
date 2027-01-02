@@ -22,13 +22,18 @@ export function shouldReadDraft(event: StorageEvent, lastRaw: string | null | un
 
 /** 背景分頁只排一次更新。切回時重讀最新存檔，不保留事件中的整份配裝。 */
 export function refreshWhenVisible(refresh: () => void) {
+  let waiting = false;
   function request() {
     if (document.visibilityState === 'hidden') {
-      // 同一個監聽函式只會註冊一次。
+      if (waiting) return;
       document.addEventListener('visibilitychange', request);
+      waiting = true;
       return;
     }
-    document.removeEventListener('visibilitychange', request);
+    if (waiting) {
+      document.removeEventListener('visibilitychange', request);
+      waiting = false;
+    }
     refresh();
   }
   return request;

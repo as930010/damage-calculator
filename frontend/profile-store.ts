@@ -2,7 +2,7 @@ import { profilesKey } from '../features/buff-simulator/frontend/storage-keys.ts
 import { headCooldownStoneAttribute } from '../calculation/equipment-effects.ts';
 import { archiveLimit, encodeLibrary, validNumber } from './loadout-archive-format.ts';
 import { upgradeCatalogState } from './legacy-catalog.ts';
-import { clearInvalidHeadCooldown, parseFieldValue, parseStateValue, type LoadoutState } from './state.ts';
+import { clearInvalidHeadCooldown, parseFieldValue, parseRegisteredFieldValue, parseStateValue, type LoadoutState } from './state.ts';
 import { invalidBeastSkillFields } from '../calculation/beast-armor-skill.ts';
 import { invalidWeaponEngravingFields } from '../calculation/weapon-engravings.ts';
 
@@ -42,13 +42,16 @@ function sameSettings(left: unknown, right: unknown): boolean {
   }
   return true;
 }
-// 只保留一份驗證過的空白欄位表。相同欄位可沿用排列方式，不共用配裝數值。
-let lastFields: { keys: string[]; empty: LoadoutState['values'] } = { keys: [], empty: {} };
-export function snapshot(value: unknown, options: { readPreviousHeadCooldown?: boolean } = {}): LoadoutState {
-  return checkedSnapshot(value, options.readPreviousHeadCooldown ? 'compatible' : 'current');
+// 只快取欄位順序。需要建立副本時才產生空白欄位表。
+type FieldOrder = { keys: string[]; inputOrder?: string[]; empty?: LoadoutState['values'] };
+let lastFields: FieldOrder = { keys: [] };
+type StorageRead = { alternate?: FieldOrder; previousValues?: LoadoutState['values'] };
+type SnapshotOptions = { readPreviousHeadCooldown?: boolean; clearedFields?: string[] };
+export function snapshot(value: unknown, options: SnapshotOptions = {}): LoadoutState {
+  return checkedSnapshot(value, options);
 }
 
-function checkedSnapshot(value: unknown, mode: 'current' | 'compatible', previousValues?: LoadoutState['values']): LoadoutState {
+function checkedSnapshot(value: unknown, options: SnapshotOptions, storageRead?: StorageRead): LoadoutState {
   const input = value as LoadoutState | null;
   if (!input?.values || Array.isArray(input.values) || typeof input.values !== 'object' || !Object.hasOwn(input, 'values')) {
     throw new ProfileError('invalid-data', '配裝必須是完整有效的 配裝狀態。');
@@ -60,30 +63,51 @@ function checkedSnapshot(value: unknown, mode: 'current' | 'compatible', previou
     throw new ProfileError('invalid-data', '配裝必須是完整有效的 配裝狀態。');
   }
   const names = Object.keys(input.values);
-  const sameFields = names.length === lastFields.keys.length &&
-    (names.every((name, i) => name === lastFields.keys[i]) ||
-      lastFields.keys.every(key => Object.prototype.propertyIsEnumerable.call(input.values, key)));
-  let fields = lastFields;
-  if (!sameFields) {
-    const keys = names.sort((a, b) => a.localeCompare(b));
-    fields = { keys, empty: Object.fromEntries(keys.map(key => [key, ''])) };
+  function matches(keys: string[]) {
+    if (names.length !== keys.length) return false;
+    for (let i = 0; i < keys.length; i++) if (names[i] !== keys[i]) return false;
+    return true;
   }
-  const values = { ...fields.empty };
+  let fields = lastFields;
+  let ordered = matches(fields.keys);
+  if (!ordered && storageRead?.alternate && matches(storageRead.alternate.keys)) {
+    fields = storageRead.alternate;
+    ordered = true;
+  }
+  // 匯入依數字代碼排列，存檔依欄位名稱排列。相同輸入順序只需逐一核對名稱。
+  const sameInput = !ordered && fields.inputOrder && matches(fields.inputOrder);
+  const sameFields = ordered || sameInput || (names.length === fields.keys.length
+    && fields.keys.every(key => Object.prototype.propertyIsEnumerable.call(input.values, key)));
+  if (!sameFields) {
+    ordered = !!storageRead && names.every((name, i) => !i || names[i - 1].localeCompare(name) <= 0);
+    fields = { keys: ordered ? names : [...names].sort((a, b) => a.localeCompare(b)) };
+  }
+  // 只有剛從本機 JSON 解析、順序正確的欄位表可直接使用。外部輸入一律複製。
+  const values = storageRead && ordered ? input.values
+    : { ...(fields.empty ??= Object.fromEntries(fields.keys.map(key => [key, '']))) };
   parsed.values = values;
+  // 欄位排列只在整份快照通過驗證後才會保留。欄位名稱相同仍須檢查本次數值。
+  const parse = sameFields ? parseRegisteredFieldValue : parseFieldValue;
+  const previousValues = storageRead?.previousValues;
   for (const key of fields.keys) {
     const item = input.values[key];
-    if (parseFieldValue(key, item, true) === null || typeof item === 'number' && !validNumber(item)) {
+    // 同一批已通過檢查的同欄位、同型別、同值才可沿用。跨欄位限制仍按每套配置驗證。
+    const previous = previousValues?.[key];
+    if (previousValues && item === previous && Object.hasOwn(previousValues, key)) {
+      values[key] = previous;
+      continue;
+    }
+    if (parse(key, item, true) === null || typeof item === 'number' && !validNumber(item)) {
       throw new ProfileError('invalid-data', '配裝含無效欄位（' + key.slice(0,100) + '）。');
     }
-    // 同一批配置常有相同的選項文字。驗證後只共用相等的純量，欄位表仍各自獨立。
-    const previous = previousValues?.[key];
-    values[key] = item === previous ? previous : item === 0 ? 0 : item;
+    values[key] = item === 0 ? 0 : item;
   }
-  if (mode !== 'current' && values['MasterBeast.Head.CustomAttribute'] === headCooldownStoneAttribute) {
+  if (options.readPreviousHeadCooldown && values['MasterBeast.Head.CustomAttribute'] === headCooldownStoneAttribute) {
     const roll = values['MasterBeast.Head.CustomValue'];
     const previous = typeof roll === 'number' || typeof roll === 'string' ? Number(roll) : NaN;
     if (previous >= 5.5 && previous <= 8 && Number.isInteger(previous * 2) && String(previous) === String(roll)) {
       delete values['MasterBeast.Head.CustomValue'];
+      options.clearedFields?.push('MasterBeast.Head.CustomValue');
     }
   }
   if (clearInvalidHeadCooldown(values)) {
@@ -98,6 +122,12 @@ function checkedSnapshot(value: unknown, mode: 'current' | 'compatible', previou
     throw new ProfileError('invalid-data', '聖獸技能含無效欄位（' + invalidBeastSkill.join('、') + '）。');
   }
   const result = upgradeCatalogState(parsed, 'in-place');
+  if (!ordered && !sameInput) fields.inputOrder = names;
+  // 配裝和比較基準常有兩種欄位排列。第二種只保留到本批讀取結束。
+  if (storageRead) {
+    if (fields !== lastFields) storageRead.alternate = lastFields;
+    storageRead.previousValues = result.values;
+  }
   lastFields = fields;
   return result;
 }
@@ -112,22 +142,22 @@ export function parseProfileStore(raw: string | null): LoadoutProfileStore {
   let data: LoadoutProfileStore;
   try { data = JSON.parse(raw); }
   catch { throw new ProfileError('invalid-data', '配置庫 JSON 語法無效。'); }
-  return validateProfileStore(data);
+  return validateProfileStore(data, { fromStorage: true });
 }
 
 export function validateImportedProfiles(data: LoadoutProfileStore): LoadoutProfileStore {
   return validateProfileStore(data);
 }
 
-function validateProfileStore(data: LoadoutProfileStore, { previous }: { previous?: LoadoutProfileStore } = {}): LoadoutProfileStore {
+function validateProfileStore(data: LoadoutProfileStore, { checked, fromStorage }: {
+  checked?: ReadonlySet<LoadoutState>; fromStorage?: boolean;
+} = {}): LoadoutProfileStore {
   try {
     if (!data || data.schemaVersion !== 1 || !Array.isArray(data.profiles)) throw Error();
     const ids = new Set<string>(), names = new Set<string>();
-    // Only private, unchanged snapshots from the previous transaction can be reused.
-    // Storage reads, imports and exports always validate every snapshot.
-    const checked = previous && new Set(previous.profiles.flatMap(p => [p.loadout, p.baseline]));
+    const storageRead = fromStorage ? {} : undefined;
     const profiles = [];
-    let previousValues: LoadoutState['values'] | undefined;
+    const options = { readPreviousHeadCooldown: true };
     for (const original of data.profiles) {
       const profile = { ...original };
       if (!profile || typeof profile.id !== 'string' || !profile.id.trim()) throw new ProfileError('invalid-data','配置 ID 無效。');
@@ -143,9 +173,7 @@ function validateProfileStore(data: LoadoutProfileStore, { previous }: { previou
         if (field === 'baseline' && value == null) continue;
         if (value && checked?.has(value)) continue;
         try {
-          const state = checkedSnapshot(value, 'compatible', previousValues);
-          profile[field] = state;
-          previousValues = state.values;
+          profile[field] = checkedSnapshot(value, options, storageRead);
         } catch (error) { throw new ProfileError('invalid-data','「' + name + '」的 ' + field + ' 無效。' + (error instanceof ProfileError ? error.message : '請檢查資料格式。')); }
       }
       if (Object.keys(profile).some(key => !['id','name','loadout','baseline','createdAt','updatedAt'].includes(key))) throw Error();
@@ -157,6 +185,14 @@ function validateProfileStore(data: LoadoutProfileStore, { previous }: { previou
   } catch (error) {
     if (error instanceof ProfileError) throw error;
     throw new ProfileError('invalid-data', '配置庫 Schema、時間或關聯資料無效；原資料已保留。');
+  }
+}
+
+// 只記錄本次寫入前已經驗證、尚未對外提供的內部快照。合併後仍檢查 ID、名稱及關聯。
+function rememberSnapshots(checked: Set<LoadoutState>, store: LoadoutProfileStore) {
+  for (const profile of store.profiles) {
+    checked.add(profile.loadout);
+    if (profile.baseline) checked.add(profile.baseline);
   }
 }
 
@@ -227,6 +263,13 @@ export class LoadoutProfiles {
   getProfile(id: string): ProfileResult<SavedLoadoutProfile> {
     return this.result(() => structuredClone(this.find(this.current(), id)));
   }
+  // 僅匯出已驗證的內部存檔。畫面只取得文字，不再複製整庫交回來重新驗證。
+  exportBackup(id?: string) {
+    const store = this.current();
+    if (id === undefined) return { json: encodeLibrary(store, false, 'normalized'), name: '全部配置' };
+    const profile = this.find(store, id);
+    return { json: encodeLibrary(singleProfileStore(profile), true, 'normalized'), name: profile.name };
+  }
   // 跨分頁只需知道指定配置是否一致，不必複製兩份完整配裝交給畫面。
   hasSameProfile(id: string, other: LoadoutProfiles): boolean {
     const a = this.state?.profiles.find(profile => profile.id === id);
@@ -252,17 +295,21 @@ export class LoadoutProfiles {
     if (store.profiles.some(item => item.id !== id && item.name === normalized)) throw new ProfileError('duplicate-name', '已有同名配置。');
     return normalized;
   }
-  private mutate<T>(change: (next: LoadoutProfileStore) => T, { forceWrite = false } = {}): ProfileResult<T> {
+  private mutate<T>(change: (next: LoadoutProfileStore, checked: Set<LoadoutState>) => T, { forceWrite = false } = {}): ProfileResult<T> {
     return this.result(() => {
       if (this.readOnly) throw new ProfileError('read-only', '範例模式不保存命名配置。');
       const current = this.current();
       // Operations edit profile metadata and replace whole snapshots. Never edit a
       // nested loadout in place, so a failed write leaves the old library intact.
       const next = {...current, profiles: current.profiles.map(profile => ({...profile}))};
-      const value = change(next);
+      const checked = new Set<LoadoutState>();
+      const value = change(next, checked);
       const raw = JSON.stringify(next);
       const unchanged = !forceWrite && raw === this.stored;
-      if (!unchanged) validateProfileStore(next, { previous: current });
+      if (!unchanged) {
+        rememberSnapshots(checked, current);
+        validateProfileStore(next, { checked });
+      }
       if (this.read() !== this.stored) throw new ProfileError('conflict', '配置庫已有更新。請先匯出目前草稿，再重新整理。');
       if (unchanged) return structuredClone(value);
       try { this.storage().setItem(profilesKey, raw); }
@@ -332,33 +379,46 @@ export class LoadoutProfiles {
   }
   /** Validate a complete backup before a single optimistic library write. */
   restoreProfiles(incoming: LoadoutProfileStore, mode: 'merge' | 'replace'): ProfileResult<LoadoutProfileStore> {
-    return this.mutate(store => {
+    const result = this.importProfiles(incoming, mode);
+    return result.ok ? this.getStore() : result;
+  }
+  // 畫面只需要匯入結果，另有需要時才由 restoreProfiles 取出整庫副本。
+  importProfiles(incoming: LoadoutProfileStore, mode: 'merge' | 'replace'): ProfileResult<void> {
+    return this.mutate((store, checked) => {
       const validated = validateProfileStore(incoming);
       if (mode !== 'merge' && mode !== 'replace') throw new ProfileError('invalid-data', '請選擇還原方式。');
+      rememberSnapshots(checked, validated);
       if (mode === 'replace') {
-        store.profiles = structuredClone(validated.profiles);
+        store.profiles = validated.profiles;
         store.activeProfileId = validated.activeProfileId;
-      } else for (const entry of validated.profiles) {
-        const profile = structuredClone(entry);
-        if (store.profiles.some(item => item.id === profile.id)) profile.id = crypto.randomUUID();
+        return;
+      }
+      const ids = new Set(store.profiles.map(profile => profile.id));
+      const names = new Set(store.profiles.map(profile => profile.name));
+      for (const profile of validated.profiles) {
+        if (ids.has(profile.id)) profile.id = crypto.randomUUID();
         const base = profile.name;
         let count = 1;
-        while (store.profiles.some(item => item.name === profile.name)) {
+        while (names.has(profile.name)) {
           const suffix = '（匯入 ' + count++ + '）';
           profile.name = Array.from(base).slice(0, 40 - Array.from(suffix).length).join('') + suffix;
         }
+        ids.add(profile.id);
+        names.add(profile.name);
         store.profiles.push(profile);
       }
-      return store;
     }, { forceWrite: true }); // An explicit restore must verify storage even for an identical backup.
   }
 
 }
 
 export const profileBackupLimit = archiveLimit;
+function singleProfileStore(profile: SavedLoadoutProfile): LoadoutProfileStore {
+  return { schemaVersion: 1, activeProfileId: null, profiles: [profile] };
+}
 export function exportProfileBackup(store: LoadoutProfileStore): string {
-  return encodeLibrary(validateProfileStore(store));
+  return encodeLibrary(validateProfileStore(store), false, 'normalized');
 }
 export function exportNamedProfile(profile: SavedLoadoutProfile): string {
-  return encodeLibrary(validateProfileStore({schemaVersion: 1, activeProfileId: null, profiles: [profile]}), true);
+  return encodeLibrary(validateProfileStore(singleProfileStore(profile)), true, 'normalized');
 }

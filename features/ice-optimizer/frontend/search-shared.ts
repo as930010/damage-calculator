@@ -1,9 +1,9 @@
 import { catalogIdentity, rightIceMappings } from '../../../frontend/catalog-identity.ts';
 import { rightIceCooldown } from '../../../frontend/right-ice-cooldown.ts';
 import { iceSlots, outfitItems } from './series-order.ts';
-import { resolveRightIceSetEffects } from '../../../calculation/equipment-effects.ts';
+import { resolveRightIceSetCounts } from '../../../calculation/equipment-effects.ts';
 import type { GameData } from '../../../frontend/data.ts';
-import { minimumCooldown, createIceSeriesDomains, requiredIceSetNames } from './search-policy.ts';
+import { iceCooldownIndex, minimumCooldown, fixedSeriesChoices, prepareIceDomains } from './search-policy.ts';
 import type { IceSearchConstraints, IceSearchDomain } from './search-policy.ts';
 
 export interface IceResult extends IceResultAlternative {
@@ -97,37 +97,52 @@ export function iceFields(data: GameData) {
   return { right, setFields: data.rightIceSets.selectionFields };
 }
 
-/** The search policy is stricter than the game's general set-effect rules. */
+/** 同一批結果共用部位限制。每次搜尋或還原各自建立，不跨配裝或資料版本沿用。 */
+export function createIceCandidateCheck(data: GameData, currentChoices: Readonly<Record<string, string | number>>,
+  constraints: IceSearchConstraints = {}) {
+  iceFields(data);
+  const current = fixedSeriesChoices(data, currentChoices, constraints);
+  return candidateCheck(data, iceStructurePlan(data, current, constraints));
+}
+
+function candidateCheck(data: GameData, plan: ReturnType<typeof iceStructurePlan>) {
+  const { keys, slots } = iceSlots(data);
+  const { domains, requiredSets: required, minimum } = plan;
+  const { effects } = catalogIdentity(data).rightIce();
+  type Resolved = ReturnType<typeof resolveRightIceSetCounts>;
+  let last: { series: string[]; counts: number[]; resolved: Resolved } | undefined;
+  return (choices: Readonly<Record<string, string>>, selected: readonly string[]): boolean => {
+    if (selected.length !== 3 || new Set(selected).size !== 3 || !required.every(id => selected.includes(id))) return false;
+    const counts = [0, 0, 0];
+    for (const { field, names } of domains) {
+      const id = choices[field];
+      const name = keys.get(id);
+      if (!name || slots.get(field)?.get(name) !== id || !names.includes(name)) return false;
+      const index = selected.indexOf(name);
+      if (index >= 0) counts[index]++;
+    }
+    if (counts.some(count => count < 3)) return false;
+    // 只沿用上一組相同系列、相同件數的套效。個別裝備的冷卻仍按本次選擇計算。
+    const previous = last;
+    let resolved = previous?.series.every((id, i) => id === selected[i] && previous.counts[i] === counts[i])
+      ? previous.resolved : undefined;
+    if (!resolved) {
+      try {
+        resolved = resolveRightIceSetCounts(data.rightIceSets, selected, counts);
+      } catch { return false; }
+      const effective = new Set(resolved.map(source => effects.get(source.sourceId)?.seriesId));
+      if (!selected.every(name => effective.has(name))) return false;
+      last = { series: [...selected], counts, resolved };
+    }
+    return !minimum || rightIceCooldown(data, choices, { resolved }) >= minimum;
+  };
+}
+
 export function isThreeSetIceCandidate(data: GameData, choices: Readonly<Record<string, string>>,
   selected: readonly string[], constraints: IceSearchConstraints = {},
   currentChoices: Readonly<Record<string, string | number>> = choices): boolean {
-  if (selected.length !== 3 || new Set(selected).size !== 3) return false;
-  try { if (!requiredIceSetNames(data, constraints).every(name => selected.includes(name))) return false; }
-  catch { return false; }
-  const order = iceSlots(data);
-  const {keys} = order;
-  const fields = iceFields(data).right;
-  const counts = new Map(selected.map(name => [name, 0]));
-  let domains: IceSearchDomain[];
-  const baselineChoices = Object.fromEntries(fields.map(field => [field.selectionField,
-    keys.get(String(currentChoices[field.selectionField] ?? '')) ?? '']));
-  try { domains = createIceSeriesDomains(data, baselineChoices, constraints); }
-  catch { return false; }
-  for (const field of fields) {
-    const name = keys.get(choices[field.selectionField]);
-    if (!name || order.slots.get(field.selectionField)?.get(name) !== choices[field.selectionField]
-      || !domains.some(domain => domain.field === field.selectionField && domain.names.includes(name))) return false;
-    if (counts.has(name)) counts.set(name, counts.get(name)! + 1);
-  }
-  if ([...counts.values()].some(count => count < 3)) return false;
   try {
-    const resolved = resolveRightIceSetEffects(data.rightIceSets,
-      fields.map(field => keys.get(choices[field.selectionField])), selected);
-    const { effects } = catalogIdentity(data).rightIce();
-    const effective = new Set(resolved.map(source => effects.get(source.sourceId)?.seriesId));
-    const minimum = minimumCooldown(data, constraints);
-    return selected.every(name => effective.has(name))
-      && (!minimum || rightIceCooldown(data, choices, { resolved }) >= minimum);
+    return createIceCandidateCheck(data, currentChoices, constraints)(choices, selected);
   } catch { return false; }
 }
 
@@ -167,57 +182,79 @@ export function describeIceSearchStatus(search: Pick<IceSearchResult,
   return `${completion}；已找到符合本次搜尋條件的更高傷害配置${local}。`;
 }
 
-export function* combinations<T>(items: readonly T[], count: number): Generator<T[]> {
-  function* visit(start: number, selected: T[]): Generator<T[]> {
-    if (selected.length === count) { yield selected; return; }
-    for (let index = start; index <= items.length - (count - selected.length); index += 1) {
-      yield* visit(index + 1, [...selected, items[index]]);
-    }
+// 預設交付獨立陣列。只在當次迭代內讀取組合的呼叫端，可傳入自己的暫存陣列。
+export function* combinations<T>(items: readonly T[], count: number, scratch?: T[]): Generator<T[]> {
+  if (!Number.isInteger(count) || count < 0 || count > items.length) return;
+  const indices = Array.from({ length: count }, (_, i) => i);
+  if (scratch) scratch.length = count;
+  // 從最右邊尚可前進的位置換下一組。
+  for (;;) {
+    const selected = scratch ?? new Array<T>(count);
+    for (let i = 0; i < count; i++) selected[i] = items[indices[i]];
+    yield selected;
+    let i = count - 1;
+    while (i >= 0 && indices[i] === items.length - count + i) i--;
+    if (i < 0) return;
+    indices[i]++;
+    for (let j = i + 1; j < count; j++) indices[j] = indices[j - 1] + 1;
   }
-  if (count <= items.length) yield* visit(0, []);
 }
 
-function countVectors(slotCount: number, setCount: number, minimum = 3): number[][] {
+// 三套各至少三件。先依總件數，再依第一、第二套件數遞增，保留原搜尋順序。
+function countVectors(slotCount: number): number[][] {
   const result: number[][] = [];
-  const visit = (remaining: number, prefix: number[]): void => {
-    if (prefix.length === setCount - 1) {
-      if (remaining >= minimum) result.push([...prefix, remaining]);
-      return;
+  const minimum = 3;
+  for (let total = minimum * 3; total <= slotCount; total++) {
+    for (let first = minimum; first <= total - minimum * 2; first++) {
+      for (let second = minimum; second <= total - first - minimum; second++) {
+        result.push([first, second, total - first - second]);
+      }
     }
-    const left = setCount - prefix.length - 1;
-    for (let count = minimum; count <= remaining - minimum * left; count += 1) {
-      visit(remaining - count, [...prefix, count]);
-    }
-  };
-  for (let total = minimum * setCount; total <= slotCount; total += 1) visit(total, []);
+  }
   return result;
 }
 
 export function activeSetNames(data: GameData, steps: readonly Domain[]): string[] {
-  const available = new Set(steps.flatMap(step => step.names));
-  return [...new Set(data.rightIceSets.effects.filter(effect => effect.active && available.has(effect.seriesId))
-    .map(effect => effect.seriesId))];
+  const available = new Set<string>();
+  for (const step of steps) for (const name of step.names) available.add(name);
+  const result: string[] = [];
+  for (const effect of data.rightIceSets.effects) {
+    if (effect.active && available.delete(effect.seriesId)) result.push(effect.seriesId);
+  }
+  return result;
 }
 
-/** A set's tier depends only on its own piece count. Cache even the missing tiers
- * for this generation, without retaining entries across catalog changes. */
-function tierLookup(data: GameData) {
-  const tiers = new Map<string, (number | null)[]>();
-  return (series: string, count: number) => {
-    let byCount = tiers.get(series);
-    if (!byCount) {
-      byCount = [];
-      tiers.set(series, byCount);
-    }
-    if (byCount[count] === undefined) {
+// 各套至少三件，單套最多拿走其餘兩套各留三件後的部位。只在本次搜尋共用套效。
+function tierLookup(data: GameData, slotCount: number) {
+  const tiers = new Map<string, { byCount: (number | null)[]; maximum: number }>();
+  const effects = catalogIdentity(data).rightIce().effects;
+  return (series: string) => {
+    const cached = tiers.get(series);
+    if (cached) return cached;
+    const byCount = new Array<number | null>(slotCount + 1);
+    let maximum = 0;
+    for (let count = 3; count <= slotCount - 6;) {
+      let value: number | null = null;
       try {
-        const [source] = resolveRightIceSetEffects(data.rightIceSets, Array(count).fill(series), [series]);
-        byCount[count] = source
-          ? catalogIdentity(data).rightIce().effects.get(source.sourceId)?.cooldownReductionPct ?? 0
-          : null;
-      } catch { byCount[count] = null; }
+        const [source] = resolveRightIceSetCounts(data.rightIceSets, [series], [count]);
+        if (source) value = effects.get(source.sourceId)?.cooldownReductionPct ?? 0;
+      } catch { /* 缺少套效的件數由原本的逐筆檢查統計，不能整組排除。 */ }
+      maximum = value === null ? Infinity : Math.max(maximum, value);
+      // 下一個門檻前的套效相同。「恰好 N 件」在 N + 1 件時必須重新解析。
+      let end = value === null ? count : slotCount - 6;
+      for (const effect of data.rightIceSets.effects) {
+        if (end === count) break;
+        if (!effect.active || effect.seriesId !== series) continue;
+        const rule = effect.requiredPieces;
+        if (rule.count > count) end = Math.min(end, rule.count - 1);
+        else if (rule.count === count && rule.operator === 'exactly') end = count;
+      }
+      byCount.fill(value, count, end + 1);
+      count = end + 1;
     }
-    return byCount[count];
+    const result = { byCount, maximum };
+    tiers.set(series, result);
+    return result;
   };
 }
 
@@ -246,155 +283,254 @@ export function canAssignSetCounts(supportMasks: readonly number[], counts: read
   return true;
 }
 
-function setSupportMasks(steps: readonly Domain[], names: readonly string[]): ReadonlyMap<string, number> {
-  if (steps.length > 30) return new Map();
-  return new Map(names.map(name => [name, steps.reduce((mask, step, index) =>
-    step.names.includes(name) ? mask | (1 << index) : mask, 0)]));
-}
-
-function structurallyFeasible(masks: ReadonlyMap<string, number>, seriesIds: readonly string[],
-  counts: readonly number[], slotCount: number): boolean {
-  return canAssignSetCounts(seriesIds.map(name => masks.get(name) ?? 0), counts, slotCount);
-}
-
 type AssignmentDomain = Domain & { reduction: (key: string) => number; maxReduction: number };
 
-/** Exact joint field assignment; flexible slots retain the base item unless it breaks the target counts. */
-function findExactAssignment(steps: readonly AssignmentDomain[], suiteNames: readonly string[], targetCounts: readonly number[],
-  currentChoices: Record<string, string>, variant: number, minimum: number): Record<string, string> | null {
-  const placed: Record<string, string> = {};
-  const remainingCounts = [...targetCounts];
-  for (const domain of steps) if (domain.names.length === 1) {
-    placed[domain.field] = domain.names[0];
-    if (minimum > 0) minimum -= domain.reduction(domain.names[0]);
-    const suite = suiteNames.indexOf(domain.names[0]);
-    if (suite >= 0) remainingCounts[suite] -= 1;
-  }
-  if (remainingCounts.some(count => count < 0)) return null;
-  const suites = suiteNames.map((name, index) => ({ name, index }));
-  const slots = steps.map((domain, index) => ({ domain, index,
-    eligible: suites.filter(item => domain.names.includes(item.name)) }))
-    .filter(slot => slot.domain.names.length > 1)
-    .sort((a, b) => a.eligible.length - b.eligible.length
-      || ((a.index - variant % steps.length + steps.length) % steps.length)
-        - ((b.index - variant % steps.length + steps.length) % steps.length));
-  // Only the remaining deficit matters. A slot's best item is a safe bound
-  // even when that item would be incompatible with the remaining set counts.
-  const upper = new Array<number>(slots.length + 1).fill(0);
-  if (minimum > 0) {
-    for (let i = slots.length - 1; i >= 0; i--) {
-      upper[i] = upper[i + 1] + slots[i].domain.maxReduction;
+// 只找一組可行穿搭時，可能只會用到前三套。其餘系列等用到再計算。
+function setSupportLookup(steps: readonly AssignmentDomain[], maxOnly = false) {
+  const masks = new Map<string, number>();
+  return (name: string) => {
+    if (steps.length > 30) return 0;
+    const cached = masks.get(name);
+    if (cached !== undefined) return cached;
+    let mask = 0;
+    for (let i = 0; i < steps.length; i++) {
+      const step = steps[i];
+      if (!step.names.includes(name)) continue;
+      if (maxOnly && step.maxReduction > 0 && Math.ceil(step.reduction(name)) < Math.ceil(step.maxReduction)) continue;
+      mask |= 1 << i;
     }
-  }
-  // Only slots left over after satisfying the exact set counts can use outside items.
-  const spareSlots = slots.length - remainingCounts.reduce((sum, count) => sum + count, 0);
-  if (spareSlots < 0) return null;
-  const failed = new Set<string>();
-  const visit = (position: number, remaining: number[], deficit: number, spare: number): boolean => {
-    if (deficit > upper[position]) return false;
-    if (position >= slots.length) return remaining.every(value => value === 0);
-    // A successful first path never needs a memo key. Spare is determined by position and remaining.
-    const key = () => position + ':' + remaining.join(',') + ':' + deficit;
-    if (failed.size && failed.has(key())) return false;
-    const { domain, eligible } = slots[position];
-    const tryItem = (name: string, next: number[], nextSpare: number) => {
-      placed[domain.field] = name;
-      const value = deficit > 0 ? domain.reduction(name) : 0;
-      return visit(position + 1, next, Math.max(0, deficit - value), nextSpare);
-    };
-    const options = eligible.filter(item => remaining[item.index] > 0)
-      .sort((a, b) => remaining[b.index] - remaining[a.index]
-        || ((a.index + variant) % suiteNames.length) - ((b.index + variant) % suiteNames.length));
-    for (const item of options) {
-      const next = [...remaining];
-      next[item.index] -= 1;
-      if (tryItem(item.name, next, spare)) return true;
-    }
-    const outside = spare > 0 ? domain.names.filter(name => !suiteNames.includes(name)) : [];
-    if (outside.length) {
-      const current = String(currentChoices[domain.field] ?? '');
-      const preferred = outside.includes(current) ? current : outside[variant % outside.length];
-      if (tryItem(preferred, remaining, spare - 1)) return true;
-      // All outside items leave the same piece counts. Only the maximum can
-      // improve feasibility after the preferred item has failed.
-      if (deficit > 0) {
-        const best = outside.reduce((a, b) => domain.reduction(b) > domain.reduction(a) ? b : a);
-        if (best !== preferred && tryItem(best, remaining, spare - 1)) return true;
-      }
-    }
-    failed.add(key());
-    return false;
+    masks.set(name, mask);
+    return mask;
   };
-  if (!visit(0, remainingCounts, Math.max(0, minimum), spareSlots)) return null;
-  const choices: Record<string, string> = {};
-  for (const { field, names } of steps) {
-    choices[field] = placed[field] ?? names[0];
-  }
-  return choices;
 }
 
-export function generateStructuresBySeries(data: GameData,
-  currentChoices: Record<string, string>, constraints: IceSearchConstraints = {}, seedLimit = Infinity): { stats: IceStructureStats; seeds: StructureSeed[] } {
+/** 同三套系列的不同件數共用部位限制。只有搜尋順序隨起點變化，件數與冷卻缺口每次重算。 */
+function createAssignmentSearch(steps: readonly AssignmentDomain[], series: readonly string[],
+  currentChoices: Record<string, string>, checkCooldown: boolean) {
+  // 每次會完整覆寫可選部位。呼叫端排除重複起點後才複製配裝。
+  const placed: Record<string, string> = {};
+  const remaining: number[] = [];
+  const fixedReductions: number[] = [];
+  const fixedCounts = series.map(() => 0);
+  const flexible: { domain: AssignmentDomain; index: number; mask: number; eligibleCount: number;
+    outside?: string[]; preferred?: string; best?: string }[] = [];
+  for (let index = 0; index < steps.length; index++) {
+    const domain = steps[index];
+    placed[domain.field] = domain.names[0];
+    if (domain.names.length === 1) {
+      if (checkCooldown) fixedReductions.push(domain.reduction(domain.names[0]));
+      const suite = series.indexOf(domain.names[0]);
+      if (suite >= 0) fixedCounts[suite]++;
+      continue;
+    }
+    let mask = 0;
+    let eligibleCount = 0;
+    for (let i = 0; i < series.length; i++) {
+      if (domain.names.includes(series[i])) { mask |= 1 << i; eligibleCount++; }
+    }
+    flexible.push({ domain, index, mask, eligibleCount });
+  }
+
+  function planFor(variant: number) {
+    // 可選系列較少的部位優先。同數量時從本次起點依序輪替，系列順序則反向輪替。
+    const slots: typeof flexible = [];
+    const first = Math.max(0, flexible.findIndex(slot => slot.index >= variant % steps.length));
+    for (let count = 0; count <= series.length; count++) {
+      for (let i = 0; i < flexible.length; i++) {
+        const slot = flexible[(first + i) % flexible.length];
+        if (slot.eligibleCount === count) slots.push(slot);
+      }
+    }
+    const order = series.map((_, i) => (i + series.length - variant % series.length) % series.length);
+    const upper: number[] = [];
+    if (checkCooldown) {
+      upper[slots.length] = 0;
+      for (let i = slots.length - 1; i >= 0; i--) upper[i] = upper[i + 1] + slots[i].domain.maxReduction;
+    }
+    return { slots, order, upper };
+  }
+  const plans: ReturnType<typeof planFor>[] = [];
+  return (target: readonly number[], minimum: number, variant: number): Record<string, string> | null => {
+    let spareSlots = flexible.length;
+    for (let i = 0; i < target.length; i++) {
+      remaining[i] = target[i] - fixedCounts[i];
+      if (remaining[i] < 0) return null;
+      spareSlots -= remaining[i];
+    }
+    if (spareSlots < 0) return null;
+    for (let i = 0; minimum > 0 && i < fixedReductions.length; i++) minimum -= fixedReductions[i];
+    const { slots, order, upper } = plans[variant] ??= planFor(variant);
+    let failed: Set<string> | undefined;
+    function stateKey(position: number, deficit: number) {
+      return position + ':' + remaining.join(',') + ':' + deficit;
+    }
+    function visit(position: number, deficit: number, spare: number): boolean {
+      if (deficit > 0 && deficit > upper[position]) return false;
+      if (position === slots.length) return true; // 餘下部位數始終等於尚需件數加空位數。
+      const key = failed && stateKey(position, deficit);
+      if (key && failed?.has(key)) return false;
+      const slot = slots[position];
+      const { domain, mask } = slot;
+      // 優先補缺件最多的系列。同件數沿用原本的起點順序，回溯時還原件數。
+      let available = mask;
+      while (available) {
+        let chosen = -1;
+        for (let j = 0; j < order.length; j++) {
+          const i = order[j];
+          if ((available & (1 << i)) && remaining[i] > 0 && (chosen < 0 || remaining[i] > remaining[chosen])) chosen = i;
+        }
+        if (chosen < 0) break;
+        available &= ~(1 << chosen);
+        const name = series[chosen];
+        placed[domain.field] = name;
+        remaining[chosen]--;
+        const next = deficit > 0 ? Math.max(0, deficit - domain.reduction(name)) : 0;
+        if (visit(position + 1, next, spare)) return true;
+        remaining[chosen]++;
+      }
+      // 只有排到三套以外的空位才建立套外清單，各個起點仍共用同一份。
+      if (spare > 0 && domain.names.length > slot.eligibleCount) {
+        if (!slot.outside) {
+          slot.outside = domain.names.filter(name => !series.includes(name));
+          const current = currentChoices[domain.field];
+          if (slot.outside.includes(current)) slot.preferred = current;
+        }
+        const name = slot.preferred ?? slot.outside[variant % slot.outside.length];
+        placed[domain.field] = name;
+        const next = deficit > 0 ? Math.max(0, deficit - domain.reduction(name)) : 0;
+        if (visit(position + 1, next, spare - 1)) return true;
+        // 套外裝備不影響件數。原選擇失敗時，只需再試冷卻最高的一件。
+        if (deficit > 0 && slot.outside.length > 1) {
+          const best = slot.best ??= slot.outside.reduce((a, b) => domain.reduction(b) > domain.reduction(a) ? b : a);
+          if (best !== name) {
+            placed[domain.field] = best;
+            if (visit(position + 1, Math.max(0, deficit - domain.reduction(best)), spare - 1)) return true;
+          }
+        }
+      }
+      (failed ??= new Set()).add(key ?? stateKey(position, deficit));
+      return false;
+    }
+    if (!visit(0, Math.max(0, minimum), spareSlots)) return null;
+    return placed;
+  };
+}
+
+export function iceStructurePlan(data: GameData, currentChoices: Record<string, string>, constraints: IceSearchConstraints) {
+  const { domains, requiredSets } = prepareIceDomains(data, currentChoices, constraints);
+  let suites: string[] | undefined;
+  return { domains, requiredSets, minimum: minimumCooldown(data, constraints),
+    get suites() { return suites ??= activeSetNames(data, domains); } };
+}
+
+// 搜尋時逐套評分，只為同一件數的去重保留至多六套。需要完整清單的呼叫者自行收集。
+export function visitIceStructures(data: GameData, currentChoices: Record<string, string>,
+  plan: ReturnType<typeof iceStructurePlan>, seedLimit: number, accept: (seed: StructureSeed) => void): IceStructureStats {
   if (seedLimit !== Infinity && (!Number.isSafeInteger(seedLimit) || seedLimit < 1)) throw new RangeError('Invalid structural seed limit.');
-  const domains = createIceSeriesDomains(data, currentChoices, constraints);
-  const minimum = minimumCooldown(data, constraints);
-  const slots = iceSlots(data).slots;
-  // Slot choices and their best possible cooldown are shared by every set combination and variant.
-  const steps = domains.map(domain => {
-    const ids = slots.get(domain.field)!;
-    const items = catalogIdentity(data).fields.get(domain.field)!;
-    const reduction = (key: string) =>
-      items.get(ids.get(key)!)?.item?.cooldownReductionPct ?? 0;
-    return { ...domain, reduction, maxReduction: minimum ? Math.max(...domain.names.map(reduction)) : 0 };
+  const { domains, minimum, suites, requiredSets } = plan;
+  // 未要求冷卻時，沿用各部位的候選，不建立冷卻查詢與上限。
+  const cooldowns = minimum ? iceCooldownIndex(data).byField : undefined;
+  const zero = () => 0;
+  const steps = domains.map(({ field, names }) => {
+    const values = cooldowns?.get(field);
+    if (!values) return { field, names, reduction: zero, maxReduction: 0 };
+    let maxReduction = 0;
+    for (const [name, value] of values) {
+      if (value > maxReduction && names.includes(name)) maxReduction = value;
+    }
+    return { field, names, reduction: (key: string) => values.get(key) ?? 0, maxReduction };
   });
-  const suites = activeSetNames(data, steps);
-  const requiredSets = requiredIceSetNames(data, constraints);
-  const supportMasks = setSupportMasks(steps, suites);
-  const tier = tierLookup(data);
-  const fields = steps.map(step => step.field);
-  const vectors = countVectors(steps.length, 3);
+  // 即使每個部位都用冷卻最高的裝備也不夠時，不必再逐件指派。上限向上取整以免低估。
+  const itemCeiling = minimum ? steps.reduce((sum, step) => sum + Math.max(0, Math.ceil(step.maxReduction)), 0) : 0;
+  let support: ReturnType<typeof setSupportLookup> | undefined;
+  let maxCooldownSupport: ReturnType<typeof setSupportLookup> | undefined;
+  const tier = tierLookup(data, steps.length);
+  const vectors = countVectors(steps.length);
   const stats: IceStructureStats = { generationComplete: true, raw: 0, tierRejected: 0, infeasible: 0, feasible: 0, seedCandidates: 0,
     seedAttempts: 0, seedEvaluated: 0,
     priorityThreeSetProfiles: 0, priorityThreeSetSeeds: 0, profilesBySelectedSetCount: [0, 0, 0, 0] };
-  const seeds: StructureSeed[] = [];
-  priorityProfiles: for (const seriesIds of combinations(suites, 3)) for (const counts of vectors) {
+  const variants: Record<string, string>[] = [];
+  priorityProfiles: for (const seriesIds of combinations(suites, 3)) {
     if (!requiredSets.every(name => seriesIds.includes(name))) continue;
-    stats.raw += 1;
-    let reduction = 0;
-    const validTiers = seriesIds.every((id, index) => {
-      const value = tier(id, counts[index]);
-      if (value === null) return false;
-      if (minimum) reduction += value;
-      return true;
-    });
-    if (seriesIds.length > data.rightIceSets.maxSelectedSets || !validTiers) {
-      stats.tierRejected += 1; continue;
+    if (seriesIds.length > data.rightIceSets.maxSelectedSets) {
+      stats.raw += vectors.length;
+      stats.tierRejected += vectors.length;
+      continue;
     }
-    if (!structurallyFeasible(supportMasks, seriesIds, counts, steps.length)) {
-      stats.infeasible += 1; continue;
+    const tiers = seriesIds.map(tier);
+    const needed = minimum - (tiers[0].maximum + tiers[1].maximum + tiers[2].maximum);
+    if (needed > itemCeiling) {
+      stats.raw += vectors.length;
+      stats.infeasible += vectors.length;
+      continue;
     }
-    const assign = (variant: number) => findExactAssignment(steps, seriesIds, counts, currentChoices,
-      variant, minimum - reduction);
-    const first = assign(0);
-    if (!first) { stats.infeasible += 1; continue; }
-    stats.feasible += 1;
-    const assigned = new Set<string>();
-    for (let variant = 0; variant < STRUCTURE_ASSIGNMENT_VARIANTS; variant += 1) {
-      const candidate = variant === 0 ? first
-        : assign(variant);
-      if (!candidate) continue;
-      const key = JSON.stringify(fields.map(field => candidate[field] ?? ''));
-      if (assigned.has(key)) continue;
-      assigned.add(key);
-      seeds.push({ seriesIds, counts, choices: candidate, variant });
-      if (seeds.length >= seedLimit) { stats.generationComplete = false; break priorityProfiles; }
+    // 必須拿滿每一部位的冷卻時，先排除會損失冷卻的部位，再檢查件數是否排得下。
+    const available = itemCeiling > 0 && needed === itemCeiling
+      ? maxCooldownSupport ??= setSupportLookup(steps, true)
+      : support ??= setSupportLookup(steps);
+    const masks = seriesIds.map(available);
+    let assign: ReturnType<typeof createAssignmentSearch> | undefined;
+    profiles: for (const counts of vectors) {
+      stats.raw += 1;
+      let reduction = 0;
+      for (let i = 0; i < seriesIds.length; i++) {
+        const value = tiers[i].byCount[counts[i]];
+        if (value === null) { stats.tierRejected++; continue profiles; }
+        if (minimum) reduction += value;
+      }
+      if (minimum - reduction > itemCeiling || !canAssignSetCounts(masks, counts, steps.length)) {
+        stats.infeasible += 1; continue;
+      }
+      assign ??= createAssignmentSearch(steps, seriesIds, currentChoices, minimum > 0);
+      variants.length = 0;
+      for (let variant = 0; variant < STRUCTURE_ASSIGNMENT_VARIANTS; variant++) {
+        const candidate = assign(counts, minimum - reduction, variant);
+        if (!candidate) {
+          if (variant === 0) { stats.infeasible++; break; }
+          continue;
+        }
+        if (variant === 0) stats.feasible++;
+        // 同一件數最多六個起點，直接比對本組部位，避免序列化整份配裝。
+        if (alreadyTried(candidate)) continue;
+        const choices = { ...candidate };
+        variants.push(choices);
+        accept({ seriesIds, counts, choices, variant });
+        if (++stats.seedCandidates >= seedLimit) { stats.generationComplete = false; break priorityProfiles; }
+      }
     }
   }
-  stats.seedCandidates = seeds.length;
   stats.priorityThreeSetProfiles = stats.feasible;
-  stats.priorityThreeSetSeeds = seeds.length;
+  stats.priorityThreeSetSeeds = stats.seedCandidates;
   stats.profilesBySelectedSetCount[3] = stats.feasible;
-  return { stats, seeds };
+  return stats;
+
+  function alreadyTried(candidate: Record<string, string>) {
+    previous: for (let i = 0; i < variants.length; i++) {
+      const outfit = variants[i];
+      for (let j = 0; j < steps.length; j++) {
+        const field = steps[j].field;
+        if (outfit[field] !== candidate[field]) continue previous;
+      }
+      return true;
+    }
+    return false;
+  }
+}
+
+type FeasibleOutfit = Pick<IceResultAlternative, 'choices' | 'seriesIds'>;
+
+/** 檢查上次穿搭與尋找替代穿搭共用本次條件。只有固定部位需要讀取草稿。 */
+export function findFeasibleIceOutfit(data: GameData, values: Readonly<Record<string, string | number>>,
+  constraints: IceSearchConstraints, previous?: FeasibleOutfit): FeasibleOutfit | undefined {
+  iceFields(data);
+  const current = fixedSeriesChoices(data, values, constraints);
+  const plan = iceStructurePlan(data, current, constraints);
+  if (previous && candidateCheck(data, plan)(previous.choices, previous.seriesIds)) return previous;
+  let outfit: FeasibleOutfit | undefined;
+  visitIceStructures(data, current, plan, 1, seed => {
+    outfit = { choices: outfitItems(data, seed.choices), seriesIds: seed.seriesIds };
+  });
+  return outfit;
 }
 
 /** Public candidates use the same per-slot item IDs as the saved loadout. */
@@ -403,8 +539,10 @@ export function generateThreeSetStructures(data: GameData, currentChoices: Recor
   const order = iceSlots(data);
   const {keys} = order;
   const current = Object.fromEntries(Object.entries(currentChoices).map(([field, id]) => [field, keys.get(id) ?? '']));
-  const generated = generateStructuresBySeries(data, current, constraints, seedLimit);
-  return { stats: generated.stats, seeds: generated.seeds.map(seed => ({ ...seed, choices: outfitItems(data, seed.choices) })) };
+  const seeds: StructureSeed[] = [];
+  const stats = visitIceStructures(data, current, iceStructurePlan(data, current, constraints), seedLimit,
+    seed => seeds.push({ ...seed, choices: outfitItems(data, seed.choices) }));
+  return { stats, seeds };
 }
 
 /** Only feasible three-set profiles with at least three pieces per active set enter the search. */

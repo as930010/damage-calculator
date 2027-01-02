@@ -56,6 +56,7 @@ export function mountDamageBasis(root: HTMLElement, initial: DamageBase, save: (
   }));
   let base = normalizeDamageBase(initial) ?? initial;
   let edits = 0;
+  let modeRevision = 0;
 
   function clearInvalid(input: HTMLInputElement) {
     input.removeAttribute('aria-invalid');
@@ -110,6 +111,7 @@ export function mountDamageBasis(root: HTMLElement, initial: DamageBase, save: (
   }
 
   button.addEventListener('click', async () => {
+    const revision = modeRevision;
     const editAtStart = edits;
     button.disabled = true;
     status.textContent = '正在讀取目前工作草稿…';
@@ -119,9 +121,10 @@ export function mountDamageBasis(root: HTMLElement, initial: DamageBase, save: (
       if (raw === undefined) throw Error('首頁正在切換配置，請稍後再引用。');
       if (!raw) throw Error('找不到已保存的工作草稿。');
       const calculator = await loadCalculatorBridge();
+      if (revision !== modeRevision || !root.isConnected) return;
       if (!calculator) throw Error('此建置無法引用傷害計算機配裝。');
       const next = normalizeDamageBase(await calculator.bridge.readBeneficiaryDamage(calculator.dataUrl, raw));
-      if (!root.isConnected) return;
+      if (revision !== modeRevision || !root.isConnected) return;
       if (edits !== editAtStart) throw Error('欄位已手動編輯。');
       if (readCommittedDraft(storage) !== raw) throw Error('工作草稿已變更，請重新引用。');
       if (!next) throw Error('無法取得有效的兩項屬性。');
@@ -129,9 +132,17 @@ export function mountDamageBasis(root: HTMLElement, initial: DamageBase, save: (
       fields.forEach(fillField);
       status.textContent = save(base) ? '已帶入配裝的兩項屬性。' : '已帶入配裝屬性，目前無法儲存。';
     } catch (error) {
-      if (root.isConnected) status.textContent = (error instanceof Error ? error.message : '引用未完成。') + ' 已保留目前數值。';
+      if (revision === modeRevision && root.isConnected) status.textContent = (error instanceof Error ? error.message : '引用未完成。') + ' 已保留目前數值。';
     } finally {
-      button.disabled = false;
+      if (revision === modeRevision) button.disabled = false;
     }
   });
+
+  // 切換隊伍模式時保留有效數值，捨棄未完成的輸入及前一個模式的引用要求。
+  return function resetForMode() {
+    modeRevision++;
+    if (button.disabled) button.disabled = false;
+    if (status.textContent) status.textContent = '';
+    fields.forEach(fillField);
+  };
 }

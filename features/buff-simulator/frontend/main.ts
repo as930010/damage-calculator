@@ -206,15 +206,16 @@ function sourcesFor(team: TeamKey) {
   return { members, options };
 }
 
-function invalidMemberEntries(): string[] {
-  return controls.teams.flatMap(({ members }) => members
-    .filter(input => input.value.trim() && !resolveTeamClass(catalog, input.value))
-    .map(input => `${input.getAttribute("aria-label")}: ${input.value.trim()}`));
-}
-
 function invalidMemberNote(): string {
-  const invalid = invalidMemberEntries();
-  return invalid.length
+  if (controls.memberNote !== undefined) return controls.memberNote;
+  const invalid: string[] = [];
+  for (const { team, members } of controls.teams) {
+    membersByTeam[team].forEach((name, index) => {
+      const value = name.trim();
+      if (value && !resolveTeamClass(catalog, value)) invalid.push(`${members[index].getAttribute("aria-label")}: ${value}`);
+    });
+  }
+  return controls.memberNote = invalid.length
     ? `<p class="validation-note" role="status">尚未辨識，暫不計入：${invalid.map(escapeHtml).join("、")}</p>`
     : "";
 }
@@ -224,14 +225,11 @@ function emptyRosterNote(count: number): string {
     ? '<p class="roster-note" role="status">尚未選擇職業；以下結果仍包含目前啟用的配置效果。</p>'
     : "";
 }
-function bossControl(): string {
-  const defaultValue = mode === "single"
-    ? catalog.parameters.bossDamageReduction
-    : catalog.parameters.challengeBreakCoefficient;
-  const value = bossReductions[mode] ?? defaultValue;
-  return '<label class="boss-control"><span>Boss 減傷率</span><span class="percent-input"><input id="boss-reduction" type="number" min="0" max="99.99" step="0.01" value="' + (value * 100).toFixed(2) + '" inputmode="decimal" aria-label="Boss 減傷率"><span>%</span></span></label>';
+function magazineInfo(label: string, level: number): string {
+  return `${label} +${(supportMagazineBonus(level) * 100).toFixed(1)}%`;
 }
-function optionPanel(team: string): string {
+
+function optionPanel(team: TeamKey): string {
   const settings = optionsByTeam[team];
   const backgroundLabels: string[] = [];
   let valueEditors = '', toggles = '', magazines = '';
@@ -246,7 +244,8 @@ function optionPanel(team: string): string {
     } else if (option.userInput?.kind === 'support-magazine') {
       const level = normalizeSupportMagazineLevel(settings[supportMagazineLevelKey(option.id)]);
       const checked = setting === true;
-      magazines += `<div class="option-chip support-magazine" data-support-magazine="${id}" data-team="${team}"><label class="option-editor-heading"><span class="support-magazine-title"><input type="checkbox" data-option="${id}" data-team="${team}" ${checked ? 'checked' : ''}><strong>${label}</strong></span><small data-magazine-info></small></label><select data-magazine-level="${id}" data-team="${team}" aria-label="${label}等級" ${checked ? '' : 'disabled'}>${SUPPORT_MAGAZINE_LEVELS.map(value => `<option value="${value}"${value === level ? ' selected' : ''}>Lv.${value}</option>`).join('')}</select></div>`;
+      const info = magazineInfo(GREEN_CONTROL_BUFF_COMPONENTS[option.userInput.target].label, level);
+      magazines += `<div class="option-chip support-magazine" data-support-magazine="${id}" data-team="${team}"><label class="option-editor-heading"><span class="support-magazine-title"><input type="checkbox" data-option="${id}" data-team="${team}" ${checked ? 'checked' : ''}><strong>${label}</strong></span><small data-magazine-info>${escapeHtml(info)}</small></label><select data-magazine-level="${id}" data-team="${team}" aria-label="${label}等級" ${checked ? '' : 'disabled'}>${SUPPORT_MAGAZINE_LEVELS.map(value => `<option value="${value}"${value === level ? ' selected' : ''}>Lv.${value}</option>`).join('')}</select></div>`;
     } else if (!option.userInput && option.presentation !== 'background') {
       const checked = setting ?? option.defaultSelected;
       toggles += `<label class="option-chip"><input type="checkbox" data-option="${id}" data-team="${team}" ${checked ? "checked" : ""}><span>${label}</span></label>`;
@@ -258,62 +257,74 @@ function optionPanel(team: string): string {
   return `<div class="loadout-controls">${valueEditors ? `<div class="option-editors">${valueEditors}</div>` : ""}${backgroundNote}${toggles ? `<div class="option-list">${toggles}</div>` : ""}${magazines ? `<div class="option-editors support-magazines">${magazines}</div>` : ''}</div>`;
 }
 
-function optionControls(disclosure: HTMLDetailsElement) {
-  const magazines = [...disclosure.querySelectorAll<HTMLElement>('[data-support-magazine]')].map(row => {
-    const id = row.dataset.supportMagazine!;
-    const definition = catalog.optionsById.get(id)!;
-    if (definition.userInput?.kind !== 'support-magazine') throw Error('無效的支援彈匣設定');
-    return {
-      id, levelKey: supportMagazineLevelKey(id),
-      label: GREEN_CONTROL_BUFF_COMPONENTS[definition.userInput.target].label,
-      check: row.querySelector<HTMLInputElement>('input')!,
-      select: row.querySelector<HTMLSelectElement>('select')!,
-      info: row.querySelector('[data-magazine-info]')!,
-    };
-  });
-  return {
-    toggles: [...disclosure.querySelectorAll<HTMLInputElement>('[data-option]')].map(input => ({ input, id: input.dataset.option! })),
-    percentages: [...disclosure.querySelectorAll<HTMLInputElement>('[data-option-value]')].map(input => ({ input, id: input.dataset.optionValue! })),
-    magazines,
-  };
+function rememberInput(input: HTMLInputElement | HTMLSelectElement) {
+  inputValues.set(input, inputValue(input));
 }
 
-function rememberInputs(root: HTMLElement) {
-  root.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select').forEach(input => inputValues.set(input, inputValue(input)));
+function optionControls(disclosure: HTMLDetailsElement) {
+  const percentages = [];
+  const toggles = [];
+  const magazines = [];
+  for (const input of disclosure.getElementsByTagName('input')) {
+    rememberInput(input);
+    if (input.hasAttribute('data-option-value')) {
+      percentages.push({ input, id: input.dataset.optionValue! });
+      continue;
+    }
+    const id = input.dataset.option!;
+    const definition = catalog.optionsById.get(id)!;
+    if (definition.userInput?.kind !== 'support-magazine') {
+      toggles.push({ input, id });
+      continue;
+    }
+    const row = input.closest('[data-support-magazine]')!;
+    const select = row.querySelector('select')!;
+    rememberInput(select);
+    magazines.push({
+      id, levelKey: supportMagazineLevelKey(id),
+      label: GREEN_CONTROL_BUFF_COMPONENTS[definition.userInput.target].label,
+      check: input, select,
+      info: row.querySelector('[data-magazine-info]')!,
+    });
+  }
+  return { toggles, percentages, magazines };
+}
+
+function optionCount(team: TeamKey): string {
+  const settings = optionsByTeam[team];
+  let checked = 0;
+  for (const option of catalog.loadoutOptions) {
+    if (option.presentation !== 'background' && settings[option.id] === true) checked++;
+  }
+  return `已勾選 ${checked} 項`;
 }
 
 function teamControls(panel: HTMLElement) {
   const disclosure = panel.querySelector<HTMLDetailsElement>('.option-disclosure')!;
   const team = disclosure.dataset.team as TeamKey;
   const count = disclosure.querySelector('.option-count')!;
-  const members = [...panel.querySelectorAll<HTMLInputElement>('[data-member]')];
-  let fields: ReturnType<typeof optionControls> | undefined;
-  function syncOptions() {
+  const members: HTMLInputElement[] = [];
+  for (const input of panel.querySelector('.member-grid')!.getElementsByTagName('input')) {
+    rememberInput(input);
+    if (input.hasAttribute('data-member')) members.push(input);
+  }
+  let fields = disclosure.open ? optionControls(disclosure) : undefined;
+  function syncOptions(changed: HTMLInputElement | HTMLSelectElement) {
     if (!fields) return;
-    writeText(count, `已勾選 ${fields.toggles.filter(({ input }) => input.checked).length} 項`);
+    if (changed instanceof HTMLInputElement) writeText(count, optionCount(team));
     for (const { check, select, info, label } of fields.magazines) {
+      if (changed !== check && changed !== select) continue;
       if (select.disabled === check.checked) select.disabled = !check.checked;
-      writeText(info, `${label} +${(supportMagazineBonus(Number(select.value)) * 100).toFixed(1)}%`);
+      writeText(info, magazineInfo(label, Number(select.value)));
+      break;
     }
   }
   function mountOptions() {
     if (fields) return;
     disclosure.insertAdjacentHTML('beforeend', optionPanel(team));
     fields = optionControls(disclosure);
-    rememberInputs(disclosure);
-    syncOptions();
   }
-  if (disclosure.open) mountOptions();
-  else {
-    // 收合時直接依設定顯示勾選數，不必先建立輸入欄位再讀回。
-    const settings = optionsByTeam[team];
-    let checked = 0;
-    for (const option of catalog.loadoutOptions) {
-      if (option.presentation !== 'background' && settings[option.id] === true) checked++;
-    }
-    writeText(count, `已勾選 ${checked} 項`);
-    disclosure.querySelector('summary')!.addEventListener('focus', mountOptions, { once: true });
-  }
+  if (!fields) disclosure.querySelector('summary')!.addEventListener('focus', mountOptions, { once: true });
   disclosure.addEventListener('toggle', () => {
     if (!disclosure.isConnected) return;
     if (disclosure.open) mountOptions();
@@ -322,10 +333,22 @@ function teamControls(panel: HTMLElement) {
       persistSavedState();
     }
   });
-  return { team, members, get fields() { return fields; }, syncOptions };
+  function canReuse() {
+    // 組字中或未送出變更的值已由切換前的儲存流程接手，回來時重新依存檔建立欄位。
+    if (members.some(input => composingInputs.has(input) || inputValues.get(input) !== input.value)) return false;
+    if (disclosure.open !== Boolean(optionDisclosureOpen[team])) return false;
+    if (!fields) return true;
+    // 只保留仍展開的選項。空白、未完成的小數等輸入須依原本規則重新格式化。
+    return disclosure.open
+      && fields.percentages.every(({ input }) => input.value === String(Number(input.value)) && inputValues.get(input) === inputValue(input))
+      && fields.toggles.every(({ input }) => inputValues.get(input) === inputValue(input))
+      && fields.magazines.every(({ check, select }) => inputValues.get(check) === inputValue(check) && inputValues.get(select) === select.value);
+  }
+  return { panel, team, members, get fields() { return fields; }, syncOptions, canReuse };
 }
 let controls: {
   teams: ReturnType<typeof teamControls>[];
+  memberNote?: string;
   sources: Partial<Record<TeamKey, { members?: SelectedMember[]; options?: SelectedOption[] }>>;
   results: HTMLElement;
   boss: HTMLInputElement;
@@ -540,7 +563,7 @@ function teamPanel(team: TeamKey, title: string, memberCount: number): string {
   return `<section class="panel team-panel">
     <div class="panel-heading"><div><h2>${title}</h2></div></div>
     <div class="member-grid">${Array.from({ length: memberCount }, (_, index) => memberSlot(team, title, index)).join("")}</div>
-    <details class="option-disclosure" data-team="${team}" ${optionDisclosureOpen[team] ? "open" : ""}><summary>配置效果<small class="option-count"></small></summary></details>
+    <details class="option-disclosure" data-team="${team}" ${optionDisclosureOpen[team] ? "open" : ""}><summary>配置效果<small class="option-count">${optionCount(team)}</small></summary>${optionDisclosureOpen[team] ? optionPanel(team) : ''}</details>
   </section>`;
 }
 
@@ -579,11 +602,11 @@ function syncInputs(event: Event): void {
       if (cached) cached.members = undefined;
     }
   }
-  saveCurrentInputs();
+  saveCurrentInputs(input);
   const saved = persistSavedState();
   if (saved || memberSkill) controls.skillWarning.hidden = saved;
   if (input.hasAttribute('data-option') || input.hasAttribute('data-magazine-level')) {
-    controls.teams.find(item => item.team === input.dataset.team)?.syncOptions();
+    controls.teams.find(item => item.team === input.dataset.team)?.syncOptions(input);
   }
   updateResults();
   if (isMember) updateSkillReference();
@@ -610,7 +633,19 @@ function mountSimulator(): void {
       </div>
     </div>
   </section>
-  <div id="buff-mode-panel" role="tabpanel"></div>
+  <div id="buff-mode-panel" role="tabpanel">
+    ${damageBasisMarkup}
+    <div id="buff-configuration" class="section-label configuration-heading site-inpage-target" tabindex="-1" role="region" aria-label="隊伍配置">
+      <div class="buff-configuration-nav"><strong><span class="configuration-mark" aria-hidden="true"></span>隊伍配置</strong><a class="site-inpage-link" href="#buff-results" data-buff-jump>查看增益結果</a></div>
+      <label class="boss-control"><span>Boss 減傷率</span><span class="percent-input"><input id="boss-reduction" type="number" min="0" max="99.99" step="0.01" inputmode="decimal" aria-label="Boss 減傷率"><span>%</span></span></label>
+    </div>
+    <div class="workspace"></div>
+    <p class="validation-note" data-skill-save-warning role="status" hidden>技能轉換偏好僅保留於此頁，無法儲存。</p>
+    <section id="buff-results" class="site-inpage-target" tabindex="-1" aria-label="隊伍增益結果">
+      <a class="site-inpage-link" href="#buff-configuration">返回隊伍配置</a>
+      <div id="results" aria-live="polite"></div>
+    </section>
+  </div>
   <datalist id="class-list"></datalist>
   ${skillReferencePanel()}`;
   // 單隊和雙隊共用同一份職業建議，第一次操作隊員欄位時才填入。
@@ -644,12 +679,75 @@ function mountSimulator(): void {
     } else clearSkills();
   });
   const modeTabs = [...app.querySelectorAll<HTMLButtonElement>("[data-mode]")];
+  const panel = app.querySelector<HTMLElement>('#buff-mode-panel')!;
+  const workspace = panel.querySelector<HTMLElement>('.workspace')!;
+  const boss = panel.querySelector<HTMLInputElement>('#boss-reduction')!;
+  const resetDamageBasis = mountDamageBasis(panel.querySelector<HTMLElement>('[data-damage-basis]')!,
+    damageBasis ?? catalog.damageBase, saveDamageBasis);
+  controls = {
+    teams: [], sources: {}, boss,
+    results: panel.querySelector<HTMLElement>('#results')!,
+    skillWarning: panel.querySelector<HTMLElement>('[data-skill-save-warning]')!,
+  };
+
+  // 來回比對時只短暫保留上一模式的隊員與選項，不保留其計算結果。
+  let previousTeams: typeof controls.teams | undefined;
+  let releaseTimer: number | undefined;
+  function releaseTeams() {
+    if (!previousTeams) return;
+    previousTeams = undefined;
+    window.clearTimeout(releaseTimer);
+    releaseTimer = undefined;
+  }
+  window.addEventListener('pagehide', releaseTeams);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') releaseTeams();
+  });
+  function switchTeams() {
+    const reuse = previousTeams;
+    releaseTeams();
+    if (controls.teams.length && document.visibilityState !== 'hidden' && controls.teams.every(team => team.canReuse())) {
+      previousTeams = controls.teams;
+      releaseTimer = window.setTimeout(releaseTeams, 15_000);
+    }
+    workspace.className = 'workspace ' + mode + '-workspace';
+    if (reuse) {
+      workspace.replaceChildren(...reuse.map(team => team.panel));
+      return reuse;
+    }
+    workspace.innerHTML = mode === 'single' ? teamPanel('single', '單隊配置', 6)
+      : teamPanel('first', '第一隊', 4) + teamPanel('second', '第二隊', 4);
+    return Array.from(workspace.children, panel => teamControls(panel as HTMLElement));
+  }
+
+  function shell(): void {
+    cards = [];
+    routes.clear();
+    panel.setAttribute('aria-labelledby', 'buff-mode-' + mode);
+    for (const tab of modeTabs) {
+      const selected = tab.dataset.mode === mode;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+    }
+    const defaultValue = mode === 'single' ? catalog.parameters.bossDamageReduction : catalog.parameters.challengeBreakCoefficient;
+    boss.defaultValue = boss.value = ((bossReductions[mode] ?? defaultValue) * 100).toFixed(2);
+    composingInputs.delete(boss);
+    rememberInput(boss);
+    controls.teams = switchTeams();
+    controls.sources = {};
+    controls.memberNote = undefined;
+    if (!controls.skillWarning.hidden) controls.skillWarning.hidden = true;
+    updateResults();
+    updateSkillReference();
+  }
+
   modeTabs.forEach((button) => button.addEventListener("click", () => {
     const nextMode = button.dataset.mode as TeamMode;
     if (nextMode === mode) return;
     saveCurrentInputs();
     captureDisclosures();
     mode = nextMode;
+    resetDamageBasis();
     persistSavedState();
     // A new mode starts with a closed, empty reference, even during a pending request.
     skillPanelOpen = skillPanel.open = false;
@@ -677,70 +775,42 @@ function mountSimulator(): void {
   if (skillPanel.open) ensureSkillReference();
 }
 
-// Only the mode-specific controls and results are replaced. Remounting the
-// damage editor also invalidates any pending import from the previous mode.
-function shell(): void {
-  cards = [];
-  routes.clear();
-  const panel = app.querySelector<HTMLElement>('#buff-mode-panel')!;
-  panel.setAttribute('aria-labelledby', 'buff-mode-' + mode);
-  for (const tab of app.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
-    const selected = tab.dataset.mode === mode;
-    tab.setAttribute('aria-selected', String(selected));
-    tab.tabIndex = selected ? 0 : -1;
-  }
-  panel.innerHTML = `
-  ${damageBasisMarkup}
-  <div id="buff-configuration" class="section-label configuration-heading site-inpage-target" tabindex="-1" role="region" aria-label="隊伍配置">
-    <div class="buff-configuration-nav"><strong><span class="configuration-mark" aria-hidden="true"></span>隊伍配置</strong><a class="site-inpage-link" href="#buff-results" data-buff-jump>查看增益結果</a></div>
-    ${bossControl()}
-  </div>
-  ${mode === "single" ? `<div class="workspace single-workspace">${teamPanel("single", "單隊配置", 6)}</div>` : `<div class="workspace challenge-workspace">${teamPanel("first", "第一隊", 4)}${teamPanel("second", "第二隊", 4)}</div>`}
-  <p class="validation-note" data-skill-save-warning role="status" hidden>技能轉換偏好僅保留於此頁，無法儲存。</p>
-  <section id="buff-results" class="site-inpage-target" tabindex="-1" aria-label="隊伍增益結果">
-    <a class="site-inpage-link" href="#buff-configuration">返回隊伍配置</a>
-    <div id="results" aria-live="polite"></div>
-  </section>`;
-  mountDamageBasis(panel.querySelector<HTMLElement>('[data-damage-basis]')!, damageBasis ?? catalog.damageBase, saveDamageBasis);
-  rememberInputs(panel);
-  controls = {
-    teams: [...panel.querySelectorAll<HTMLElement>('.team-panel')].map(teamControls),
-    sources: {},
-    results: panel.querySelector<HTMLElement>('#results')!,
-    boss: panel.querySelector<HTMLInputElement>('#boss-reduction')!,
-    skillWarning: panel.querySelector<HTMLElement>('[data-skill-save-warning]')!,
-  };
-  updateResults();
-  updateSkillReference();
-}
-
-function saveCurrentInputs(): void {
+// 一般編輯只讀事件來源。切換模式前才收齊畫面上的值，包含尚未結束的中文輸入。
+function saveCurrentInputs(changed?: HTMLInputElement | HTMLSelectElement): void {
+  const changedTeam = changed?.dataset.team;
   for (const { team, members, fields } of controls.teams) {
+    if (changed && changedTeam !== team) continue;
     const cached = controls.sources[team];
-    if (members.some((input, index) => input.value !== membersByTeam[team][index])) {
-      membersByTeam[team] = members.map(input => input.value);
+    for (let i = 0; i < members.length; i++) {
+      if (changed && changed !== members[i]) continue;
+      const value = members[i].value;
+      if (membersByTeam[team][i] === value) continue;
+      membersByTeam[team][i] = value;
+      controls.memberNote = undefined;
       if (cached) cached.members = undefined;
     }
     if (!fields) continue;
     const { toggles, percentages, magazines } = fields;
-    const previous = optionsByTeam[team];
-    const options: Record<string, boolean | number> = {};
-    for (const { id, input } of toggles) options[id] = input.checked;
-    for (const { id, input } of percentages) options[id] = Number(input.value);
-    for (const { id, levelKey, select } of magazines) {
-      const level = normalizeSupportMagazineLevel(Number(select.value));
-      if (options[id] === true || level !== 1 || Object.hasOwn(previous, id) || Object.hasOwn(previous, levelKey)) options[levelKey] = level;
-      else delete options[id];
+    const options = optionsByTeam[team];
+    const set = (id: string, value: boolean | number) => {
+      if (options[id] === value) return;
+      options[id] = value;
+      if (cached) cached.options = undefined;
+    };
+    for (const { id, input } of toggles) {
+      if (!changed || changed === input) set(id, input.checked);
     }
-    // Background effects aren't form inputs. Magazine keys, once set, stay
-    // present even when disabled, so all editable changes appear in options.
-    if (cached?.options) for (const key in options) {
-      if (options[key] !== previous[key]) {
-        cached.options = undefined;
-        break;
+    for (const { id, input } of percentages) {
+      if (!changed || changed === input) set(id, Number(input.value));
+    }
+    for (const { id, levelKey, select, check } of magazines) {
+      if (changed && changed !== check && changed !== select) continue;
+      const level = normalizeSupportMagazineLevel(Number(select.value));
+      if (check.checked || level !== 1 || Object.hasOwn(options, id) || Object.hasOwn(options, levelKey)) {
+        set(id, check.checked);
+        set(levelKey, level);
       }
     }
-    optionsByTeam[team] = options;
   }
   const value = Number(controls.boss.value) / 100;
   if (Number.isFinite(value) && value >= 0 && value < 1) bossReductions[mode] = value;

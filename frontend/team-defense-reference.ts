@@ -1,6 +1,6 @@
 import { NO_TEAM, teamRevision } from './battle-defense-state.ts';
 import type { CoreCatalog } from '../features/buff-simulator/frontend/data-loader.ts';
-import { parseSavedSimulatorState, resolveSavedMembers, resolveSavedOptions, resolveTeamClass } from '../features/buff-simulator/frontend/saved-state.ts';
+import { parseSavedSimulatorState, resolveSavedMembers, resolveSavedOptions } from '../features/buff-simulator/frontend/saved-state.ts';
 import { calculateTeamDefense, sharedArenaSources } from '../features/buff-simulator/calculation/engine.ts';
 import type { TeamDefenseSnapshot } from './battle-defense-state.ts';
 
@@ -9,17 +9,13 @@ export { parseCoreCatalog } from '../features/buff-simulator/frontend/data-loade
 /** Reuses the simulator parser, defaults, option resolution, uniqueness and arena aggregation. */
 export function teamDefenseReferences(raw: string | null, catalog: CoreCatalog, dataRevision: string, requestedMode?: 'single' | 'challenge') {
   let saved: ReturnType<typeof parseSavedSimulatorState>;
-  try { saved = parseSavedSimulatorState(raw, catalog); } catch { throw new Error(NO_TEAM); }
+  try { saved = parseSavedSimulatorState(raw, catalog, requestedMode ?? 'active'); } catch { throw new Error(NO_TEAM); }
   if (!saved) throw new Error(NO_TEAM);
   const mode = requestedMode ?? saved.mode;
   if (mode !== 'single' && mode !== 'challenge') throw new Error(NO_TEAM);
   const missing = requestedMode ? `目前尚無已保存的${mode === 'single' ? '單隊' : '挑戰雙隊'}配置。` : NO_TEAM;
-  const activeTeams = mode === 'single' ? ['single'] as const : ['first', 'second'] as const;
-  for (const team of activeTeams) {
-    if ((saved.membersByTeam[team] ?? []).some(name => name.trim() && !resolveTeamClass(catalog, name))) throw new Error(NO_TEAM);
-  }
   const team = (key: 'single' | 'first' | 'second') => ({
-    members: resolveSavedMembers(catalog, saved.membersByTeam[key] ?? [], mode, saved.classSkillVersionsByTeam?.[key]),
+    members: resolveSavedMembers(catalog, saved.membersByTeam[key] ?? [], mode, saved.classSkillVersionsByTeam?.[key], NO_TEAM),
     options: resolveSavedOptions(catalog, saved.optionsByTeam[key] ?? {}),
   });
   const { uniqueClassCodes, optionsById } = catalog;

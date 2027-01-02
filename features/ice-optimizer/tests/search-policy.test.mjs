@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createIceSearchDomains as itemDomains, iceSelectedSeries, iceSeriesOrder, snapshotIceSearchConstraints } from '../../../dist/features/ice-optimizer/frontend/search-policy.js';
 import { generateIceSearchStructures, isThreeSetIceCandidate, searchIce } from '../../../dist/features/ice-optimizer/frontend/search.js';
+import { createIceCandidateCheck, findFeasibleIceOutfit } from '../../../dist/features/ice-optimizer/frontend/search-shared.js';
 import { resolveRightIceSetEffects } from '../../../dist/calculation/equipment-effects.js';
 import { projectDamage } from '../../../dist/frontend/projection.js';
 import { attributeDifferences } from '../../../dist/features/ice-optimizer/frontend/attribute-differences.js';
@@ -29,6 +30,27 @@ function createIceSearchDomains(game, values, constraints) {
 }
 const defaultSeries = iceSeriesOrder(data).filter(id => id !== knightId);
 
+test('條件變更沿用合法穿搭，失效時只整理一次部位限制並找出替代穿搭', () => {
+  const constraints = { allowedSeries: defaultSeries };
+  const first = findFeasibleIceOutfit(data, sample.values, constraints);
+  assert.ok(first);
+  assert.equal(findFeasibleIceOutfit(data, sample.values, constraints, first), first);
+  const allowedSeries = defaultSeries.filter(id => id !== first.seriesIds[0]);
+  let reads = 0;
+  const next = findFeasibleIceOutfit(data, sample.values, {
+    allowedSeries, get requiredSetEffectIds() { reads++; return []; },
+  }, first);
+  assert.equal(reads, 1);
+  assert.ok(next);
+  assert.ok(!next.seriesIds.includes(first.seriesIds[0]));
+  assert.ok(isThreeSetIceCandidate(data, next.choices, next.seriesIds, { allowedSeries }));
+  const [field] = Object.keys(next.choices);
+  const fixed = { allowedSeries, fixedFields: [field] };
+  assert.equal(findFeasibleIceOutfit(data, next.choices, fixed, next), next);
+  assert.throws(() => findFeasibleIceOutfit(data, {}, fixed, next), /無法固定/);
+  assert.throws(() => findFeasibleIceOutfit(data, {}, { allowedSeries: [] }, next), /沒有可用裝備/);
+});
+
 test('同一份資料切換目錄版本後，右冰冷卻與固定裝備候選同步更新', () => {
   const game = structuredClone(data), scope = createCatalogIndexScope();
   const catalog = game.catalogs['equipment/right-ice.json'].items;
@@ -38,13 +60,16 @@ test('同一份資料切換目錄版本後，右冰冷卻與固定裝備候選�
   const values = { [field]: original.id };
   const domain = () => itemDomains(game, values, { requiredItemIds: values }).find(row => row.field === field);
   scope.get(game, 1);
+  const upper = cooldownUpperBound(game);
   assert.equal(rightIceCooldown(game, values), original.cooldownReductionPct);
   assert.deepEqual(domain().itemIds, [original.id]);
   catalog[i] = { ...original, cooldownReductionPct: original.cooldownReductionPct + 1 };
   scope.get(game, 2);
+  assert.equal(cooldownUpperBound(game), upper + 1);
   assert.equal(rightIceCooldown(game, values), catalog[i].cooldownReductionPct);
   catalog[i] = { ...original, active: false };
   scope.get(game, 3);
+  assert.ok(cooldownUpperBound(game) <= upper);
   assert.equal(rightIceCooldown(game, values), 0);
   assert.throws(domain, /指定裝備不屬於/);
 });
@@ -70,6 +95,25 @@ test('騎士團 3 與 4 件的合法種子均能達成右冰 25%，排除騎士�
   }
   assert.ok(counts.has(3) && counts.has(4));
   assert.equal(generateIceSearchStructures(data, choices, { minimumCooldownReductionPct, allowedSeries: defaultSeries }).seeds.length, 0);
+});
+
+test('恰好三件與至少五件之間的空檔仍計入套效不符，冷卻篩選不改變件數統計', () => {
+  const game = structuredClone(data);
+  const effects = game.rightIceSets.effects;
+  const requiredSetEffectIds = [knightId, veilId, 'ice-series-04'].map(id =>
+    effects.find(entry => entry.seriesId === id && entry.active).id);
+  effects.find(entry => entry.seriesId === knightId && entry.requiredPieces.count === 4).requiredPieces.count = 5;
+  const run = minimumCooldownReductionPct => generateIceSearchStructures(game, choices, {
+    requiredSetEffectIds, minimumCooldownReductionPct,
+  });
+  const unrestricted = run(0);
+  const counts = unrestricted.seeds.map(seed => seed.counts[seed.seriesIds.indexOf(knightId)]);
+  assert.deepEqual([...new Set(counts)].sort(), [3, 5, 6]);
+  for (const { stats } of [unrestricted, run(25)]) {
+    assert.equal(stats.raw, 20);
+    assert.equal(stats.tierRejected, 6);
+    assert.equal(stats.feasible + stats.infeasible, 14);
+  }
 });
 
 test('枚舉固定十件的支援與手臂，核對 A/C 搜尋、進度、負增幅和並列結果', async t => {
@@ -129,6 +173,23 @@ test('枚舉固定十件的支援與手臂，核對 A/C 搜尋、進度、負增
     assert.equal(result.baselineInScope, meets);
     assert.equal(result.baselineMeetsCooldown, meets);
     const progress = messages.filter(event => event.type === 'progress').map(event => event.progress);
+    const final = progress.at(-1);
+    assert.equal(final.evaluated + final.completedEvaluated, result.evaluated);
+    assert.equal(final.budgetUsed + final.completedBudget, result.budgetUsed);
+    assert.equal(progress.filter(update => update.phase === '正在整理合法套效結構').length, 1);
+    if (minimum === 15) {
+      const a = await searchIce(data, state, () => {}, constraints, 'A');
+      const c = await searchIce(data, state, () => {}, constraints, 'C');
+      assert.deepEqual(result.hybrid.a.results, a.results);
+      assert.deepEqual(result.hybrid.c.results, c.results);
+      assert.equal(result.hybrid.a.budgetUsed, a.budgetUsed);
+      assert.equal(result.hybrid.c.budgetUsed, c.budgetUsed);
+      // 這組基準未達 15% 冷卻，兩個策略都會列出全部合法穿搭，包含初評後才找到的配裝。
+      assert.ok(expected.length > a.structures.seedEvaluated);
+      assert.equal(result.mainEvaluated, expected.length, '初評與後續搜尋的每套合法配裝只計算一次');
+      assert.equal(result.evaluated, 1 + expected.length + a.results.length + c.results.length,
+        '共用基準與候選分數，兩個策略仍須各自以完整引擎驗算每一名');
+    }
     if (!meets) assert.equal(progress[0].bestDamage, null);
     assert.equal(progress.at(-1).bestDamage, expected[0].damage);
     const before = projectDamage(data, state);
@@ -259,6 +320,29 @@ test('固定與指定衝突、錯誤 ID 或錯誤部位會明確回報約束無�
     { fixedFields: ['Ice.Weapon.Set'], requiredItemIds: { 'Ice.Weapon.Set': weapon.id } }), /衝突/);
   assert.throws(() => createIceSearchDomains(data, { ...equipped, 'Ice.Weapon.Set': '' },
     { fixedFields: ['Ice.Weapon.Set'] }), /無法固定/);
+});
+
+test('批次檢查同系列同件數的候選時，仍須逐套核對部位及裝備冷卻', () => {
+  const range = { allowedSeries: iceSeriesOrder(liveData).filter(id => id !== knightId) };
+  const { seeds } = generateIceSearchStructures(liveData, {}, range, 60);
+  const profiles = new Map();
+  for (const seed of seeds) {
+    const key = JSON.stringify([seed.seriesIds, seed.counts]);
+    const cooldown = rightIceCooldown(liveData, seed.choices, seed.seriesIds);
+    const other = profiles.get(key);
+    const minimum = Math.floor(Math.max(cooldown, other?.cooldown ?? 0) / 5) * 5;
+    if (other && Math.min(cooldown, other.cooldown) < minimum) {
+      const check = createIceCandidateCheck(liveData, {}, { ...range, minimumCooldownReductionPct: minimum });
+      const [pass, fail] = cooldown >= minimum ? [seed, other.seed] : [other.seed, seed];
+      assert.equal(check(pass.choices, pass.seriesIds), true);
+      assert.equal(check(fail.choices, fail.seriesIds), false);
+      assert.equal(check({ ...pass.choices, 'Ice.Weapon.Set': '' }, pass.seriesIds), false);
+      assert.equal(check(pass.choices, pass.seriesIds), true);
+      return;
+    }
+    profiles.set(key, { seed, cooldown });
+  }
+  assert.fail('缺少同系列同件數且跨越冷卻門檻的候選');
 });
 
 test('還原舊結果時，3×3 候選仍須符合搜尋開始時的固定部位', () => {

@@ -1,27 +1,28 @@
 import groups from './legacy-catalog-v3.json' with { type: 'json' };
+import { codeForFieldId, indexLegacyFields } from './field-lookup.ts';
 import type { LoadoutState } from './state.ts';
 
 // Frozen labels from the last name-valued schema, scoped by its published field mapping.
 type LegacyNames = Readonly<Partial<Record<string, string>>>;
 const emblem = 'Effect.Emblem';
-// 原始檔保留歷史陣列。正式包只先提供徽章，首次讀取舊版時才展開完整清單。
-type LegacyCatalog = { emblemNames?: LegacyNames; readonly groups: typeof groups };
+// 正式包依永久欄位代碼排好對照表。直接執行原始檔時才需要自行整理。
+type LegacyCatalog = { emblemNames?: LegacyNames; readonly groups: readonly (LegacyNames | undefined)[] };
 function catalogSource(source: typeof groups | LegacyCatalog): LegacyCatalog {
   if (!Array.isArray(source)) return source;
-  return { emblemNames: source.find(group => group.fields.includes(emblem))?.names, groups: source };
+  return {
+    emblemNames: source.find(group => group.fields.includes(emblem))?.names,
+    get groups() { return indexLegacyFields(source, group => group.names); },
+  };
 }
 const catalog = catalogSource(groups);
-let domains: Map<string, LegacyNames> | undefined;
+let domains: LegacyCatalog['groups'] | undefined;
 
 // 新版配裝只需相容預覽版的徽章名稱。讀寫舊版時才建立其他欄位的對照表。
 function namesFor(field: string) {
-  if (!domains) {
-    domains = new Map();
-    for (const group of catalog.groups) {
-      for (const key of group.fields) domains.set(key, group.names);
-    }
-  }
-  return domains.get(field);
+  const code = codeForFieldId(field);
+  if (code === undefined) return;
+  domains ??= catalog.groups;
+  return Object.hasOwn(domains, code) ? domains[code] : undefined;
 }
 
 function lookup(names: LegacyNames | undefined, label: unknown) {
@@ -73,7 +74,10 @@ export function upgradeLegacyValues(source: LoadoutState['values'], mode: Conver
 export function upgradeCatalogState(state: LoadoutState, mode: ConversionMode = 'copy'): LoadoutState {
   if (state.schemaVersion === 4) {
     const id = lookup(catalog.emblemNames, state.values[emblem]);
-    return id ? { ...state, values: { ...state.values, [emblem]: id } } : state;
+    if (!id) return state;
+    if (mode !== 'in-place') return { ...state, values: { ...state.values, [emblem]: id } };
+    state.values[emblem] = id;
+    return state;
   }
   const values = upgradeLegacyValues(state.values, mode);
   if (mode !== 'in-place') return { ...state, schemaVersion: 4, values };

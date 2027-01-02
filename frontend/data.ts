@@ -1,3 +1,4 @@
+import { takeStartupCatalog } from "../features/buff-simulator/frontend/catalog-files.ts";
 import type { AttributeRule, AttackParametersDocument, StatContribution } from "../calculation/types.ts";
 import type { EquipmentCatalogDocument, SimulatorEquipmentMappingDocument } from "../calculation/equipment-catalog.ts";
 import type { InnerwearRulesDocument } from "../calculation/innerwear.ts";
@@ -136,10 +137,12 @@ export async function readJson<T>(path: string, cache: RequestCache = "no-store"
     const revision = document.querySelector<HTMLMetaElement>('meta[name="build-revision"]')?.content ?? "dev";
     url = `./data/${path}?v=${encodeURIComponent(revision)}`;
   }
-  const response = await fetch(url, { cache: versioned ? 'force-cache' : cache });
+  const pending = versioned && takeStartupCatalog(versioned);
+  const prepared = pending ? await pending : undefined;
+  const response = prepared?.response ?? await fetch(url, { cache: versioned ? 'force-cache' : cache });
   if (!response.ok) throw new Error(`無法讀取 ${path}：${response.status}`);
   onHeaders?.(response.headers);
-  return response.json() as Promise<T>;
+  return prepared ? prepared.data as T : response.json() as Promise<T>;
 }
 export function loadGameData(onHeaders?: (headers: Headers) => void): Promise<GameData> {
   return readJson<GameData>("game-data.json", "force-cache", onHeaders);

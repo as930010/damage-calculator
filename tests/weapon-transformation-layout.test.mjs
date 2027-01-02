@@ -58,8 +58,10 @@ test('weapon transformations accept repeated unrelated effects and retain visibl
     assert.equal(value.querySelector('label').htmlFor, input.id);
     assert.equal(input.getAttribute('aria-label'), `變換 ${i + 1} 數值`);
   }
+  const controls = [...document.querySelectorAll('#inspector input')];
   for (const slot of slots) {
     choose(slot.choiceField, '無關傷害');
+    assert.ok(controls.every(input => input.isConnected));
     const field = picker(slot.valueField).querySelector('input');
     assert.equal(field.disabled, true);
     assert.equal(field.value, '0');
@@ -84,6 +86,7 @@ test('weapon transformations accept repeated unrelated effects and retain visibl
   }
   document.querySelector('#baseline').click();
   choose(slots[0].choiceField, 'Boss 傷害增加');
+  assert.equal(picker(slots[0].valueField).querySelector('input').disabled, false);
   assert.equal(read()[slots[0].valueField], undefined);
   assert(!choices(slots[1].choiceField).some(option => option.textContent === 'Boss 傷害增加'));
   choose(slots[0].valueField, '8%');

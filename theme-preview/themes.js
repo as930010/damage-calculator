@@ -1,14 +1,8 @@
 (function mountThemePicker() {
   const preferences = document.siteThemePreferences;
-  const pending = document.querySelector('link[data-theme-style][media="not all"]');
-  if (pending && !preferences?.styleFailed) {
-    const finish = () => {
-      pending.removeEventListener('load', finish);
-      pending.removeEventListener('error', finish);
-      mountThemePicker();
-    };
-    pending.addEventListener('load', finish);
-    pending.addEventListener('error', finish);
+  // 與頁首共用同一次樣式載入通知，無需再次監聽或尋找樣式表。
+  if (preferences?.waitingForStyle) {
+    preferences.mountPicker = mountThemePicker;
     return;
   }
   delete document.siteThemePreferences;
@@ -23,7 +17,12 @@
   trigger.setAttribute('aria-haspopup', 'dialog');
   trigger.setAttribute('aria-expanded', 'false');
   trigger.setAttribute('aria-controls', 'theme-popover');
-  trigger.innerHTML = '<span>主題</span><i class="theme-trigger-swatch" aria-hidden="true"></i>';
+  const label = document.createElement('span');
+  label.textContent = '主題';
+  const swatch = document.createElement('i');
+  swatch.className = 'theme-trigger-swatch';
+  swatch.setAttribute('aria-hidden', 'true');
+  trigger.append(label, swatch);
   header.classList.add('theme-header-ready');
   header.append(trigger);
 

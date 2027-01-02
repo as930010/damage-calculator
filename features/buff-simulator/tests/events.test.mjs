@@ -212,12 +212,20 @@ test('team source labels follow checked options, valid members and all three liv
 
 test('roster suggestions and closed options mount independently on first use', async t => {
   const h = await open(t, { saved: { version: 1, mode: 'challenge', optionDisclosureOpen: { second: true },
-    optionsByTeam: { first: { 'green-beast': false, 'support-magazine-i': true, 'support-magazine-i-level': 5 } } } });
+    optionsByTeam: {
+      first: { 'green-beast': false, 'support-magazine-i': true, 'support-magazine-i-level': 5 },
+      second: { 'support-magazine-i': true, 'support-magazine-i-level': 3 },
+    } } });
   const [first, second] = h.app.querySelectorAll('.option-disclosure');
   const list = h.query('#class-list');
   assert.equal(list.options.length, 0);
   assert.equal(first.querySelector('.loadout-controls'), null);
-  assert.ok(second.querySelector('.loadout-controls'));
+  const magazine = second.querySelector('[data-support-magazine="support-magazine-i"]');
+  assert.equal(magazine.querySelector('select').disabled, false);
+  assert.equal(magazine.querySelector('[data-magazine-info]').textContent, '攻擊力 Buff +1.5%');
+  assert.equal(second.querySelector('.option-count').textContent, `已勾選 ${second.querySelectorAll('[data-option]:checked').length} 項`);
+  h.event(second, 'toggle');
+  assert.equal(second.querySelectorAll('.loadout-controls').length, 1);
   const summary = first.querySelector('.option-count').textContent;
   edit(h, '#boss-reduction', 81);
   assert.equal(h.saved().optionsByTeam.first['support-magazine-i-level'], 5);
@@ -511,6 +519,95 @@ test('one mode switch owns one shell and one result round; clicking the active m
   work(h, { shell: 1, calculateTeam: 1, updateResults: 1, updateSkillReference: 1, storage: 1 });
 });
 
+test('切換隊伍模式沿用共同欄位，捨棄未完成輸入與上個模式的引用回覆', async t => {
+  const h = await open(t);
+  const crit = '[data-damage-attribute="critDamagePct"]';
+  const shared = ['[data-damage-basis]', crit, '#boss-reduction', '#buff-configuration', '#buff-results', '#results'];
+  const before = shared.map(selector => h.query(selector));
+  edit(h, crit, '288.5');
+  edit(h, crit, '288.');
+  assert.equal(h.query(crit).getAttribute('aria-invalid'), 'true');
+  edit(h, '#boss-reduction', '61.25');
+  h.window.localStorage.setItem(stateKey, '{}');
+  const button = h.query('[data-damage-reference]');
+  button.click();
+  assert.equal(button.disabled, true);
+  h.clickMode('challenge');
+  assert.equal(button.disabled, false);
+  assert.equal(h.query(crit).value, '288.5');
+  assert.equal(h.query(crit).hasAttribute('aria-invalid'), false);
+  edit(h, '#boss-reduction', '42');
+  await Promise.resolve();
+  assert.equal(h.query('[data-damage-status]').textContent, '');
+  h.clickMode('single');
+  shared.forEach((selector, i) => assert.equal(h.query(selector), before[i]));
+  assert.equal(h.query('#boss-reduction').value, '61.25');
+  assert.equal(h.query('#buff-mode-panel').getAttribute('aria-labelledby'), 'buff-mode-single');
+  h.clickMode('challenge');
+  assert.equal(h.query('#boss-reduction').value, '42.00');
+});
+
+test('快速切換沿用各自的隊員與展開選項，分頁隱藏後重新依設定建立', async t => {
+  const h = await open(t);
+  const member = edit(h, '[data-member]', 'FP');
+  const options = h.query('.option-disclosure');
+  options.open = true;
+  h.event(options, 'toggle');
+  const shoe = edit(h, '[data-option-value="movement-speed-shoes"]', '12.5');
+  h.clickMode('challenge');
+  assert.equal(member.isConnected, false);
+  const first = edit(h, '[data-member][data-team="first"]', 'DN');
+  h.clickMode('single');
+  assert.equal(h.query('[data-member]'), member);
+  assert.equal(h.query('[data-option-value="movement-speed-shoes"]'), shoe);
+  assert.equal(member.value, 'FP');
+  h.clickMode('challenge');
+  assert.equal(h.query('[data-member][data-team="first"]'), first);
+  assert.equal(first.value, 'DN');
+  Object.defineProperty(h.window.document, 'visibilityState', {configurable:true, value:'hidden'});
+  h.window.document.dispatchEvent(new h.window.Event('visibilitychange'));
+  Object.defineProperty(h.window.document, 'visibilityState', {configurable:true, value:'visible'});
+  h.clickMode('single');
+  assert.notEqual(h.query('[data-member]'), member);
+  assert.equal(h.query('[data-member]').value, 'FP');
+  assert.equal(h.query('[data-option-value="movement-speed-shoes"]').value, '12.5');
+});
+
+test('隊伍模式切回時重新整理尚未完成的百分比輸入', async t => {
+  const h = await open(t);
+  const options = h.query('.option-disclosure');
+  options.open = true;
+  h.event(options, 'toggle');
+  const selector = '[data-option-value="movement-speed-shoes"]';
+  edit(h, selector, '');
+  h.clickMode('challenge');
+  h.clickMode('single');
+  assert.equal(h.query(selector).value, '0');
+  assert.equal(h.saved().optionsByTeam.single['movement-speed-shoes'], 0);
+});
+
+test('單欄編輯不讀取其他隊伍的配置，也不提早儲存輸入法組字', async t => {
+  const h = await open(t);
+  h.clickMode('challenge');
+  focusOptions(h);
+  const member = h.query('[data-member][data-team="second"]');
+  const other = h.query('[data-option-value="skill-damage-gloves"][data-team="second"]');
+  const value = other.value;
+  let reads = 0;
+  Object.defineProperty(other, 'value', { configurable: true, get() { reads++; return value; } });
+  h.event(member, 'compositionstart');
+  member.value = '未';
+  edit(h, '#boss-reduction', 83);
+  edit(h, '[data-option="green-beast"][data-team="first"]', false);
+  assert.equal(h.saved().membersByTeam.second[0], '');
+  assert.equal(h.saved().optionsByTeam.first['green-beast'], false);
+  assert.equal(h.saved().bossReductions.challenge, 0.83);
+  member.value = 'NP';
+  h.event(member, 'compositionend');
+  assert.equal(h.saved().membersByTeam.second[0], 'NP');
+  assert.equal(reads, 0);
+});
+
 test('mode switching preserves a composing member instead of discarding its visible edit', async t => {
   const h = await open(t); const input = h.query('[data-member]');
   h.event(input, 'compositionstart'); input.value = 'DaB'; h.event(input, 'input', { isComposing: true });
@@ -767,6 +864,23 @@ test('New classes stay out of historical Buff snapshots without changing the liv
   assert.equal(parseCoreCatalog({ ...corePayloads, classes: historical }).classes.length, corePayloads.classes.length);
 });
 
+test('職業與效果順序不同時仍共用正確索引，空效果與缺漏資料分開判斷', () => {
+  const input = structuredClone(corePayloads);
+  const entries = input.classEffects.classes.reverse();
+  entries[0].effects = {};
+  const catalog = parseCoreCatalog(input, 'fresh-json');
+  assert.deepEqual(catalog.classProfiles.map(profile => profile.record.id), entries.map(entry => entry.classId));
+  assert.deepEqual([...catalog.classesByInput.keys()], input.classes.map(record => record.id));
+  for (const profile of catalog.classProfiles) {
+    assert.equal(catalog.classesByInput.get(profile.record.id), profile);
+  }
+  entries.push(entries[0]);
+  assert.throws(() => parseCoreCatalog(input), /重複/);
+  entries.pop();
+  const missing = entries.shift();
+  assert.throws(() => parseCoreCatalog(input), error => error.message.includes('缺少 ' + missing.code));
+});
+
 test('team input lookup keeps the first enabled name or code and is scoped to the loaded roster', () => {
   const input = structuredClone(corePayloads);
   const [first, second] = input.classes;
@@ -866,6 +980,23 @@ test('class effect errors identify the editable field, and overrides remain sepa
   challenge.shield = 0;
   assert.deepEqual(row.effects, { buff: .11 });
   assert.deepEqual(row.challengeEffects, { shield: .2 });
+});
+
+test('網站載入時沿用已驗證的效果，單隊與雙隊仍各自獨立', () => {
+  const input = JSON.parse(JSON.stringify(corePayloads));
+  const [common, custom] = input.classEffects.classes;
+  custom.challengeEffects = { shield: .25 };
+  const expected = parseCoreCatalog(input);
+  const catalog = parseCoreCatalog(input, 'fresh-json');
+  assert.deepEqual(catalog, expected);
+  const [first, second] = catalog.classProfiles;
+  assert.equal(first.single, common.effects);
+  assert.notEqual(first.challenge, first.single);
+  assert.equal(second.challenge, custom.challengeEffects);
+  first.challenge.buff = .4;
+  assert.deepEqual(first.single, expected.classProfiles[0].single);
+  custom.challengeEffects.shield = 2;
+  assert.throws(() => parseCoreCatalog(input, 'fresh-json'), /shield must be a ratio/);
 });
 
 test('Schema 2 rejects incompatible, duplicate, incomplete, unknown and non-finite class data', () => {
@@ -1123,6 +1254,23 @@ test('FP and DN team skill variants share existing effect channels and mode-spec
   closeNumber(effects.buff, 1.03 * 1.092 - 1);
   assert.equal(effects.critDamageAdditive, .115);
   assert.equal(effects.defenseBreak, .25);
+});
+
+test('技能兩個版本共用效果表順序，重複效果只列一次並保留零值', () => {
+  const input = structuredClone(corePayloads);
+  const row = input.classEffects.classes.find(role => role.code === 'DN');
+  const skill = row.skillVersions['DN.FieldPowerConverted'];
+  input.effectTypes.reverse();
+  skill.normal.effects = { buff: 0, shield: .2 };
+  skill.converted.effects = { shield: .3, defenseBreak: 0 };
+  const expected = input.effectTypes.filter(type => ['buff', 'shield', 'defenseBreak'].includes(type.key));
+  for (const source of ['copy', 'fresh-json']) {
+    const catalog = parseCoreCatalog(input, source);
+    const [version] = catalog.classSkillVersions.get('DN');
+    assert.deepEqual(version.effectTypes, expected);
+    assert.equal(version.normal.shield, .2);
+    assert.equal(version.converted.shield, .3);
+  }
 });
 
 test('Skill variant data rejects unknown and cross-class options or malformed effects', () => {

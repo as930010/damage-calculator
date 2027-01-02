@@ -1,5 +1,5 @@
-import { readCorePayloads, teamDataFile, type CoreCatalogPayloads } from './catalog-files.ts';
-import { getClassSkillVersionOptions, type ClassSkillVersionOption } from '../calculation/class-skill-definitions.ts';
+import { readCorePayloads, takeStartupCatalog, teamDataFile, type CoreCatalogPayloads } from './catalog-files.ts';
+import { classSkillVersionOptions, type ClassSkillVersionOption } from '../calculation/class-skill-definitions.ts';
 import { GREEN_CONTROL_BUFF_COMPONENTS } from '../calculation/support-magazines.ts';
 import type {
   CalculationParameters,
@@ -91,7 +91,10 @@ export function effectValueIssue({ key, unit }: EffectTypeDefinition, value: num
   if (unit === 'count' && (!Number.isInteger(value) || value < 0)) return 'count';
 }
 
-export function parseCoreCatalog(payloads: CoreCatalogPayloads): CoreCatalog {
+const classEffectFields = ['classId', 'code', 'effects', 'challengeEffects', 'skillVersions'];
+
+// 網站剛解析的 JSON 由這份目錄獨佔。維護工具或其他呼叫者仍預設保留獨立的效果副本。
+export function parseCoreCatalog(payloads: CoreCatalogPayloads, source: 'copy' | 'fresh-json' = 'copy'): CoreCatalog {
   const classes = requireArray<ClassRecord>(payloads.classes, "classes");
   if (!isRecord(payloads.classEffects) || payloads.classEffects.schemaVersion !== 2) {
     throw new TypeError("classEffects requires schemaVersion 2");
@@ -102,16 +105,24 @@ export function parseCoreCatalog(payloads: CoreCatalogPayloads): CoreCatalog {
   if (!isRecord(payloads.calculationParameters)) throw new TypeError("calculationParameters must be an object");
   const raw = payloads.calculationParameters as unknown as RawCalculationParameters;
 
-  const classById = new Map<string, ClassRecord>();
+  // 先按職業清單建立索引，再依效果表的順序填入資料。空效果 {} 也是有效設定，
+  // 所以用這次讀取專屬的物件辨別尚未填入的職業。
+  const pending: EffectValues = {};
+  const profilesById = new Map<string, TeamClassProfile>();
+  let codesMatchIds = true;
+  let needsAliases = false;
   const uniqueClassCodes: string[] = [];
   for (const item of classes) {
     if (!isRecord(item) || typeof item.id !== "string" || !item.id.trim()
       || typeof item.code !== "string" || !item.code.trim()) throw new TypeError("Invalid class identity");
-    classById.set(item.id, item);
+    profilesById.set(item.id, { record: item, single: pending, challenge: pending });
+    if (item.code.toLocaleLowerCase() !== item.id) codesMatchIds = false;
+    if (!item.enabled || item.name !== item.code) needsAliases = true;
     if (item.uniquenessGroup === 'green-control') uniqueClassCodes.push(item.code);
   }
-  if (classById.size !== classes.length) throw new TypeError("classes contains duplicate IDs");
-  assertUnique(classes.map((item) => item.code), "class codes");
+  if (profilesById.size !== classes.length) throw new TypeError("classes contains duplicate IDs");
+  // 若代碼轉小寫就是 ID，前面的 ID 檢查也已確認代碼不重複。
+  if (!codesMatchIds) assertUnique(classes.map(item => item.code), 'class codes');
   const effectsByKey = uniqueIndex(effectTypes, item => item.key, 'effectTypes');
   const optionsById = uniqueIndex(loadoutOptions, item => item.id, 'loadoutOptions');
 
@@ -125,15 +136,19 @@ export function parseCoreCatalog(payloads: CoreCatalogPayloads): CoreCatalog {
     }
     return value;
   };
-  const parseEffects = (value: unknown, label: string): EffectValues => {
+  const parseEffects = (value: unknown, label: string, used?: EffectTypeDefinition[]): EffectValues => {
     if (!isRecord(value)) throw new TypeError(`請檢查 ${label} 的效果設定。沒有團隊效果時請填 {}。`);
-    const effects: EffectValues = {};
-    for (const key of Object.keys(value)) {
+    const copy: EffectValues | undefined = source === 'fresh-json' ? undefined : {};
+    for (const key in value) {
+      if (!Object.hasOwn(value, key)) continue;
       const definition = effectsByKey.get(key as EffectKey);
       if (!definition) throw new TypeError(`${label} 找不到效果 ${key}，請核對 effect-types.json 的欄位名稱。`);
-      effects[definition.key] = effectValue(definition, value[key], label);
+      const checked = effectValue(definition, value[key], label);
+      // 依效果表位置記錄，兩個版本就算填寫順序不同，共用的效果也只會列一次。
+      if (used) used[effectTypes.indexOf(definition)] = definition;
+      if (copy) copy[definition.key] = checked;
     }
-    return effects;
+    return copy ?? (value as EffectValues);
   };
   const characterBaseCritPct = requireFinite(raw.criticalDamage?.characterBasePercent, "criticalDamage.characterBasePercent");
   if (characterBaseCritPct <= 0) throw new RangeError("Invalid character base critical damage");
@@ -142,64 +157,60 @@ export function parseCoreCatalog(payloads: CoreCatalogPayloads): CoreCatalog {
     bossDamagePct: requireFinite(raw.bossDamage?.defaultBonusPercent, "bossDamage.defaultBonusPercent"),
   };
   if (!(damageBase.critDamagePct > 0) || damageBase.bossDamagePct < 0) throw new RangeError("Invalid default damage attributes");
-  const parseSkillEffect = (value: unknown, label: string): EffectValues => {
+  const parseSkillEffect = (value: unknown, label: string, used: EffectTypeDefinition[]): EffectValues => {
     if (!isRecord(value) || Object.keys(value).some(key => key !== "effects")) {
       throw new TypeError(`請檢查 ${label}，技能效果要放在 effects 裡。`);
     }
-    return parseEffects(value.effects, label + '.effects');
+    return parseEffects(value.effects, label + '.effects', used);
   };
   const classSkillVersions = new Map<string, TeamSkillVersion[]>();
-  const profilesById = new Map<string, TeamClassProfile>();
+  const classProfiles: TeamClassProfile[] = [];
   for (const entry of entries) {
     if (!isRecord(entry) || typeof entry.classId !== "string") {
       throw new TypeError("隊伍增益缺少職業代碼。");
     }
     const classId = entry.classId;
-    const record = classById.get(classId);
-    if (!record) throw new TypeError(`隊伍增益找不到職業 ${classId}，請核對職業代碼。`);
-    const code = record.code;
+    const profile = profilesById.get(classId);
+    if (!profile) throw new TypeError(`隊伍增益找不到職業 ${classId}，請核對職業代碼。`);
+    const code = profile.record.code;
     if (entry.code !== code) throw new TypeError(`隊伍增益的職業代碼不一致，${classId} 應填 ${code}。`);
-    if (profilesById.has(classId)) throw new TypeError(`隊伍增益的職業 ${code} 重複了，請保留一筆。`);
-    if (Object.keys(entry).some(key => !["classId", "code", "effects", "challengeEffects", "skillVersions"].includes(key))) {
-      throw new TypeError(`隊伍增益的 ${code} 有無法辨識的欄位。`);
+    if (profile.single !== pending) throw new TypeError(`隊伍增益的職業 ${code} 重複了，請保留一筆。`);
+    for (const key in entry) {
+      if (!classEffectFields.includes(key) && Object.hasOwn(entry, key)) {
+        throw new TypeError(`隊伍增益的 ${code} 有無法辨識的欄位。`);
+      }
     }
     if (Object.hasOwn(entry, "skillVersions")) {
       const versions = entry.skillVersions;
       if (!isRecord(versions)) throw new TypeError(`請檢查 ${code} 的技能版本設定 skillVersions。`);
-      const options = getClassSkillVersionOptions(code, 'team');
-      classSkillVersions.set(code, Object.entries(versions).map(([id, version]) => {
-        const option = options.find(item => item.id === id);
+      const skills: TeamSkillVersion[] = [];
+      for (const id in versions) {
+        if (!Object.hasOwn(versions, id)) continue;
+        const version = versions[id];
+        const option = classSkillVersionOptions.find(item => item.classId === code && item.id === id);
         if (!option || !isRecord(version) || Object.keys(version).some(key => key !== "normal" && key !== "converted")) {
           throw new TypeError(`請檢查 ${code} 的技能 ${id} 是否支援原版 normal 和轉換版 converted。`);
         }
-        const normal = parseSkillEffect(version.normal, `${id}.normal`);
-        const converted = parseSkillEffect(version.converted, `${id}.converted`);
-        return { ...option, normal, converted,
-          effectTypes: effectTypes.filter(({ key }) => normal[key] !== undefined || converted[key] !== undefined) };
-      }));
+        const used: EffectTypeDefinition[] = [];
+        const normal = parseSkillEffect(version.normal, `${id}.normal`, used);
+        const converted = parseSkillEffect(version.converted, `${id}.converted`, used);
+        skills.push({ ...option, normal, converted, effectTypes: used.filter(Boolean) });
+      }
+      classSkillVersions.set(code, skills);
     }
     const effects = parseEffects(entry.effects, code + '.effects');
     // 挑戰雙隊有專屬設定時整份取代，即使是空物件。否則複製單隊效果，兩邊各自獨立。
     const challengeEffects = Object.hasOwn(entry, 'challengeEffects')
       ? parseEffects(entry.challengeEffects, code + '.challengeEffects') : { ...effects };
-    profilesById.set(classId, { record, single: effects, challenge: challengeEffects });
+    profile.single = effects;
+    profile.challenge = challengeEffects;
+    classProfiles.push(profile);
   }
-  if (profilesById.size !== classes.length) {
-    const missing = classes.filter(item => !profilesById.has(item.id)).map(item => item.code);
+  if (classProfiles.length !== classes.length) {
+    const missing = classes.filter(item => profilesById.get(item.id)!.single === pending).map(item => item.code);
     throw new TypeError(`隊伍增益缺少 ${missing.join('、')} 的效果資料。`);
   }
-  // Aliases follow roster order even when the effect records arrive in another order.
-  const classesByInput = new Map<string, TeamClassProfile>();
-  for (const item of classes) {
-    if (!item.enabled) continue;
-    const profile = profilesById.get(item.id)!;
-    const code = item.code.toLocaleLowerCase();
-    if (!classesByInput.has(code)) classesByInput.set(code === item.id ? item.id : code, profile);
-    if (item.name && item.name !== item.code) {
-      const name = item.name.toLocaleLowerCase();
-      if (!classesByInput.has(name)) classesByInput.set(name, profile);
-    }
-  }
+  const classesByInput = codesMatchIds && !needsAliases ? profilesById : indexClassAliases(classes, profilesById);
 
   const magazineTargets = new Set<string>();
   for (const option of loadoutOptions) {
@@ -250,8 +261,24 @@ export function parseCoreCatalog(payloads: CoreCatalogPayloads): CoreCatalog {
     },
   };
 
-  return { classes, classesByInput, uniqueClassCodes, classProfiles: [...profilesById.values()], classSkillVersions,
+  return { classes, classesByInput, uniqueClassCodes, classProfiles, classSkillVersions,
     damageBase, effectTypes, effectsByKey, loadoutOptions, optionsById, parameters };
+}
+
+// 名稱或代碼相同時，依職業清單順序保留第一個啟用的職業。
+function indexClassAliases(classes: ClassRecord[], profiles: ReadonlyMap<string, TeamClassProfile>) {
+  const byInput = new Map<string, TeamClassProfile>();
+  for (const item of classes) {
+    if (!item.enabled) continue;
+    const profile = profiles.get(item.id)!;
+    const code = item.code.toLocaleLowerCase();
+    if (!byInput.has(code)) byInput.set(code, profile);
+    if (item.name && item.name !== item.code) {
+      const name = item.name.toLocaleLowerCase();
+      if (!byInput.has(name)) byInput.set(name, profile);
+    }
+  }
+  return byInput;
 }
 
 export function parseSkillReferenceCatalog(payload: unknown, classes: readonly ClassRecord[]): SkillReferenceCatalog {
@@ -274,10 +301,12 @@ function dataUrl(name: string) {
   return typeof document === 'undefined' ? undefined : document.querySelector<HTMLMetaElement>(`meta[name="${name}-url"]`)?.content;
 }
 async function fetchJson(baseUrl: URL, path: string, fetcher: typeof fetch, versioned?: string): Promise<unknown> {
-  const url = versioned ? new URL(versioned, document.baseURI) : new URL(path, baseUrl);
-  const response = await fetcher(url, { cache: versioned ? "force-cache" : "no-cache" });
+  const pending = versioned && fetcher === fetch && takeStartupCatalog(versioned);
+  const prepared = pending ? await pending : undefined;
+  const response = prepared?.response ?? await fetcher(versioned ? new URL(versioned, document.baseURI) : new URL(path, baseUrl),
+    { cache: versioned ? "force-cache" : "no-cache" });
   if (!response.ok) throw new Error(`Unable to load ${path}: HTTP ${response.status}`);
-  return response.json() as Promise<unknown>;
+  return prepared ? prepared.data : response.json() as Promise<unknown>;
 }
 
 /** Load version-controlled JSON from the site's same-origin data directory. */
@@ -286,7 +315,7 @@ export async function loadCoreCatalog(baseUrl: URL, fetcher: typeof fetch = fetc
   const payloads = teamUrl
     ? await fetchJson(baseUrl, teamDataFile, fetcher, teamUrl) as CoreCatalogPayloads
     : await readCorePayloads(name => fetchJson(baseUrl, name, fetcher));
-  return parseCoreCatalog(payloads);
+  return parseCoreCatalog(payloads, fetcher === fetch ? 'fresh-json' : 'copy');
 }
 
 export async function loadSkillReferenceCatalog(baseUrl: URL, classes: readonly ClassRecord[], fetcher: typeof fetch = fetch): Promise<SkillReferenceCatalog> {

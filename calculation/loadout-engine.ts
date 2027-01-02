@@ -1,4 +1,4 @@
-import { aggregateCharacterAttributes, aggregateStat, prepareCharacterAttributeInput } from "./attribute-aggregation.ts";
+import { aggregateCharacterAttributes, appendWeaponAttack, prepareCharacterAttributeInput } from "./attribute-aggregation.ts";
 import { calculateAttack, calculateWeaponBaseAttack, resolveAttackParameters } from "./attack.ts";
 import { calculateCombatRates } from "./engine.ts";
 import { updateCriticalPenalty } from "./probability.ts";
@@ -7,7 +7,7 @@ import { resolveClassCritDamagePassivePct } from "./class-damage-passives.ts";
 import { calculateFinalDamage } from "./final-damage.ts";
 import { calculateProductStat } from "./multiplicative.ts";
 import type { SimulatorEquipmentContributionGroups } from "./equipment-catalog.ts";
-import { resolveCombatRateSources } from "./combat-rate-sources.ts";
+import { mapCombatRateSources } from "./combat-rate-sources.ts";
 import type {
   CombatRateSourceRulesDocument,
   CombatRateSourceValues,
@@ -89,7 +89,7 @@ export function finalDamageInputs(
     'attributes' | 'attack' | 'combatRates' | 'generalMultiplicativeDamage' | 'multiplicativeCritDamage' | 'classCritDamagePassivePct'>,
 ): FinalDamageInput {
   const { attributes, attack, combatRates, generalMultiplicativeDamage, multiplicativeCritDamage, classCritDamagePassivePct } = result;
-  return {
+  const values: FinalDamageInput = {
     lowerDamage: attack.lowerDamage,
     upperDamage: attack.upperDamage,
     critRate: combatRates.critRate.finalRate,
@@ -107,7 +107,6 @@ export function finalDamageInputs(
     fullHealthKillDamagePct: statTotal(attributes, 'fullHealthKillDamagePct'),
     strongerPct: attributes.conditionalDamage.strongerPct,
     heatPct: attributes.conditionalDamage.heatPct,
-    ...(input.bossHealthCondition ? { bossHighHealthShare: (input.bossHealthCondition === 'above' ? 1 : 0) as 0 | 1 } : {}),
     generalMultiplicativeDamage: generalMultiplicativeDamage.value,
     adaptabilityPct: statTotal(attributes, 'adaptabilityPct'),
     superAdaptabilityPct: statTotal(attributes, 'superAdaptabilityPct'),
@@ -117,6 +116,8 @@ export function finalDamageInputs(
     externalDefenseBreakRate: input.externalDefenseBreakRate ?? 0,
     defenseIgnoreAdditive: input.defenseIgnoreAdditive ?? 0,
   };
+  if (input.bossHealthCondition) values.bossHighHealthShare = input.bossHealthCondition === 'above' ? 1 : 0;
+  return values;
 }
 
 function statTotal(result: CharacterAttributeResult, key: string): number {
@@ -125,23 +126,24 @@ function statTotal(result: CharacterAttributeResult, key: string): number {
 
 /** Calculate actual in-combat rates without requiring weapon attack inputs. */
 export function calculateLoadoutCombatRates(input: CombatRateCalculationInput): CombatRateEngineResult {
-  const resolvedRateSources = resolveCombatRateSources(
+  const { critRate, extremization } = mapCombatRateSources<ResolvedPercentEffect>(
     input.combatRateSourceRules,
     input.combatRateSourceValues,
+    ({ id, method }, valuePct) => ({ id, method, valuePct, sourceId: id }),
   );
+  if (input.additionalCritRateEffects) {
+    for (const effect of input.additionalCritRateEffects) critRate.push(effect);
+  }
+  if (input.additionalExtremizationEffects) {
+    for (const effect of input.additionalExtremizationEffects) extremization.push(effect);
+  }
   return calculateCombatRates({
     classId: input.classId,
     classEffects: input.classCombatEffects,
     baseCritRatePct: input.baseCritRatePct,
     baseExtremizationPct: input.baseExtremizationPct,
-    otherCritEffects: [
-      ...resolvedRateSources.critRate.map((effect) => ({ ...effect, sourceId: effect.id })),
-      ...(input.additionalCritRateEffects ?? []),
-    ],
-    otherExtremizationEffects: [
-      ...resolvedRateSources.extremization.map((effect) => ({ ...effect, sourceId: effect.id })),
-      ...(input.additionalExtremizationEffects ?? []),
-    ],
+    otherCritEffects: critRate,
+    otherExtremizationEffects: extremization,
     targetCritPenaltyPct: input.targetCritPenaltyPct,
   });
 }
@@ -180,23 +182,17 @@ function prepareAttributes(input: LoadoutAttributeInput, requireWeapon: boolean,
     sourceId: "weapon-base-attack",
     stats: calculateWeaponBaseAttack({ attackLevel: statTotal(attributes, "attackLevel"), ...resolvedAttack }),
   };
-  // Only these two totals depend on the weapon. Append its finite values last,
-  // preserving source order, per-lowerwear caps and the full breakdown.
-  const stats = defenseOnly ? undefined : { ...attributes.stats };
+  // 此次彙總的明細尚未交給其他功能，只有雙攻需要加上武器。單讀破防仍驗證規則。
   for (const key of ["physicalAttack", "magicalAttack"] as const) {
-    const rule = input.attributeRules.find(rule => rule.key === key);
-    if (!rule) throw new Error(`sharedSources source ${weapon.sourceId} uses unknown stat ${key}.`);
-    if (!stats) continue;
-    const detail = stats[key];
-    stats[key] = aggregateStat(rule, input.sources.lowerwearAlternativeEnabled !== false,
-      [...detail.sharedSources, { sourceId: weapon.sourceId, valuePct: weapon.stats[key] }],
-      detail.lowerwearASources, detail.lowerwearBSources);
+    const known = defenseOnly ? input.attributeRules.some(rule => rule.key === key) : Object.hasOwn(attributes.stats, key);
+    if (!known) {
+      throw new Error(`sharedSources source ${weapon.sourceId} uses unknown stat ${key}.`);
+    }
+    if (!defenseOnly) appendWeaponAttack(attributes.stats[key], input.sources.lowerwearAlternativeEnabled !== false,
+      { sourceId: weapon.sourceId, valuePct: weapon.stats[key] });
   }
-  if (!stats) return { attributes, prepared, resolvedAttack };
-  const attributeInput = prepared.attributeInput;
-  return { attributes: { ...attributes, stats }, resolvedAttack,
-    prepared: { ...prepared, attributeInput: { ...attributeInput, sharedSources: attributeInput.sharedSources.concat(weapon) } },
-  };
+  if (!defenseOnly) prepared.attributeInput.sharedSources = prepared.attributeInput.sharedSources.concat(weapon);
+  return { attributes, prepared, resolvedAttack };
 }
 
 function finishDamage(

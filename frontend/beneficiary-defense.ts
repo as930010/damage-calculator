@@ -7,7 +7,8 @@ import { parseState, type LoadoutState } from './state.ts';
 import { equipmentDefenseRates, evaluateLoadout, projectDamage } from './projection.ts';
 
 // Only the latest draft can be reused. Release its parsed fields as soon as damage validation finishes.
-type DraftSummary = { raw: string; rates: number[]; damage: DamageBase | { error: unknown }; pendingValidation?: LoadoutState };
+// 選項失效時 damage 為 null，仍可在需要時另取破防率。
+type DraftSummary = { raw: string; rates?: number[]; damage: DamageBase | { error: unknown } | null; pendingValidation?: LoadoutState };
 type DataSource = { url: string; request: Promise<GameData>; catalog?: CatalogIndex; latest?: DraftSummary };
 let cached: DataSource | undefined;
 function loadBeneficiaryData(dataUrl: string) {
@@ -31,21 +32,26 @@ function parseDefenseDraft(raw: string) {
 /** Readonly bridge to the homepage engine; no second loadout format or persisted totals. */
 export async function readBeneficiaryDefense(dataUrl: string, raw: string | null): Promise<{ rates: number[]; source: 'loadout' | 'empty' }> {
   if (!raw) return { rates: [0], source: 'empty' };
-  if (cached?.url === dataUrl && cached.latest?.raw === raw) {
+  if (cached?.url === dataUrl && cached.latest?.raw === raw && cached.latest.rates) {
     return { rates: cached.latest.rates.slice(), source: 'loadout' };
   }
   // 第一次先檢查草稿才下載資料。已有請求時，等同時發出的傷害引用完成再判斷是否需要解析。
   const state = cached?.url === dataUrl ? undefined : parseDefenseDraft(raw);
   const source = loadBeneficiaryData(dataUrl);
   const data = await source.request;
-  if (source.latest?.raw !== raw) source.latest = summarize(data, state ?? parseDefenseDraft(raw), raw, false);
-  return { rates: source.latest.rates.slice(), source: 'loadout' };
+  const previous = source.latest?.raw === raw ? source.latest : undefined;
+  if (previous?.rates) return { rates: previous.rates.slice(), source: 'loadout' };
+  const summary = summarize(data, state ?? parseDefenseDraft(raw), raw, previous?.damage === null ? 'invalid' : 'pending');
+  source.latest = summary;
+  return { rates: summary.rates.slice(), source: 'loadout' };
 }
 
-function summarize(data: GameData, state: LoadoutState, raw: string, validated: boolean): DraftSummary {
+function summarize(data: GameData, state: LoadoutState, raw: string, validation: 'pending' | 'valid' | 'invalid') {
   const evaluation = evaluateLoadout(data, state, false);
   if (!evaluation.attributes) throw evaluation.attributeError;
-  const rates = equipmentDefenseRates(evaluation);
+  const equipment = equipmentDefenseRates(evaluation);
+  const rates = equipment.length ? equipment : [0];
+  if (validation === 'invalid') return { raw, rates, damage: null };
   // Partial drafts and ambiguous lowerwear may still supply usable defense rates.
   let damage: DraftSummary['damage'];
   try {
@@ -53,7 +59,7 @@ function summarize(data: GameData, state: LoadoutState, raw: string, validated: 
   } catch (error) {
     damage = { error };
   }
-  return { raw, rates: rates.length ? rates : [0], damage, pendingValidation: validated ? undefined : state };
+  return { raw, rates, damage, pendingValidation: validation === 'pending' ? state : undefined };
 }
 
 function parseDamageDraft(raw: string) {
@@ -63,14 +69,12 @@ function parseDamageDraft(raw: string) {
   return state;
 }
 
-function validatedDraft(data: GameData, state: LoadoutState, source?: DataSource) {
+const invalidOptions = '首頁工作草稿含無效或已變更的選項，請在傷害計算機確認並保存後再引用。';
+function validDraftOptions(data: GameData, state: LoadoutState, source?: DataSource) {
   // 同一份下載資料不會被修改，沿用讀取防禦時已建立的裝備索引。
   const catalog = source ? source.catalog ??= createCatalogIndex(data, source.url, 'reuse') : createCatalogIndex(data);
   const role = catalog.classById(state.Job);
-  if (!role?.active || invalidLoadoutFields(state, data, catalog).length) {
-    throw new Error('首頁工作草稿含無效或已變更的選項，請在傷害計算機確認並保存後再引用。');
-  }
-  return state;
+  return !!role?.active && !invalidLoadoutFields(state, data, catalog).length;
 }
 
 function damageBase(state: LoadoutState, result: ReturnType<typeof projectDamage>['result']): DamageBase {
@@ -101,20 +105,30 @@ function damageBase(state: LoadoutState, result: ReturnType<typeof projectDamage
 
 /** Read the working draft with the same rules and effective totals as the calculator. */
 export function projectBeneficiaryDamage(data: GameData, raw: string): DamageBase {
-  const state = validatedDraft(data, parseDamageDraft(raw));
+  const state = parseDamageDraft(raw);
+  if (!validDraftOptions(data, state)) throw new Error(invalidOptions);
   return damageBase(state, projectDamage(data, state).result);
 }
 
 export async function readBeneficiaryDamage(dataUrl: string, raw: string): Promise<DamageBase> {
   const source = loadBeneficiaryData(dataUrl);
-  const data = await source.request;
-  if (source.latest?.raw !== raw) {
-    source.latest = summarize(data, validatedDraft(data, parseDamageDraft(raw), source), raw, true);
-  } else if (source.latest.pendingValidation) {
-    validatedDraft(data, source.latest.pendingValidation, source);
-    source.latest.pendingValidation = undefined;
+  let summary = source.latest;
+  if (summary?.raw !== raw || summary.pendingValidation) {
+    const data = await source.request;
+    // 等待期間可能已有其他引用完成，重新確認草稿後才做驗證。
+    summary = source.latest;
+    if (summary?.raw !== raw) {
+      const state = parseDamageDraft(raw);
+      summary = source.latest = validDraftOptions(data, state, source)
+        ? summarize(data, state, raw, 'valid') : { raw, damage: null };
+    } else if (summary.pendingValidation) {
+      // 選項失效時仍可沿用破防率，驗證完成後不再保留整份配裝。
+      if (!validDraftOptions(data, summary.pendingValidation, source)) summary.damage = null;
+      summary.pendingValidation = undefined;
+    }
   }
-  const { damage } = source.latest;
+  const { damage } = summary;
+  if (damage === null) throw new Error(invalidOptions);
   if ('error' in damage) throw damage.error;
   return { ...damage };
 }

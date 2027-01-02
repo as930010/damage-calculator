@@ -25,7 +25,8 @@ type StatSources = {
 // 同一張表負責檢查屬性名稱與收集三組來源。沒有數值的部位不必建立清單。
 function indexRules(rules: readonly AttributeRule[], selected?: ReadonlySet<string>) {
   const byKey = new Map<string, StatSources | null>();
-  for (const rule of rules) {
+  for (let i = 0; i < rules.length; i++) {
+    const rule = rules[i];
     if (!rule.key.trim()) {
       throw new TypeError("Attribute rule keys must be non-empty strings.");
     }
@@ -55,8 +56,10 @@ function collectSources(
   sources: readonly StatContribution[],
   byKey: ReadonlyMap<string, StatSources | null>,
   label: keyof StatSources,
+  include = true,
 ): void {
-  for (const source of sources) {
+  for (let i = 0; i < sources.length; i++) {
+    const source = sources[i];
     if (!source.sourceId.trim()) {
       throw new TypeError(`${label} sourceId must be a non-empty string.`);
     }
@@ -68,7 +71,7 @@ function collectSources(
       }
       const valuePct = source.stats[key];
       if (!Number.isFinite(valuePct)) throw new TypeError(`${label}.${source.sourceId}.${key} must be a finite number.`);
-      if (bucket === null) continue;
+      if (!include || bucket === null) continue;
       const detail = { sourceId: source.sourceId, valuePct };
       const details = bucket[label];
       if (details) details.push(detail);
@@ -112,7 +115,7 @@ export function prepareCharacterAttributeInput(
     const ordinary: StatContribution[] = [];
     // 基礎屬性永遠排在裝備之前，與裝備使用相同的條件屬性分流規則。
     if (base) append(base);
-    for (const source of sources) append(source);
+    for (let i = 0; i < sources.length; i++) append(sources[i]);
     return ordinary;
 
     function append(source: StatContribution) {
@@ -160,18 +163,21 @@ export function aggregateConditionalSources(
   sources: readonly EffectValueDetail[],
   label: string,
 ): { totalPct: number; sources: readonly EffectValueDetail[] } {
-  const ids = new Set<string>();
-  for (const source of sources) {
+  let total = 0;
+  const ids = sources.length > 1 ? new Set<string>() : undefined;
+  for (let i = 0; i < sources.length; i++) {
+    const source = sources[i];
     if (!source.sourceId.trim()) {
       throw new TypeError(`${label} sourceId must be a non-empty string.`);
     }
-    if (ids.has(source.sourceId)) {
+    if (ids?.has(source.sourceId)) {
       throw new TypeError(`${label} sourceId duplicates ${source.sourceId}.`);
     }
-    ids.add(source.sourceId);
-    requireFinite(source.valuePct, `${label}.${source.sourceId}.valuePct`);
+    ids?.add(source.sourceId);
+    if (!Number.isFinite(source.valuePct)) throw new TypeError(`${label}.${source.sourceId}.valuePct must be a finite number.`);
+    total += source.valuePct;
   }
-  return { totalPct: snapToInteger(sumDetails(sources)), sources: [...sources] };
+  return { totalPct: snapToInteger(total), sources: sources.slice() };
 }
 
 /**
@@ -186,14 +192,16 @@ export function aggregateCharacterAttributes(
   const byKey = indexRules(input.rules, selected);
   collectSources(input.sharedSources, byKey, "sharedSources");
   collectSources(input.lowerwearA, byKey, "lowerwearA");
-  collectSources(input.lowerwearB, byKey, "lowerwearB");
   const dual = input.lowerwearAlternativeEnabled !== false;
+  // 單下衣仍檢查另一套的輸入，但不建立不會顯示或加總的明細。
+  collectSources(input.lowerwearB, byKey, "lowerwearB", dual);
   const stats: Record<string, AggregatedAttributeDetail> = {};
-  for (const rule of input.rules) {
+  for (let i = 0; i < input.rules.length; i++) {
+    const rule = input.rules[i];
     const key = rule.key;
     const sources = byKey.get(key);
     if (!sources) continue;
-    stats[key] = aggregateStat(rule, dual, sources.sharedSources ?? [], sources.lowerwearA ?? [], dual ? sources.lowerwearB ?? [] : []);
+    stats[key] = aggregateStat(rule, dual, sources.sharedSources ?? [], sources.lowerwearA ?? [], sources.lowerwearB ?? []);
   }
 
   const stronger = aggregateConditionalSources(
@@ -228,18 +236,37 @@ export function capLowerwearTotals(
   return { rawA, rawB, effectiveA, effectiveB, average: (effectiveA + effectiveB) / 2 };
 }
 
-function statTotals(sharedTotal: number, lowerwearA: number, lowerwearB: number, dual: boolean, cap?: number) {
+function statTotals(sharedTotal: number, lowerwearA: number, lowerwearB: number, dual: boolean, cap?: number,
+  totals = { lowerwearAverage: 0, totalBeforeCap: 0, finalTotal: 0 }) {
   const lowerwearAverage = dual ? (lowerwearA + lowerwearB) / 2 : lowerwearA;
   const total = sharedTotal + lowerwearAverage;
   const totalBeforeCap = cap === undefined ? snapToInteger(total) : snapToBoundary(total, cap);
   const finalTotal = cap === undefined ? totalBeforeCap
     : dual ? capLowerwearTotals({ sharedTotal, lowerwearA, lowerwearB }, cap).average : Math.min(cap, totalBeforeCap);
-  return { lowerwearAverage, totalBeforeCap, finalTotal };
+  totals.lowerwearAverage = lowerwearAverage;
+  totals.totalBeforeCap = totalBeforeCap;
+  totals.finalTotal = finalTotal;
+  return totals;
 }
 
 /** Appending a shared source leaves both lowerwear sums unchanged. */
 export function sharedTrialTotal(detail: AggregatedAttributeDetail, dual: boolean, delta: number): number {
   return statTotals(detail.sharedTotal + delta, detail.lowerwearA, detail.lowerwearB, dual, detail.cap).finalTotal;
+}
+
+function updateStatTotals(detail: AggregatedAttributeDetail, dual: boolean) {
+  statTotals(detail.sharedTotal, detail.lowerwearA, detail.lowerwearB, dual, detail.cap, detail);
+  return detail;
+}
+
+/** 反覆替換共用來源時沿用兩套下衣的加總。回傳的試算明細只供當次讀取，原始明細不變。 */
+export function prepareSharedStatTrial(detail: AggregatedAttributeDetail, dual: boolean) {
+  const trial = { ...detail };
+  return (sources: readonly EffectValueDetail[]) => {
+    trial.sharedSources = sources;
+    trial.sharedTotal = sumDetails(sources);
+    return updateStatTotals(trial, dual);
+  };
 }
 
 export function aggregateStat(rule: AttributeRule, dual: boolean, sharedSources: readonly EffectValueDetail[],
@@ -248,11 +275,19 @@ export function aggregateStat(rule: AttributeRule, dual: boolean, sharedSources:
   const lowerwearA = sumDetails(lowerwearASources);
   const lowerwearB = sumDetails(lowerwearBSources);
   const cap = rule.cap?.value;
-  const { lowerwearAverage, totalBeforeCap, finalTotal } = statTotals(sharedTotal, lowerwearA, lowerwearB, dual, cap);
-  return {
+  const detail: AggregatedAttributeDetail = {
     key: rule.key, sharedSources, lowerwearASources, lowerwearBSources, sharedTotal, lowerwearA, lowerwearB,
-    lowerwearAverage, totalBeforeCap, ...(cap === undefined ? {} : { cap }), finalTotal,
+    lowerwearAverage: 0, totalBeforeCap: 0, finalTotal: 0,
   };
+  if (cap !== undefined) detail.cap = cap;
+  return updateStatTotals(detail, dual);
+}
+
+/** 只用於尚未交付的彙總結果。武器基礎值排在最後，沿用未套用上限的各組加總。 */
+export function appendWeaponAttack(detail: AggregatedAttributeDetail, dual: boolean, source: EffectValueDetail) {
+  detail.sharedSources = detail.sharedSources.concat(source);
+  detail.sharedTotal += source.valuePct;
+  updateStatTotals(detail, dual);
 }
 
 /** Validate the ordinary inputs, then resolve only the preliminary stat required by weapon-base attack. */

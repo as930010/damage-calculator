@@ -8,15 +8,19 @@ import { pagePaths } from './site-shell.mjs';
 
 // Sent to the browser. Warm the HTTP cache without executing another page or
 // creating a second app. Navigation never waits for this optional work.
-function prefetchTabs(tabs, shouldLoad) {
-  let baseURI, preloads;
-  const queued = new Map();
+function prefetchTabs(tabs, prefix, shouldLoad) {
+  let rootPath, origin;
+  const queued = new Set();
+  const routes = Object.keys(tabs);
+  const unconfirmed = new Set();
+  // 建置時三個目的頁和所有資源都使用相同的網站相對路徑。
+  const pathFor = href => rootPath + href.slice(prefix.length);
   // 只記住本分頁近期載入成功的公開路徑。正式導覽和啟動時的預載仍由瀏覽器處理。
   const key = 'damage-calculator.tab-prefetch.v1';
-  let since, ready, pendingLinks = 0;
-  function startBatch() {
-    baseURI = document.baseURI;
+  let since, ready, savedSize, pendingLinks = 0;
+  function readReady() {
     since = Date.now();
+    ready = undefined;
     try {
       const saved = JSON.parse(sessionStorage.getItem(key));
       if (Number.isFinite(saved?.time) && since >= saved.time && since - saved.time < 120000 && Array.isArray(saved.paths)) {
@@ -25,47 +29,111 @@ function prefetchTabs(tabs, shouldLoad) {
       }
     } catch { /* 停用儲存時只在本頁去重。 */ }
     ready ??= new Set();
+    savedSize = ready.size;
+  }
+  function startBatch() {
+    const root = new URL(prefix, document.baseURI);
+    rootPath = root.pathname;
+    origin = root.origin;
+    readReady();
+    collectPreloads();
+    addEventListener('pagehide', saveReady);
     // 非同步腳本和預取可能早於導覽列。解析完成後再同步尚未出現的連結。
     if (!bindTabs()) document.addEventListener('readystatechange', bindTabs, { once: true });
   }
+  function trackPreload(link) {
+    const href = link.getAttribute('href');
+    if (href?.startsWith(prefix)) {
+      const path = pathFor(href);
+      if (!ready.has(path)) unconfirmed.add(origin + path);
+      return;
+    }
+    const url = link.href;
+    if (url.startsWith(origin + rootPath) && !ready.has(url.slice(origin.length))) unconfirmed.add(url);
+  }
+  // 隊伍頁引用配裝時才把預載連結從範本移到 head 末尾。只在移出後補登記一次。
+  let bridgeTracked = false;
+  function trackBridge() {
+    if (bridgeTracked) return;
+    const template = document.getElementById('beneficiary-preloads');
+    if (!template) {
+      bridgeTracked = document.readyState !== 'loading';
+      return;
+    }
+    if (template.content.childElementCount) return;
+    for (let link = template.nextElementSibling; link; link = link.nextElementSibling) {
+      if (link.rel === 'modulepreload' || link.rel === 'preload') trackPreload(link);
+    }
+    bridgeTracked = true;
+  }
   function bindTabs() {
-    const links = document.querySelectorAll('.site-tabs a:not([aria-current])');
-    for (const link of links) {
+    const nav = intentRoot === document ? document.getElementsByClassName('site-tabs')[0] : intentRoot;
+    let bound = 0;
+    for (const link of nav?.getElementsByTagName('a') ?? []) {
+      if (link.hasAttribute('aria-current')) continue;
       const route = link.getAttribute('href');
       if (!Object.hasOwn(tabs, route)) continue;
+      bound++;
       const tab = tabs[route];
       tab.link = link;
-      link.toggleAttribute('data-tab-prefetch', !!tab.pending || ready.has(link.pathname));
+      if (ready) link.toggleAttribute('data-tab-prefetch', !!tab.pending || ready.has(pathFor(route)));
     }
-    return document.readyState !== 'loading' || links.length === Object.keys(tabs).length;
+    return document.readyState !== 'loading' || bound === routes.length;
   }
   function releaseHint(event) {
     this.remove();
     const success = event.type === 'load';
-    const href = this.href;
-    const path = queued.get(href);
+    const href = this.getAttribute('href');
     if (success) {
-      ready.add(path);
+      ready.add(pathFor(href));
       queued.delete(href);
     }
-    if (path.endsWith('/')) {
-      const tab = tabs[this.getAttribute('href')];
+    if (href.endsWith('/')) {
+      const tab = tabs[href];
       tab.pending = false;
-      tab.link?.toggleAttribute('data-tab-prefetch', success);
+      tab.link?.toggleAttribute('data-tab-prefetch', success || ready.has(pathFor(href)));
     }
     if (--pendingLinks) return;
-    removeEventListener('pagehide', saveReady);
     saveReady();
   }
-  function saveReady() {
+  function confirmPreloads(entries) {
+    for (const entry of entries) {
+      if (entry.responseStatus !== 200 || !unconfirmed.delete(entry.name)) continue;
+      ready.add(entry.name.slice(origin.length));
+      if (!unconfirmed.size) break;
+    }
+  }
+  function resumeBatch() {
+    // 其他頁可能已載入選用模組。沿用同一分頁的最新紀錄與原本期限。
+    readReady();
+    for (const url of unconfirmed) {
+      if (ready.has(url.slice(origin.length))) unconfirmed.delete(url);
+    }
+    bindTabs();
+  }
+  function saveReady(event) {
+    // 背景預取結束後仍可能引用首頁配裝，離頁前再登記這批共用檔案。
+    if (event?.type === 'pagehide') trackBridge();
     // 當前頁的必要資源也會出現在其他頁的預取清單中。只採用已完成的成功回應。
     if (location.pathname.endsWith('/') && !location.search) ready.add(location.pathname);
-    if (preloads.size) {
-      for (const entry of performance.getEntriesByType?.('resource') ?? []) {
-        if (entry.responseStatus === 200 && preloads.delete(entry.name)) ready.add(new URL(entry.name).pathname);
-      }
+    if (unconfirmed.size === 1 && performance.getEntriesByName) {
+      const [url] = unconfirmed;
+      confirmPreloads(performance.getEntriesByName(url, 'resource'));
+    } else if (unconfirmed.size) {
+      confirmPreloads(performance.getEntriesByType?.('resource') ?? []);
     }
-    try { sessionStorage.setItem(key, JSON.stringify({ time: since, paths: [...ready] })); } catch {}
+    // 背景預取可能比本頁的預載先完成，切頁時再確認尚未收到成功回應的檔案。
+    if (bridgeTracked && !pendingStartup && !pendingLinks && !unconfirmed.size
+      && !routes.some(route => tabs[route].assets || tabs[route].optional.length)) {
+      removeEventListener('pagehide', saveReady);
+    } else if (event?.persisted) {
+      addEventListener('pageshow', resumeBatch, { once: true });
+    }
+    if (savedSize === ready.size) return;
+    try {
+      sessionStorage.setItem(key, JSON.stringify({ time: since, paths: [...ready] }));
+      savedSize = ready.size;
+    } catch {}
   }
   let pendingStartup = document.readyState === 'complete' ? 0 : 1;
   let waitingForStartup = false;
@@ -76,15 +144,14 @@ function prefetchTabs(tabs, shouldLoad) {
   // 已經備妥時不查畫面，也不再讀取配裝或技能面板的儲存設定。
   function prefetch(paths, condition) {
     for (const href of paths) {
-      const url = new URL(href, baseURI);
-      if (ready.has(url.pathname) || queued.has(url.href)) continue;
-      preloads ??= new Set([...document.head.querySelectorAll('link[rel="modulepreload"],link[rel="preload"]')].map(link => link.href));
-      if (preloads.has(url.href)) continue;
+      if (queued.has(href)) continue;
+      const path = pathFor(href);
+      if (ready.has(path) || unconfirmed.has(origin + path)) continue;
       if (condition) {
         if (!shouldLoad(condition.key, condition.flag, condition.pendingKey)) return false;
         condition = undefined;
       }
-      queued.set(url.href, url.pathname);
+      queued.add(href);
       // 快速切頁時只留下已成功的項目，不等整批下載完，也不逐筆寫入。
       if (++pendingLinks === 1) addEventListener('pagehide', saveReady);
       const link = document.createElement('link');
@@ -103,11 +170,13 @@ function prefetchTabs(tabs, shouldLoad) {
   function stillPending(group) {
     return !prefetch(group.files, group);
   }
-  function warm(routes, documentsOnly = false) {
+  function warm(routes, background = false) {
     if (!canPrefetch()) return;
     if (!ready) startBatch();
     prefetch(routes);
-    if (documentsOnly) return;
+    // 首次預取時才知道哪些必要資料還在下載。使用者指定的分頁仍可優先載入。
+    if (background && pendingStartup) return;
+    trackBridge();
     for (const route of routes) {
       const tab = tabs[route];
       if (tab.assets) {
@@ -117,38 +186,62 @@ function prefetchTabs(tabs, shouldLoad) {
       tab.optional = tab.optional.filter(stillPending);
     }
   }
-  // 已預取網頁時，滑鼠指向或鍵盤聚焦仍要補齊該頁的樣式、程式和資料。
+  // 第一次指向分頁時可能還在切換配裝。再次進入時只補缺少的選用檔案。
+  function warmTarget(route) {
+    const tab = tabs[route];
+    if (tab.assets) warm([route]);
+    else if (tab.optional.length && canPrefetch()) {
+      trackBridge();
+      tab.optional = tab.optional.filter(stillPending);
+    }
+  }
   function intent(event) {
     const tab = event.target.closest?.('.site-tabs a:not([aria-current])');
-    if (!tab) return;
+    if (!tab || (event.relatedTarget?.nodeType && tab.contains(event.relatedTarget))) return;
     const route = tab.getAttribute('href');
-    if (Object.hasOwn(tabs, route) && tabs[route].assets) warm([route]);
+    if (Object.hasOwn(tabs, route)) warmTarget(route);
+  }
+  // 只在導覽列尚未出現時暫用整頁事件，避免工具區的移動與焦點切換反覆查找分頁。
+  let intentRoot;
+  function listenForTabs() {
+    if (intentRoot) stopListening();
+    intentRoot = document.getElementsByClassName('site-tabs')[0] ?? document;
+    intentRoot.addEventListener('pointerover', intent);
+    intentRoot.addEventListener('focusin', intent);
+    if (intentRoot === document && document.readyState === 'loading') {
+      document.addEventListener('readystatechange', listenForTabs, { once: true });
+    }
+  }
+  function stopListening() {
+    intentRoot.removeEventListener('pointerover', intent);
+    intentRoot.removeEventListener('focusin', intent);
   }
   function finish() {
     if (document.visibilityState !== 'visible') {
       document.addEventListener('visibilitychange', schedule, { once: true });
       return;
     }
-    // 主要程式與必要資料尚未到齊時，只取其他頁的 HTML。使用者指定的分頁仍可優先載入。
+    warm(routes, true);
     if (pendingStartup) {
-      warm(Object.keys(tabs), true);
       waitingForStartup = true;
       return;
     }
-    document.removeEventListener('pointerover', intent);
-    document.removeEventListener('focusin', intent);
-    warm(Object.keys(tabs));
-    if (!ready || !Object.values(tabs).some(tab => tab.optional.length)) return;
-    // 首次配裝可能在預取結束後才存入。只在仍缺檔案的分頁上重新確認。
-    for (const tab of document.querySelectorAll('.site-tabs a:not([aria-current])')) {
-      const route = tab.getAttribute('href');
-      if (!Object.hasOwn(tabs, route)) continue;
-      let pending = tabs[route].optional;
-      if (!pending.length) continue;
+    document.removeEventListener('readystatechange', listenForTabs);
+    stopListening();
+    // 其他頁都備妥時沒有預取完成事件，本頁剛載入的檔案仍要留給下一頁使用。
+    if (ready && !pendingLinks) saveReady();
+    // 慢速連線可能尚未執行 startBatch。恢復後只在使用者指定分頁時重試。
+    if (!ready) {
+      stopTrackingData();
+      bindTabs();
+    }
+    for (const route of routes) {
+      const target = tabs[route];
+      const tab = target.link;
+      if (!tab || (!target.assets && !target.optional.length)) continue;
       function retry() {
-        if (!canPrefetch()) return;
-        pending = pending.filter(stillPending);
-        if (!pending.length) {
+        warmTarget(route);
+        if (!target.assets && !target.optional.length) {
           tab.removeEventListener('pointerenter', retry);
           tab.removeEventListener('focus', retry);
         }
@@ -170,7 +263,7 @@ function prefetchTabs(tabs, shouldLoad) {
   }
   // 不必等待主題選單和圖片。若錯過入口腳本的載入事件，整頁載入時仍可接手。
   function onLoad(event) {
-    if (event.currentTarget === document && !event.target.matches?.('script[type="module"][src]')) return;
+    if (event.currentTarget === document && (event.target.type !== 'module' || event.target.tagName !== 'SCRIPT' || !event.target.hasAttribute('src'))) return;
     document.removeEventListener('load', onLoad, true);
     removeEventListener('load', onLoad);
     startupFinished();
@@ -179,16 +272,39 @@ function prefetchTabs(tabs, shouldLoad) {
     document.addEventListener('load', onLoad, true);
     addEventListener('load', onLoad);
   }
-  // window.load 可能早於 JSON 完成。略過已完成的請求與低優先度的選用資料。
-  if (performance.getEntriesByName) {
-    for (const link of document.head.querySelectorAll('link[rel="preload"][as="fetch"]:not([fetchpriority="low"])')) {
-      if (!link.relList.supports?.('preload') || performance.getEntriesByName(link.href, 'resource').length) continue;
+  // 閒置前先記住已結束的預載，包含沒有下載紀錄的失敗請求。等確實需要預取才讀取連結。
+  let finishedData = new WeakSet();
+  function markFinished(event) {
+    if (event.target.rel === 'preload') finishedData.add(event.target);
+  }
+  function stopTrackingData() {
+    document.head.removeEventListener('load', markFinished, true);
+    document.head.removeEventListener('error', markFinished, true);
+    finishedData = null;
+  }
+  function collectPreloads() {
+    // 建置把必要連結放在此腳本前面。稍後才加入的配裝引用由 trackBridge 處理。
+    const script = document.getElementById('tab-prefetch');
+    for (let link = script.previousElementSibling; link; link = link.previousElementSibling) {
+      if (link.rel !== 'modulepreload' && link.rel !== 'preload') continue;
+      trackPreload(link);
+      // window.load 可能早於 JSON 完成。省流量模式結束後的手動預取不必等待。
+      if (!finishedData || finishedData.has(link) || link.getAttribute('as') !== 'fetch' || link.getAttribute('fetchpriority') === 'low') continue;
+      if (!performance.getEntriesByName || !link.relList.supports?.('preload')) continue;
+      const entries = performance.getEntriesByName(link.href, 'resource');
+      if (entries.length) {
+        // 判斷啟動資料是否下載完畢時，一併記住已確認成功的網址。
+        confirmPreloads(entries);
+        continue;
+      }
       pendingStartup++;
       link.onload = link.onerror = dataFinished;
     }
+    stopTrackingData();
   }
-  document.addEventListener('pointerover', intent);
-  document.addEventListener('focusin', intent);
+  document.head.addEventListener('load', markFinished, true);
+  document.head.addEventListener('error', markFinished, true);
+  listenForTabs();
   schedule();
 }
 
@@ -258,7 +374,7 @@ export function preparePageResources(optimized) {
       };
     }
     const args = JSON.stringify(tabs).replaceAll('<', '\\u003c');
-    const { code } = transformSync(`(${prefetchTabs})(${args}, ${needsPreload})`, { target: 'es2022', minify: true });
+    const { code } = transformSync(`(${prefetchTabs})(${args}, "${prefix}", ${needsPreload})`, { target: 'es2022', minify: true });
     // 這段程式只依賴前面的預載連結。讓瀏覽器能在樣式下載期間利用空檔。
     const script = `<script type="module" id="tab-prefetch" async>${code}</script>`;
     const html = files.get(page).toString().replace(/<script type="module" src=|<\/head>/, anchor => script + '\n' + anchor);
@@ -354,7 +470,7 @@ export async function integrateThemes(root, optimized, catalog) {
       const firstStyle = html.search(/<link\b[^>]*rel="stylesheet"|<style data-page-style>/);
       if (firstStyle < 0) throw Error('Missing base stylesheet: ' + page);
       html = html.slice(0, firstStyle) + bootstrap[prefix] + html.slice(firstStyle);
-      html = html.replace('</head>', `<!-- theme-control:start -->${links}<link rel="stylesheet" data-theme-style href="${prefix}${styles}"><script defer src="${prefix}${script}"></script><!-- theme-control:end -->\n</head>`);
+      html = html.replace('</head>', `<!-- theme-control:start -->${links}<link rel="stylesheet" id="site-theme-style" data-theme-style href="${prefix}${styles}"><script defer src="${prefix}${script}"></script><!-- theme-control:end -->\n</head>`);
     }
     if (html.includes('id="tab-prefetch"')) html = showHeaderFirst(html, headerCss);
     const bytes = Buffer.from(html);

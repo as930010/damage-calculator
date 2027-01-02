@@ -4,6 +4,7 @@ import { catalogIdentity, resetCatalogIdentity } from './catalog-identity.ts';
 import type { EquipmentCatalogItem, SimulatorEquipmentSelectionMapping } from '../calculation/equipment-catalog.ts';
 import type { GameData } from './data.ts';
 import { createValidationCatalogIndex } from './input-validation.ts';
+import { isFieldId } from './field-lookup.ts';
 import { createClassCodeResolver } from './class-code.ts';
 import { UNRELATED_TRANSFORMATION } from '../calculation/transformation-selections.ts';
 import { beastSkillEnabledChoices, beastSkills, beastSkillValueChoices } from '../calculation/beast-armor-skill.ts';
@@ -25,9 +26,13 @@ export function equipmentTransferCode(itemId: string): number {
   return hash >>> 0;
 }
 
+function frozenChoices(factory: () => Choices): Choices {
+  return Object.freeze(factory());
+}
+
 function memoizeChoices(factory: () => Choices): () => Choices {
   let choices: Choices | undefined;
-  return () => choices ??= Object.freeze(factory());
+  return () => choices ??= frozenChoices(factory);
 }
 
 function deferredClassResolver(codes: readonly string[]) {
@@ -49,12 +54,18 @@ function firstBy<T>(items: readonly T[], key: (item: T) => string) {
 
 // 變換檔位與芯片調校都依上層選項決定。沒有選取時，不必建立各自的選項清單。
 function dependentChoices<T>(items: readonly T[], key: (item: T) => string, options: (item: T) => Choices) {
-  const byKey = new Map<string, () => Choices>();
-  for (const item of items) {
-    const id = key(item);
-    if (!byKey.has(id)) byKey.set(id, memoizeChoices(() => options(item)));
-  }
-  return (id: unknown) => typeof id === 'string' ? byKey.get(id)?.() ?? emptyChoices : emptyChoices;
+  let byKey: Map<string, T> | undefined;
+  const choices = new Map<string, Choices>();
+  return (id: unknown) => {
+    if (typeof id !== 'string' || !id) return emptyChoices;
+    const cached = choices.get(id);
+    if (cached) return cached;
+    const item = (byKey ??= firstBy(items, key)).get(id);
+    if (item === undefined) return emptyChoices;
+    const result = Object.freeze(options(item));
+    choices.set(id, result);
+    return result;
+  };
 }
 
 /** Owned by one immutable data-load revision; candidates are materialized only on demand. */
@@ -76,66 +87,72 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
   if (identityMode === 'refresh') resetCatalogIdentity(data);
   const identity = catalogIdentity(data);
   const resolvers = new Map<string, (values: Values) => Choices>();
-  const register = (fields: readonly string[], resolve: (values: Values) => Choices) => {
-    for (const field of fields) if (!resolvers.has(field)) resolvers.set(field, resolve);
+  const register = (field: string, resolve: (values: Values) => Choices) => {
+    if (!resolvers.has(field)) resolvers.set(field, resolve);
+  };
+  const registerAll = (fields: readonly string[], resolve: (values: Values) => Choices) => {
+    for (const field of fields) register(field, resolve);
   };
   const names = (options: readonly { name: string }[]) => memoizeChoices(() => options.map(entry => entry.name));
-  register(['Atma.Element'], memoizeChoices(() => ['火焰', '流水', '草木']));
-  register(['Atma.Color'], memoizeChoices(() => ['藍色', '綠色', '紫色', '米色']));
-  register(['MasterBeast.OverallPotential'], memoizeChoices(() => data.masterBeast.options.filter(entry => entry.category === 'overall').map(entry => entry.name)));
-  for (const entry of data.otherEffects.guildFountain) register([entry.settingKey], names(entry.options));
-  if (data.colorSetEffects.settingKey) register([data.colorSetEffects.settingKey], names(data.colorSetEffects.options));
-  register(data.spiritRecord.classSelectors.settingKeys, () => spiritClassCodes);
+  register('Atma.Element', memoizeChoices(() => ['火焰', '流水', '草木']));
+  register('Atma.Color', memoizeChoices(() => ['藍色', '綠色', '紫色', '米色']));
+  register('MasterBeast.OverallPotential', memoizeChoices(() => data.masterBeast.options.filter(entry => entry.category === 'overall').map(entry => entry.name)));
+  for (const entry of data.otherEffects.guildFountain) register(entry.settingKey, names(entry.options));
+  if (data.colorSetEffects.settingKey) register(data.colorSetEffects.settingKey, names(data.colorSetEffects.options));
+  registerAll(data.spiritRecord.classSelectors.settingKeys, () => spiritClassCodes);
   const armorTypes = memoizeChoices(() => ['百億', '內布隆']);
-  for (const slot of data.innerwear.slots) register([slot.typeField], armorTypes);
+  for (const slot of data.innerwear.slots) register(slot.typeField, armorTypes);
   const transformNames = names(data.nephronArmor.transformations);
   const tiersByName = dependentChoices(data.nephronArmor.transformations, entry => entry.name,
     entry => entry.tierValuesPct.map(value => value / 100));
   const magazineLevels = memoizeChoices(() => [...data.nephronArmor.levelLabels]);
-  const fixedMagazineLevels = new Map(data.nephronArmor.magazines.filter(entry => entry.fixedLevel !== undefined)
-    .map(entry => [entry.id, Object.freeze([`Lv.${entry.fixedLevel}`])] as const));
+  const fixedMagazineLevels = new Map<string, Choices>();
+  for (const { id, fixedLevel } of data.nephronArmor.magazines) {
+    if (fixedLevel !== undefined) fixedMagazineLevels.set(id, Object.freeze([`Lv.${fixedLevel}`]));
+  }
   for (const field of data.nephronArmor.fields) {
     for (const transform of field.transformFields) {
-      register([transform.attributeField], transformNames);
-      register([transform.valueField], values => tiersByName(values[transform.attributeField]));
+      register(transform.attributeField, transformNames);
+      register(transform.valueField, values => tiersByName(values[transform.attributeField]));
     }
-    register([field.magazineLevelField], values => fixedMagazineLevels.get(String(values[field.magazineField] ?? '')) ?? magazineLevels());
+    register(field.magazineLevelField, values => fixedMagazineLevels.get(String(values[field.magazineField] ?? '')) ?? magazineLevels());
   }
   const armorEnhancements = memoizeChoices(() => Object.keys(data.innerwear.enhancementStats).map(level => `Lv.${level}`));
   const forging = memoizeChoices(() => Object.keys(data.innerwear.forgingAttack));
   for (const slot of data.layout.slots) if (slot.innerwearId) {
     const innerwear = innerwearById.get(slot.innerwearId);
-    if (innerwear) { register([innerwear.enhancementField], armorEnhancements); register([innerwear.forgingField], forging); }
+    if (innerwear) { register(innerwear.enhancementField, armorEnhancements); register(innerwear.forgingField, forging); }
   }
-  register(['Weapon.ENHC'], memoizeChoices(() => Object.keys(data.attack.weaponEnhancementFactors).map(level => `Lv.${level}`)));
-  register([data.growth.settingKey], names(data.growth.levels));
-  register([data.growth.abyss.settingKey], names(data.growth.abyss.levels));
+  register('Weapon.ENHC', memoizeChoices(() => Object.keys(data.attack.weaponEnhancementFactors).map(level => `Lv.${level}`)));
+  register(data.growth.settingKey, names(data.growth.levels));
+  register(data.growth.abyss.settingKey, names(data.growth.abyss.levels));
   const contextualAppraisals = new Set<string>();
   for (const group of data.accessoryEffects.groups) {
-    const ids = (options: typeof group.options) => memoizeChoices(() => options.map(entry => entry.id));
     if (!group.optionsByEquipmentId) continue;
+    const ids = (options: typeof group.options) => memoizeChoices(() => options.map(entry => entry.id));
     const shared = ids(group.options);
-    const overrides = new Map(Object.entries(group.optionsByEquipmentId ?? {}).map(([name, options]) => [name, ids(options)]));
+    const overrides = new Map<string, () => Choices>();
+    for (const [id, options] of Object.entries(group.optionsByEquipmentId)) overrides.set(id, ids(options));
     if (overrides.size) for (const field of group.inputFields) contextualAppraisals.add(field);
-    register(group.inputFields, values => (overrides.get(String(values[group.selectionField] ?? '')) ?? shared)());
+    registerAll(group.inputFields, values => (overrides.get(String(values[group.selectionField] ?? '')) ?? shared)());
   }
   const circuits = memoizeChoices(() => [...Object.keys(data.circuits.statKeyByAttributeName), '無關傷害']);
-  for (const input of data.circuits.inputs) register([input.attributeField], circuits);
+  for (const input of data.circuits.inputs) register(input.attributeField, circuits);
   const chipTunings = dependentChoices(data.chips.chips, entry => entry.id, entry => entry.tuningLevels.map(level => level.level));
   for (const slot of data.chipSlots.slots) {
-    register([slot.tuningField], values => chipTunings(values[slot.attributeField]));
+    register(slot.tuningField, values => chipTunings(values[slot.attributeField]));
   }
   const transformations = memoizeChoices(() => [...data.transformations.options, UNRELATED_TRANSFORMATION]);
-  for (const slot of data.transformations.slots) register([slot.choiceField], transformations);
+  for (const slot of data.transformations.slots) register(slot.choiceField, transformations);
   for (const skill of beastSkills) {
-    register([skill.enabled], () => beastSkillEnabledChoices);
-    register([skill.effect], memoizeChoices(() => skill.effects.map(effect => effect.id)));
-    register([skill.value], values => beastSkillValueChoices(skill, values[skill.effect]));
+    register(skill.enabled, () => beastSkillEnabledChoices);
+    register(skill.effect, memoizeChoices(() => skill.effects.map(effect => effect.id)));
+    register(skill.value, values => beastSkillValueChoices(skill, values[skill.effect]));
   }
   const attributes = data.masterBeast.customAttributeOptions;
-  register(['MasterBeast.Head.CustomAttribute'], memoizeChoices(() => [...attributes.head]));
-  register(['MasterBeast.Necklace.CustomAttribute'], memoizeChoices(() => [...attributes.necklace]));
-  register(['MasterBeast.Ring1.CustomAttribute', 'MasterBeast.Ring2.CustomAttribute'], memoizeChoices(() => [...attributes.ring]));
+  register('MasterBeast.Head.CustomAttribute', memoizeChoices(() => [...attributes.head]));
+  register('MasterBeast.Necklace.CustomAttribute', memoizeChoices(() => [...attributes.necklace]));
+  registerAll(['MasterBeast.Ring1.CustomAttribute', 'MasterBeast.Ring2.CustomAttribute'], memoizeChoices(() => [...attributes.ring]));
   const mirror = memoizeChoices(() => [...attributes.mirror]);
   const validationChoices = new Map<string, Choices>();
 
@@ -167,20 +184,35 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
     }
     return byCode.get(code) ?? null;
   }
-  const idChoices = new Map<ReadonlyMap<string, unknown>, () => Choices>();
+  const idChoices = new Map<ReadonlyMap<string, unknown>, Choices>();
+  // 每份目錄只查一次欄位來源。連動選項保留查詢函式，每次都依當前配裝取值。
+  type ChoiceSource = Choices | ((values: Values) => Choices);
+  const sources = new Map<string, ChoiceSource | null>();
   function resolveFieldChoices(fieldId: string, values: Values): Choices | null {
-    if (contextualAppraisals.has(fieldId)) return resolvers.get(fieldId)!(values);
+    let source = sources.get(fieldId);
+    if (source === undefined) {
+      source = choiceSource(fieldId, values);
+      // 頭部石頭會依屬性切換來源。未知欄位也不留在索引中。
+      if (fieldId !== 'MasterBeast.Head.CustomValue' && isFieldId(fieldId)) sources.set(fieldId, source);
+    }
+    return typeof source === 'function' ? source(values) : source;
+  }
+  function choiceSource(fieldId: string, values: Values): ChoiceSource | null {
+    if (contextualAppraisals.has(fieldId)) return resolvers.get(fieldId)!;
     const ids = identity.fields.get(fieldId);
     if (ids) {
       let choices = idChoices.get(ids);
-      if (!choices) { choices = memoizeChoices(() => [...ids.keys()]); idChoices.set(ids, choices); }
-      return choices();
+      if (!choices) {
+        choices = frozenChoices(() => [...ids.keys()]);
+        idChoices.set(ids, choices);
+      }
+      return choices;
     }
     if (fieldId === 'MasterBeast.Head.CustomValue' && values['MasterBeast.Head.CustomAttribute'] === headCooldownStoneAttribute) {
       return headCooldownStoneRolls;
     }
     const custom = resolvers.get(fieldId);
-    if (custom) return custom(values);
+    if (custom) return custom;
     if (/^MasterBeast\..+\.Mirror\.\d+\.Attribute$/.test(fieldId)) return mirror();
     const catalog = validationCatalog(fieldId);
     if (!catalog) return null;
@@ -203,7 +235,8 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
     data, revision, activeClasses, spiritClassCodes, resolveActiveClassCode, resolveSpiritClassCode,
     classById: (id: string) => classById.get(id), isActiveClass: (id: string) => (activeIds ??= new Set(activeCodes)).has(id),
     innerwearById: (id: string) => innerwearById.get(id), gloveCircuit, validationCatalog,
-    hasIdChoices: identity.fields.has, get equipmentMappings() { return identity.mappings; }, equipmentItems,
+    hasIdChoices: identity.fields.has, equipmentMapping: identity.mappingFor,
+    get equipmentMappings() { return identity.mappings; }, equipmentItems,
     equipmentCode: codeForItem,
     equipmentById, equipmentEntry: identity.equipmentEntry, matchEquipment, resolveEquipmentCode,
     resolveFieldChoices,

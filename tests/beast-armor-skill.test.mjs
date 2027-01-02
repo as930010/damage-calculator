@@ -169,21 +169,27 @@ test('armor editor updates its own selections through changes, history, profiles
   assert.equal(participation().parentElement.textContent, '該聖獸技能是否參與計算');
   assert.equal(input(valueField).disabled, true);
   assert.deepEqual(choices(effectField).map(item => item.querySelector('span').textContent), beastArmorSkillEffects.map(item => item.label));
+  const evaluations = page.evaluated.length;
   pick(effectField, '所有傷害');
   assert.deepEqual(choices(valueField).map(item => item.querySelector('span').textContent), ['3%', '4%', '5%']);
   pick(valueField, '5%');
   assert.equal(current()[effectField], 'all-damage');
   assert.equal(current()[valueField], '5');
+  assert.equal(page.evaluated.length, evaluations, '未勾選時只更新配置');
   assert.equal(participation().checked, false);
   assert.deepEqual(damage(page.readState()), damage(original));
   participation().click();
+  assert.equal(page.evaluated.length, evaluations + 1);
   near(damage(page.readState()).finalDamage.finalDamage / damage(original).finalDamage.finalDamage, 1.05);
   participation().click();
   assert.equal(input(valueField).value, '5%');
   assert.deepEqual(damage(page.readState()), damage(original));
   assert.equal(document.querySelector('[data-beast-slot-id="armor"]').dataset.configuration, completion);
   const exported = await page.exportJson();
+  const controls = [...document.querySelectorAll('#inspector input')];
   pick(effectField, 'Boss 傷害');
+  assert.ok(controls.every(control => control.isConnected));
+  assert.equal(input(valueField).value, '');
   assert.equal(current()[valueField], undefined);
   assert.deepEqual(damage(page.readState()), damage(original));
   click('#undo');
@@ -216,6 +222,15 @@ test('armor editor updates its own selections through changes, history, profiles
   assert.equal(input(valueField).value, '5%');
   assert.equal(participation().checked, false);
   assert.deepEqual(damage(page.readState()), damage(original));
+
+  participation().click();
+  const active = page.evaluated.length;
+  pick(effectField, 'Boss 傷害');
+  assert.equal(page.evaluated.length, active + 1, '清除舊數值時移除原有效果');
+  pick(effectField, '所有傷害');
+  assert.equal(page.evaluated.length, active + 1, '空值切換不重算');
+  pick(valueField, '3%');
+  assert.equal(page.evaluated.length, active + 2, '已勾選且有數值時開始計算');
 });
 
 test('ice search and transformation rating keep the same active skill as the homepage', async () => {

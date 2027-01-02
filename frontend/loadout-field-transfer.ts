@@ -1,15 +1,16 @@
 import { legacyCatalogId, legacyCatalogName, upgradeLegacyValues } from './legacy-catalog.ts';
 import { createCatalogIndex, type CatalogData, type CatalogIndex } from './catalog-index.ts';
+import { circuitBoardRowsField, normalizedCircuitBoard } from './circuit-board-rows.ts';
 export { equipmentTransferCode } from './catalog-index.ts';
 import { isResonanceInputField, parseResonancePoints } from '../calculation/resonance-input.ts';
-import { codeForFieldId, fieldIdForCode } from './field-lookup.ts';
+import { codeForFieldId, fieldIdForCode, isFieldId } from './field-lookup.ts';
 import { resolveBossDefenseInput, normalizePortraitAwakeningSplit, normalizeTranscendenceSkillDamageShare, type LoadoutState,
   normalizeOptionalEffectValues, isUnrelatedEffectValue, normalizeNephronMagazineSelections, normalizeBossHealthCondition } from './state.ts';
 import { resolveUnsignedInteger } from './direct-input.ts';
 import { canonicalizeNumber } from './numeric-input.ts';
 import { normalizeTransformationValues } from '../calculation/transformation-selections.ts';
 import { beastSkills, invalidBeastSkillFields } from '../calculation/beast-armor-skill.ts';
-import { clearInvalidWeaponEngravingFields } from '../calculation/weapon-engravings.ts';
+import { clearInvalidWeaponEngravingFields, invalidWeaponEngravingFields } from '../calculation/weapon-engravings.ts';
 import { normalizeClassSkillVersions } from '../calculation/class-skill-versions.ts';
 import { migrateImportedBossDefense } from '../features/buff-simulator/frontend/boss-defense-migration.ts';
 
@@ -37,8 +38,12 @@ function isValidPrimitive(value: unknown): value is string | number {
   return typeof value === 'string' || typeof value === 'number' && Number.isFinite(value);
 }
 
-function isMasterBeastMirrorValue(fieldId: string): boolean {
-  return /^MasterBeast\..+\.Mirror\.\d+\.Value$/.test(fieldId);
+function normalizeMirrorValue(fieldId: string, value: string | number) {
+  if (typeof value !== 'number' || !/^MasterBeast\..+\.Mirror\.\d+\.Value$/.test(fieldId)) return value;
+  // 常用的 0.1% 整倍數最多只有三位有效數字，轉成 15 位精度再讀回仍是原值。
+  // 只在完全相等時省略轉換。有浮點尾差或更精細的檔位仍沿用原本的精度規則。
+  if (value > 0 && value <= 1 && Math.round(value * 1000) / 1000 === value) return value;
+  return canonicalizeNumber(value);
 }
 
 const stageFields = ['Stage.Adapt', 'Stage.CritRatePenalty', 'Stage.BossDEF'] as const;
@@ -53,88 +58,108 @@ function matchesFieldChoice(field: string, value: string | number, choices: read
   return stageFields.some(id => id === field) && Number.isFinite(Number(value)) && resolveUnsignedInteger(text) !== null;
 }
 
+// 配裝欄位數量多且組合不固定。用無原型的字典保存可修改的副本，包含原始 JSON 的自有欄位。
+function copyFieldValues(source: LoadoutState['values']) {
+  const copy: LoadoutState['values'] = Object.create(null);
+  for (const key of Object.keys(source)) copy[key] = source[key];
+  return copy;
+}
+
+// 未填回傳 undefined，已填但超出範圍回傳 null。驗證、匯出和匯入共用同一規則。
+function portraitPoints(raw: unknown, max: number) {
+  if (raw === undefined || raw === '') return undefined;
+  const value = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : Number.NaN;
+  return Number.isInteger(value) && value >= 0 && value <= max ? value : null;
+}
+
 function legacyPayload(state: LoadoutState, data: TransferData, suppliedIndex?: CatalogIndex, currentIds = false) {
   const index = indexFor(data, suppliedIndex);
-  const mappings = index.equipmentMappings;
   const values: Record<string, string | number> = {};
   const omittedFields: string[] = [];
-  const fieldValues = state.schemaVersion === 3
+  // 一般配裝只讀取欄位。舊版遷移或第一次需要修正時，才建立可修改的副本。
+  const prototype = Object.getPrototypeOf(state.values);
+  let fieldValues = state.schemaVersion === 3
     ? upgradeLegacyValues(state.values, 'copy', omittedFields)
-    : { ...state.values };
-  omittedFields.push(...clearInvalidWeaponEngravingFields(fieldValues));
+    : prototype === null || prototype === Object.prototype ? state.values : copyFieldValues(state.values);
+  function writableValues() {
+    if (fieldValues === state.values) fieldValues = copyFieldValues(state.values);
+    return fieldValues;
+  }
+  for (const field of invalidWeaponEngravingFields(fieldValues)) {
+    delete writableValues()[field];
+    omittedFields.push(field);
+  }
   const invalidBeastFields = invalidBeastSkillFields(fieldValues);
   for (const { enabled } of beastSkills) if (invalidBeastFields.includes(enabled)) {
-    fieldValues[enabled] = 0;
+    writableValues()[enabled] = 0;
     omittedFields.push(enabled);
   }
-  const cleanedTransforms = normalizeTransformationValues(index.transformationDocument, fieldValues, index.transformationRules);
+  const cleanedTransforms = normalizeTransformationValues(index.transformationDocument, fieldValues, index.transformationRules, writableValues);
   omittedFields.push(...cleanedTransforms.fields);
   const portrait = data.otherEffects.portraitAwakening;
-  const portraitFields = [portrait.strongSettingKey, portrait.transcendenceSettingKey];
-  const hasPortraitValues = portraitFields.some(fieldId => fieldValues[fieldId] !== undefined && fieldValues[fieldId] !== '');
-  const invalidPortraitFields = new Set(portraitFields.filter(fieldId => {
-    const raw = fieldValues[fieldId];
-    if (raw === undefined || raw === '') return false;
-    const value = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : Number.NaN;
-    return !Number.isInteger(value) || value < 0 || value > portrait.maxPct;
-  }));
-  if (hasPortraitValues && invalidPortraitFields.size === 0) {
+  const strong = portraitPoints(fieldValues[portrait.strongSettingKey], portrait.maxPct);
+  const transcendence = portraitPoints(fieldValues[portrait.transcendenceSettingKey], portrait.maxPct);
+  if (strong !== null && transcendence !== null && (strong !== undefined || transcendence !== undefined)) {
     const split = normalizePortraitAwakeningSplit(
       fieldValues[portrait.strongSettingKey],
       fieldValues[portrait.transcendenceSettingKey],
       portrait.maxTotalPct,
     );
-    fieldValues[portrait.strongSettingKey] = split.strongSkillDamagePct;
-    fieldValues[portrait.transcendenceSettingKey] = split.transcendenceSkillDamagePct;
+    if (fieldValues[portrait.strongSettingKey] !== split.strongSkillDamagePct
+      || fieldValues[portrait.transcendenceSettingKey] !== split.transcendenceSkillDamagePct) {
+      const output = writableValues();
+      output[portrait.strongSettingKey] = split.strongSkillDamagePct;
+      output[portrait.transcendenceSettingKey] = split.transcendenceSkillDamagePct;
+    }
   }
 
-  let unchanged = currentIds && state.schemaVersion === 4;
-  for (const fieldId of Object.keys(fieldValues)) {
-    if (invalidPortraitFields.has(fieldId)) {
-      omittedFields.push(fieldId);
-      continue;
-    }
-    const value = fieldValues[fieldId];
-    const fieldCode = codeForFieldId(fieldId);
-    if (!fieldCode || !isValidPrimitive(value)) {
-      omittedFields.push(fieldId);
-      continue;
-    }
-    const transferValue = typeof value === 'number' && isMasterBeastMirrorValue(fieldId)
-      ? canonicalizeNumber(value)
-      : value;
-    if (transferValue !== value) unchanged = false;
-    if (typeof transferValue === 'string' && transferValue.trim() === '') { unchanged = false; continue; }
+  // null 表示無效，空字串表示未選取。匯出與本機檢查使用相同的選項規則。
+  function checkedValue(fieldId: string, value: string | number): string | number | null {
+    if (!isValidPrimitive(value) || (strong === null && fieldId === portrait.strongSettingKey)
+      || (transcendence === null && fieldId === portrait.transcendenceSettingKey)) return null;
+    if (typeof value === 'string' && !value.trim()) return '';
+    if (isResonanceInputField(fieldId)) return parseResonancePoints(fieldId, value);
 
-    if (isResonanceInputField(fieldId)) {
-      const points = parseResonancePoints(fieldId, transferValue);
-      if (points === null) { omittedFields.push(fieldId); continue; }
-      if (points !== value) unchanged = false;
-      values[fieldCode] = points;
-      continue;
-    }
-
-    const mapping = mappings.get(fieldId);
+    const mapping = index.equipmentMapping(fieldId);
     if (mapping) {
-      if (typeof transferValue !== 'string') { omittedFields.push(fieldId); continue; }
-      const item = index.equipmentById(mapping, transferValue);
-      if (!item || (!currentIds && index.resolveEquipmentCode(mapping, index.equipmentCode(item.id)) !== item)) {
-        omittedFields.push(fieldId);
-        continue;
-      }
-      values[fieldCode] = currentIds ? item.id : index.equipmentCode(item.id);
-      continue;
+      if (typeof value !== 'string') return null;
+      const item = index.equipmentById(mapping, value);
+      if (!item) return null;
+      if (currentIds) return item.id;
+      const code = index.equipmentCode(item.id);
+      return index.resolveEquipmentCode(mapping, code) === item ? code : null;
     }
 
+    const transferValue = normalizeMirrorValue(fieldId, value);
     const choices = index.resolveFieldChoices(fieldId, fieldValues);
-    if (choices) {
-      if (transferValue === 0 && isUnrelatedEffectValue(fieldId, fieldValues, index)) { values[fieldCode] = 0; continue; }
-      if (!matchesFieldChoice(fieldId, transferValue, choices, index)) { omittedFields.push(fieldId); continue; }
-      try { values[fieldCode] = currentIds ? transferValue : legacyCatalogName(fieldId, transferValue); }
-      catch { omittedFields.push(fieldId); }
-      continue;
+    if (!choices) return transferValue;
+    if (transferValue === 0 && isUnrelatedEffectValue(fieldId, fieldValues, index)) return 0;
+    if (!matchesFieldChoice(fieldId, transferValue, choices, index)) return null;
+    if (currentIds) return transferValue;
+    try { return legacyCatalogName(fieldId, transferValue); }
+    catch { return null; }
+  }
+
+  let unchanged = currentIds && state.schemaVersion === 4 && !omittedFields.length;
+  const fields = Object.keys(fieldValues);
+  for (let i = 0; i < fields.length; i++) {
+    const fieldId = fields[i];
+    const value = fieldValues[fieldId];
+    // 本機驗證只需確認永久 ID 存在，實際寫出欄位時才讀取數字代碼。
+    const fieldCode = unchanged ? undefined : codeForFieldId(fieldId);
+    const known = unchanged ? isFieldId(fieldId) : fieldCode !== undefined;
+    const checked = known ? checkedValue(fieldId, value) : null;
+    if (unchanged) {
+      if (checked !== null && checked === value) continue;
+      // 第一次出現差異才需要按代碼重讀。前面的非空欄位已驗證且未變動，不必重查選項。
+      unchanged = false;
+      for (let j = 0; j < i; j++) {
+        const prior = fields[j];
+        if (fieldValues[prior] !== '') values[codeForFieldId(prior)!] = fieldValues[prior];
+      }
     }
-    values[fieldCode] = transferValue;
+    if (checked === null) omittedFields.push(fieldId);
+    else if (checked !== '') values[fieldCode ?? codeForFieldId(fieldId)!] = checked;
   }
 
   const classSkillVersions = normalizeClassSkillVersions(state.classSkillVersions);
@@ -159,9 +184,9 @@ function legacyPayload(state: LoadoutState, data: TransferData, suppliedIndex?: 
     ...(classSkillVersions ? { classSkillVersions } : {}),
     ...(bossHealthCondition ? { bossHealthCondition } : {}),
   };
-  // 只有原本就使用永久 ID 且所有欄位都通過的內部配裝，可沿用檢查過的副本。
+  // 只有原本就使用永久 ID 且所有欄位都通過的內部配裝，可唯讀沿用檢查過的欄位。
   // 刪除或轉換父欄位時，仍需依轉換後的選項重新檢查相依欄位。
-  const verifiedValues = unchanged && !omittedFields.length ? fieldValues : undefined;
+  const verifiedValues = unchanged ? fieldValues : undefined;
   return { payload, omittedFields, verifiedValues };
 }
 
@@ -173,6 +198,7 @@ export function serializeLoadout(state: LoadoutState, data: TransferData, index?
 export function invalidLoadoutFields(state: LoadoutState, data: TransferData, index: CatalogIndex): string[] {
   const {payload, omittedFields, verifiedValues} = legacyPayload(state, data, index, true);
   const checked = readFieldPayload(payload, state, data, index, true, verifiedValues);
+  if (!omittedFields.length && !checked.clearedFields.length) return [];
   return [...new Set([...omittedFields.filter(key => state.values[key] !== '' && state.values[key] !== undefined), ...checked.clearedFields])];
 }
 
@@ -212,7 +238,7 @@ function readFieldPayload(raw: unknown, current: LoadoutState, data: TransferDat
   if (candidate.transcendenceSkillDamageSharePct !== undefined && transcendenceSkillDamageSharePct !== candidate.transcendenceSkillDamageSharePct) {
     clearedFields.push('技傷占比');
   }
-  clearedFields.push(...normalizeNephronMagazineSelections(values, index).clearedFields);
+  clearedFields.push(...normalizeNephronMagazineSelections(values, index, currentIds ? 'check' : 'apply').clearedFields);
   const masterBeastSpiritStoneColor = color === '黃' || color === '綠' || color === '' ? color : fallbackColor;
   const petSkillAttackEnabled = typeof candidate.petSkillAttackEnabled === 'boolean' ? candidate.petSkillAttackEnabled : true;
   const nutProtectionPotionEnabled = candidate.nutProtectionPotionEnabled === true;
@@ -224,7 +250,12 @@ function readFieldPayload(raw: unknown, current: LoadoutState, data: TransferDat
   if (candidate.nutProtectionPotionEnabled !== undefined && typeof candidate.nutProtectionPotionEnabled !== 'boolean') clearedFields.push('特殊靈藥：努特的庇護');
   if (candidate.nephronRaidEnabled !== undefined && typeof candidate.nephronRaidEnabled !== 'boolean') clearedFields.push('內布隆襲擊戰');
   if (candidate.suppressionTitleEnabled !== undefined && typeof candidate.suppressionTitleEnabled !== 'boolean') clearedFields.push('制壓稱號');
-  normalizeOptionalEffectValues(values, index);
+  if (currentIds) {
+    // 檢查現有配裝只回報錯誤，不套用匯入時的預設選項。仍需讀取電路板列以攔下格式錯誤。
+    for (const board of data.circuits.inputs) {
+      if (values[circuitBoardRowsField(board.attributeField)] !== undefined) normalizedCircuitBoard(values, board);
+    }
+  } else normalizeOptionalEffectValues(values, index);
 
   const classSkillVersions = normalizeClassSkillVersions(candidate.classSkillVersions);
   const bossHealthCondition = normalizeBossHealthCondition(candidate.bossHealthCondition);
@@ -241,9 +272,13 @@ function readFieldPayload(raw: unknown, current: LoadoutState, data: TransferDat
     }
   }
 
-  const uniqueCleared = [...new Set(clearedFields)];
-  const cleanedTransforms = normalizeTransformationValues(index.transformationDocument, values, index.transformationRules);
-  uniqueCleared.push(...cleanedTransforms.fields.filter(field => !uniqueCleared.includes(field)));
+  const uniqueCleared = clearedFields.length > 1 ? [...new Set(clearedFields)] : clearedFields;
+  // 本機配裝若直接沿用已驗證的欄位，武器變換已在檢查選項前整理過。
+  if (!verifiedValues) {
+    const cleanedTransforms = normalizeTransformationValues(index.transformationDocument, values, index.transformationRules);
+    uniqueCleared.push(...cleanedTransforms.fields.filter(field => !uniqueCleared.includes(field)));
+  }
+  if (currentIds) return { state: current, clearedFields: uniqueCleared };
   return {
     ...(messages.length ? { transformationWarnings: messages } : {}),
     state: {
@@ -264,11 +299,7 @@ function readFieldPayload(raw: unknown, current: LoadoutState, data: TransferDat
   };
 }
 
-function decodeTransferFields(candidate: JsonRecord, data: TransferData, index: CatalogIndex, currentIds: boolean, clearedFields: string[]) {
-  const values: Record<string, string | number> = {};
-  const mappings = index.equipmentMappings;
-  const rawValues = candidate.values;
-  if (!isRecord(rawValues)) throw new TypeError('配裝檔的欄位資料格式無效。');
+function importTransformationWarnings(rawValues: JsonRecord, index: CatalogIndex) {
   // Warnings describe the original rolls, even when the choice itself is invalid.
   const rawTransformValues: Record<string, unknown> = {};
   for (const slot of index.transformationDocument.slots) {
@@ -277,7 +308,15 @@ function decodeTransferFields(candidate: JsonRecord, data: TransferData, index: 
       if (code !== undefined && Object.hasOwn(rawValues, code)) rawTransformValues[field] = rawValues[code];
     }
   }
-  const transformationCleanup = normalizeTransformationValues(index.transformationDocument, rawTransformValues, index.transformationRules);
+  return normalizeTransformationValues(index.transformationDocument, rawTransformValues, index.transformationRules).messages;
+}
+
+function decodeTransferFields(candidate: JsonRecord, data: TransferData, index: CatalogIndex, currentIds: boolean, clearedFields: string[]) {
+  const values: Record<string, string | number> = {};
+  const mappings = index.equipmentMappings;
+  const rawValues = candidate.values;
+  if (!isRecord(rawValues)) throw new TypeError('配裝檔的欄位資料格式無效。');
+  const messages = currentIds ? [] : importTransformationWarnings(rawValues, index);
   // Decode once. Dependent choices need the complete set of parents, regardless of file order.
   const codes = Object.keys(rawValues);
   const optionValues: Record<string, string | number> = {};
@@ -289,7 +328,7 @@ function decodeTransferFields(candidate: JsonRecord, data: TransferData, index: 
       const points = parseResonancePoints(fieldId, value);
       if (points !== null) optionValues[fieldId] = points;
     } else {
-      const imported = typeof value === 'number' && isMasterBeastMirrorValue(fieldId) ? canonicalizeNumber(value) : value;
+      const imported = normalizeMirrorValue(fieldId, value);
       try { optionValues[fieldId] = currentIds ? imported : legacyCatalogId(fieldId, imported); }
       catch { /* Report missing values in file order below. */ }
     }
@@ -342,10 +381,9 @@ function decodeTransferFields(candidate: JsonRecord, data: TransferData, index: 
   const portrait = data.otherEffects.portraitAwakening;
   const portraitFields = [portrait.strongSettingKey, portrait.transcendenceSettingKey];
   for (const fieldId of portraitFields) {
-    const value = values[fieldId];
-    if (value === undefined || value === '') continue;
-    const parsed = typeof value === 'number' ? value : typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : Number.NaN;
-    if (!Number.isInteger(parsed) || parsed < 0 || parsed > portrait.maxPct) {
+    const parsed = portraitPoints(values[fieldId], portrait.maxPct);
+    if (parsed === undefined) continue;
+    if (parsed === null) {
       delete values[fieldId];
       clearedFields.push(fieldId);
     } else values[fieldId] = parsed;
@@ -373,5 +411,5 @@ function decodeTransferFields(candidate: JsonRecord, data: TransferData, index: 
   for (const { enabled } of beastSkills) if (clearedFields.includes(enabled)) values[enabled] = 0;
   Object.assign(values, equipmentValues);
   clearedFields.push(...invalidEquipment);
-  return { values, messages: transformationCleanup.messages };
+  return { values, messages };
 }

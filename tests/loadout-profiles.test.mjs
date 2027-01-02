@@ -57,6 +57,24 @@ test('相同欄位順序的配置仍逐欄驗證，獨立保留數字文字與�
   assert.equal(storage.getItem(profilesKey), raw);
 });
 
+test('交替讀取兩種欄位排列時保留固定順序，錯誤值仍被拒絕且不修改來源', () => {
+  const { manager, storage } = setup();
+  const field = 'Resonance.Adapt.Points';
+  const loadout = { ...original, values: { 'Stage.Adapt': '95', [field]: '007' } };
+  const baseline = { ...original, values: { 'Stage.BossDEF': '71.92', 'Stage.Adapt': 95 } };
+  for (const name of ['A', 'B', 'C']) ok(manager.createProfile(name, loadout, baseline));
+  const raw = storage.getItem(profilesKey);
+  const library = JSON.parse(raw);
+  library.profiles[1].loadout.values = { ...loadout.values };
+  const parsed = parseProfileStore(JSON.stringify(library));
+  assert.equal(JSON.stringify(parsed), raw);
+  parsed.profiles[1].baseline.values['Stage.Adapt'] = 0;
+  assert.equal(parsed.profiles[2].baseline.values['Stage.Adapt'], 95);
+  library.profiles[2].loadout.values[field] = '101';
+  assert.throws(() => parseProfileStore(JSON.stringify(library)), /無效欄位/);
+  assert.equal(storage.getItem(profilesKey), raw);
+});
+
 test('相鄰配置共用文字時不混用欄位、型別與負零', () => {
   const { manager, storage } = setup();
   const state = values => ({ ...original, values });

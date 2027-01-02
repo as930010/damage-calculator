@@ -192,8 +192,11 @@ test('both ring editors preserve section order, history and saved rolls independ
   const completion = firstButton.dataset.configuration;
   for (const [slot, value] of [[first, '16%'], [second, '17%']]) {
     selectSlot(slot.slotId);
-    assert.equal(input(slot.value).disabled, true);
+    const roll = input(slot.value);
+    assert.equal(roll.disabled, true);
     pick(slot.effect, '增加聖獸盔甲效果');
+    assert.equal(input(slot.value), roll);
+    assert.equal(roll.disabled, false);
     assert.deepEqual(choices(slot.value).map(item => item.querySelector('span').textContent), rolls.map(roll => roll + '%'));
     const participation = () => field(slot.enabled);
     assert.equal(participation().checked, false);

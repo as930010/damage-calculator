@@ -156,6 +156,20 @@ test('complete/incomplete exports retain exact compact v3 JSON, order and omissi
   }
 });
 
+test('聖獸迷鏡匯出及匯入保留原檔位，浮點尾差仍按 15 位有效數字處理', async () => {
+  const { codeForFieldId } = await runtime.load('frontend/field-lookup.ts');
+  const field = 'MasterBeast.Head.Mirror.1.Value';
+  const code = codeForFieldId(field);
+  for (const raw of [0.007, 0.007000000000000001, 0.0065, 0.007000000001]) {
+    const state = { ...complete, values: { ...complete.values, [field]: raw } };
+    const expected = Number(raw.toPrecision(15));
+    const payload = JSON.parse(transfer.serializeLoadout(state, gameData, index).json);
+    assert.equal(payload.values[code], expected);
+    payload.values[code] = raw;
+    assert.equal(transfer.deserializeLoadout(payload, state, gameData, index).state.values[field], expected);
+  }
+});
+
 for (const scenario of importCases(fixture.transfers.export.json)) {
   test(`import policy: ${scenario.id}`, () => {
     const before = digest(complete);
@@ -408,6 +422,35 @@ test('單欄編輯與完整整理一致，非相關編輯不讀其他部位', as
   normalizeEquipmentEdit(values, index, 'Weapon.ENHC');
 });
 
+test('未選屬性時不整理變換及芯片檔位，切換後只建立各自的選項一次', () => {
+  const data = structuredClone(gameData);
+  const transform = data.nephronArmor.fields[0].transformFields[0];
+  const chip = data.chipSlots.slots[0];
+  const cases = [
+    [data.nephronArmor.transformations, 'name', transform.attributeField, transform.valueField,
+      item => item.tierValuesPct.map(value => value / 100)],
+    [data.chips.chips, 'id', chip.attributeField, chip.tuningField,
+      item => item.tuningLevels.map(level => level.level)],
+  ];
+  for (const [items, key, parent, field, choices] of cases) {
+    const [first, second] = items;
+    const id = first[key];
+    let reads = 0;
+    Object.defineProperty(first, key, { get() { reads++; return id; } });
+    const catalog = createCatalogIndex(data);
+    const resolve = value => catalog.resolveFieldChoices(field, { [parent]: value });
+    assert.equal(resolve(undefined).length, 0);
+    assert.equal(resolve('').length, 0);
+    assert.equal(reads, 0);
+    const result = resolve(id);
+    assert.deepEqual(Array.from(result), choices(first));
+    assert.ok(Object.isFrozen(result));
+    assert.deepEqual(Array.from(resolve(second[key])), choices(second));
+    assert.equal(resolve(id), result);
+    assert.equal(reads, 1);
+  }
+});
+
 test('cold query only materializes its requested candidates; warm lookups do not scan data', () => {
   const observed = monitorCatalogData(structuredClone(gameData));
   const cold = createCatalogIndex(observed.data);
@@ -421,6 +464,64 @@ test('cold query only materializes its requested candidates; warm lookups do not
   assert.equal(runtime.counts.staticChoiceArrays ?? 0, 0);
   assert.deepEqual(observed.counts, {});
   assert.throws(() => choices.push('pollution'), { name: 'TypeError' });
+});
+
+test('right ice options and labels skip magic stones and unrelated effects', () => {
+  const data = structuredClone(gameData);
+  const effects = data.otherEffects;
+  const stones = data.mapping.magicStoneSelections;
+  let reads = 0;
+  Object.defineProperty(data.mapping, 'magicStoneSelections', { get() { reads++; return stones; } });
+  Object.defineProperty(data, 'otherEffects', { get() { reads++; return effects; } });
+  const catalog = catalogIdentity(data);
+  for (const { field, items } of catalog.rightIce().fields) {
+    for (const [id, entry] of items) assert.equal(catalogLabel(data, field, id), entry.label);
+  }
+  assert.equal(reads, 0);
+  const stoneField = stones.inputGroups[0].selectionField;
+  assert.ok(catalog.fields.has(stoneField));
+  assert.equal(catalog.mappings.get(stoneField).catalogFile, stones.catalogFile);
+  const title = effects.titles[0];
+  assert.equal(catalogLabel(data, 'Effect.Title', title.id), title.name);
+});
+
+test('查詢單一魔法石孔位不展開其他孔位，完整清單保留原始順序與用途', () => {
+  const data = structuredClone(gameData);
+  const { inputGroups, catalogFile, slotId } = data.mapping.magicStoneSelections;
+  const reads = [];
+  const expected = inputGroups.map(group => ({ ...group, catalogFile, slotId }));
+  for (const group of inputGroups) {
+    const { application } = group;
+    Object.defineProperty(group, 'application', { get() { reads.push(group.selectionField); return application; } });
+  }
+  const catalog = createCatalogIndex(data);
+  catalog.resolveFieldChoices('Weapon.ENHC', {});
+  assert.equal(catalog.hasIdChoices(inputGroups[0].selectionField), true);
+  assert.deepEqual(reads, []);
+  const last = inputGroups.at(-1).selectionField;
+  const mapping = catalog.equipmentMapping(last);
+  assert.equal(catalog.equipmentMapping(last), mapping);
+  assert.deepEqual(reads, [last]);
+  const all = catalog.equipmentMappings;
+  assert.equal(all.get(last), mapping);
+  assert.deepEqual(normalize([...all.values()]), [...data.mapping.selections, ...expected]);
+  assert.equal(reads.length, inputGroups.length);
+});
+
+test('共用鑑定選項只建立一份清單，飾品專屬鑑定仍依部位分開', () => {
+  const data = structuredClone(gameData);
+  const [a, b] = data.accessoryEffects.groups;
+  const id = 'test-only-option';
+  b.options = a.options;
+  a.optionsByEquipmentId = { first: [{ id, name: '限定甲' }] };
+  b.optionsByEquipmentId = { second: [{ id, name: '限定乙' }] };
+  const catalog = createCatalogIndex(data);
+  const [first, second] = data.appraisals.slots.map(slot => slot.inputFields[0]);
+  assert.equal(catalog.resolveFieldChoices(first, {}), catalog.resolveFieldChoices(second, {}));
+  assert.equal(catalogLabel(data, a.inputFields[0], id), '限定甲');
+  assert.equal(catalogLabel(data, b.inputFields[0], id), '限定乙');
+  assert.deepEqual(Array.from(catalog.resolveFieldChoices(a.inputFields[0], { [a.selectionField]: 'first' })), [id]);
+  assert.ok(!catalog.resolveFieldChoices(b.inputFields[0], { [b.selectionField]: 'first' }).includes(id));
 });
 
 test('accessory labels load on demand and include equipment-specific choices', () => {
@@ -486,6 +587,26 @@ test('draft and profile conversion preserve the source document and preview embl
     assert.equal(original.schemaVersion, schemaVersion);
     assert.equal(original.values['Effect.Emblem'], label);
   }
+});
+
+test('讀取工作草稿時同步清理欄位與轉換舊名稱，讀取原始文件仍保留版本', async () => {
+  const { parseState, parseStateDocument, parseStateValue } = await runtime.load('frontend/state.ts');
+  const source = { schemaVersion: 3, Job: 'DaB', values: {
+    'Effect.Emblem': '有', 'Resonance.AllATK.Points': '55', 'Resonance.BossDMG.Points': -1,
+    'MasterBeast.Head.CustomAttribute': '所有技能冷卻', 'MasterBeast.Head.CustomValue': 8,
+    'not-a-field': 'ignored',
+  } };
+  const raw = JSON.stringify(source);
+  const original = parseStateDocument(raw);
+  assert.deepEqual(parseStateValue(source), original);
+  assert.equal(original.schemaVersion, 3);
+  assert.deepEqual(normalize(original.values), {
+    'Effect.Emblem': '有', 'Resonance.AllATK.Points': 55, 'MasterBeast.Head.CustomAttribute': '所有技能冷卻',
+  });
+  assert.deepEqual(parseState(raw), upgradeCatalogState(original));
+  assert.equal(JSON.stringify(source), raw);
+  source.values['Effect.Emblem'] = '未知徽章';
+  assert.throws(() => parseState(JSON.stringify(source)), /無法辨識舊配裝欄位 Effect.Emblem/);
 });
 
 test('legacy labels cannot resolve inherited object properties as IDs', () => {

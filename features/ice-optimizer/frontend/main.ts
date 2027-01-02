@@ -9,10 +9,11 @@ import { readState, stateKey as savedStateKey } from '../../../frontend/state.ts
 import { stageIceOptimizerHandoff, takeIceOptimizerHandoff } from '../../../frontend/ice-optimizer-handoff.ts';
 import type { GameData } from '../../../frontend/data.ts';
 import type { LoadoutState } from '../../../frontend/state.ts';
-import { describeIceSearchStatus, generateThreeSetStructures, isThreeSetIceCandidate, sameDamage } from './search-shared.ts';
+import { createIceCandidateCheck, describeIceSearchStatus, findFeasibleIceOutfit, isThreeSetIceCandidate, sameDamage } from './search-shared.ts';
 import type { IceProgress, IceResultAlternative, IceSearchResult } from './search-shared.ts';
-import { cooldownStep, cooldownUpperBound, cooldownUnavailable, iceSeriesOrder, requiredIceSetNames, snapshotIceSearchConstraints } from './search-policy.ts';
+import { cooldownStep, cooldownUpperBound, cooldownUnavailable, iceSeriesOrder, snapshotIceSearchConstraints } from './search-policy.ts';
 import type { IceSearchConstraints } from './search-policy.ts';
+import { readSearchSnapshot, searchSnapshot } from './search-snapshot.ts';
 
 const battleDefense = createBattleDefenseStore(window);
 let searchDefenseRate: number | null = 0;
@@ -54,12 +55,19 @@ let searchSequence = 0;
 startButton.innerHTML = '<span class="optimizer-start-label">開始搜尋</span><span class="optimizer-start-feedback" aria-hidden="true"></span>';
 const startFeedback = startButton.querySelector<HTMLElement>('.optimizer-start-feedback')!;
 const setStartState = (state: 'idle' | 'running') => {
+  if (startButton.dataset.searchState === state) return;
   startButton.dataset.searchState = state;
   startButton.setAttribute('aria-label', state === 'running' ? '搜尋中' : '開始搜尋');
   startFeedback.innerHTML = state === 'running'
     ? '<span class="optimizer-spinner"></span>搜尋中' : '';
 };
 const resetStartState = () => setStartState('idle');
+function setDisabled(button: HTMLButtonElement, disabled: boolean) {
+  if (button.disabled !== disabled) button.disabled = disabled;
+}
+function setText(element: HTMLElement, text: string) {
+  if (element.textContent !== text) element.textContent = text;
+}
 
 const readSavedRaw = () => {
   try { return localStorage.getItem(savedStateKey); }
@@ -74,9 +82,9 @@ const searchRevision = () => `boss-defense-v2|${dataRevision()}|${workerUrl()}|d
 const setRunning = (running: boolean) => {
   if (running && startButton.dataset.searchState !== 'running') setStartState('running');
   else if (!running && startButton.dataset.searchState === 'running') setStartState('idle');
-  startButton.disabled = running || !gameData || !conditionsValid || !emptyLoadout.hidden;
-  cancelButton.disabled = !running;
-  clearButton.disabled = running || (!results.childElementCount && !completedRevision);
+  setDisabled(startButton, running || !gameData || !conditionsValid || !emptyLoadout.hidden);
+  setDisabled(cancelButton, !running);
+  setDisabled(clearButton, running || (!results.childElementCount && !completedRevision));
 };
 const stopWorker = () => {
   worker?.terminate();
@@ -84,6 +92,7 @@ const stopWorker = () => {
   setRunning(false);
 };
 function invalidateResults() {
+  if (!resultValid) return;
   resultValid = false;
   completedRevision = undefined;
   results.querySelectorAll<HTMLButtonElement>('.optimizer-apply').forEach(button => { button.disabled = true; });
@@ -101,12 +110,17 @@ function setupConditions(data: GameData) {
   const labels = new Map(data.layout.slots.filter(slot => slot.selectionField).map(slot => [slot.selectionField!, slot.label]));
   const addOption = (select: HTMLSelectElement, label: string, value: string) => {
     const option = document.createElement('option'); option.textContent = label; option.value = value; select.add(option);
+    return option;
   };
   const series = new Map<string, string>();
   for (const effect of data.rightIceSets.effects) if (effect.active && !series.has(effect.seriesId)) series.set(effect.seriesId, effect.id);
   const available = iceSeriesOrder(data).filter(id => series.has(id));
   const displaySeries = [...available].reverse();
+  const slotOptions = selections.map(({ selectionField }) =>
+    addOption(fixedSlot, labels.get(selectionField) ?? selectionField, selectionField));
+  const setOptions = displaySeries.map(id => addOption(setSelect, identity.series.get(id)!.name, series.get(id)!));
   const defaults = displaySeries.filter(id => id !== 'ice-series-01');
+  const notice = document.querySelector<HTMLElement>('#required-series-notice')!;
   conditions.allowedSeries ??= defaults;
   const boxes = displaySeries.map(name => {
     const label = document.createElement('label');
@@ -126,7 +140,8 @@ function setupConditions(data: GameData) {
     addOption(minimumSelect, `至少 ${value}%`, String(value));
   }
   minimumSelect.addEventListener('change', () => {
-    if (minimumSelect.value) change({ ...conditions, minimumCooldownReductionPct: Number(minimumSelect.value) });
+    const value = minimumSelect.value;
+    if (value) change({ ...conditions, minimumCooldownReductionPct: Number(value) });
   });
   rangeClear.addEventListener('click', () => {
     change({ ...conditions, allowedSeries: boxes.every(box => box.checked) ? [] : available });
@@ -145,81 +160,154 @@ function setupConditions(data: GameData) {
     requiredItemIds: {}, requiredSetEffectIds: [], allowedSeries: defaults,
   }));
 
+  // 只取下已選的選項，解除時依原順序放回，保留尚未新增的選擇。
+  function syncOptions(select: HTMLSelectElement, options: HTMLOptionElement[], excluded: Set<string>) {
+    const previous = select.value;
+    let next: HTMLOptionElement | null = null;
+    for (let i = options.length - 1; i >= 0; i--) {
+      const option = options[i];
+      if (excluded.has(option.value)) {
+        option.remove();
+      } else {
+        if (!option.parentNode) select.insertBefore(option, next);
+        next = option;
+      }
+    }
+    if (next && (!previous || excluded.has(previous))) select.selectedIndex = 0;
+  }
+
+  // 固定裝備與必選套效皆只會在尾端新增，移除時不重建其他列。
+  function syncList(list: HTMLElement, keys: readonly string[], labelFor: (key: string) => string,
+    action: string, onRemove: (key: string) => void) {
+    for (const row of Array.from(list.children)) {
+      if (!keys.includes(row.getAttribute('data-key')!)) row.remove();
+    }
+    for (let i = list.childElementCount; i < keys.length; i++) {
+      const key = keys[i];
+      const row = document.createElement('li');
+      row.dataset.key = key;
+      const label = document.createElement('span');
+      label.textContent = labelFor(key);
+      const remove = document.createElement('button');
+      remove.type = 'button'; remove.textContent = action;
+      remove.addEventListener('click', () => onRemove(key));
+      row.append(label, remove); list.append(row);
+    }
+  }
+
+  // 各部位共用同一組選項，最多只留選項最多的單一部位所需數量。
+  const itemOptions: HTMLOptionElement[] = [];
+  let itemSlot: string | undefined;
+  function refreshFixedItems() {
+    const slot = fixedSlot.value;
+    if (slot !== itemSlot) {
+      itemSlot = slot;
+      const items = identity.fields.get(slot);
+      const ordered = items ? [...items.values()].sort((a, b) =>
+        rightIceDisplayGroup(a.item?.seriesId) - rightIceDisplayGroup(b.item?.seriesId)) : [];
+      for (const [index, { id, label }] of ordered.entries()) {
+        const option = itemOptions[index] ??= document.createElement('option');
+        option.value = id;
+        if (option.textContent !== label) option.textContent = label;
+        if (!option.parentNode) fixedItem.add(option);
+      }
+      while (fixedItem.childElementCount > ordered.length) fixedItem.lastElementChild!.remove();
+      if (ordered.length && fixedItem.selectedIndex !== 0) fixedItem.selectedIndex = 0;
+    }
+    fixedAdd.disabled = Object.keys(conditions.requiredItemIds ?? {}).length >= 11 || !fixedItem.value;
+  }
+
   function refreshFixed() {
     const fixed = conditions.requiredItemIds ?? {};
-    const previousSlot = fixedSlot.value;
-    fixedSlot.replaceChildren();
-    for (const entry of selections.filter(entry => !(entry.selectionField in fixed))) {
-      addOption(fixedSlot, labels.get(entry.selectionField) ?? entry.selectionField, entry.selectionField);
-    }
-    if ([...fixedSlot.options].some(option => option.value === previousSlot)) fixedSlot.value = previousSlot;
+    const fields = Object.keys(fixed);
+    syncOptions(fixedSlot, slotOptions, new Set(fields));
     refreshFixedItems();
-    document.querySelector<HTMLElement>('#fixed-count')!.textContent = `${Object.keys(fixed).length}／11`;
-    fixedList.replaceChildren();
-    for (const [field, id] of Object.entries(fixed)) {
-      const item = selections.some(entry => entry.selectionField === field) && identity.fields.get(field)?.get(id);
-      const row = document.createElement('li');
-      const label = document.createElement('span');
-      label.textContent = `${labels.get(field) ?? field}：${item ? item.label : '無效裝備'}`;
-      const remove = document.createElement('button');
-      remove.type = 'button'; remove.textContent = '解除';
-      remove.addEventListener('click', () => {
-        const next = { ...conditions.requiredItemIds };
-        delete next[field];
-        change({ ...conditions, requiredItemIds: next });
-      });
-      row.append(label, remove); fixedList.append(row);
-    }
+    document.querySelector<HTMLElement>('#fixed-count')!.textContent = `${fields.length}／11`;
+    syncList(fixedList, fields, field => {
+      const item = selections.some(entry => entry.selectionField === field) && identity.fields.get(field)?.get(fixed[field]);
+      return `${labels.get(field) ?? field}：${item ? item.label : '無效裝備'}`;
+    }, '解除', field => {
+      const next = { ...conditions.requiredItemIds };
+      delete next[field];
+      change({ ...conditions, requiredItemIds: next });
+    });
   }
 
   function refreshSets(selected: readonly string[]) {
-    const chosenNames = new Set(selected.map(id => data.rightIceSets.effects.find(effect => effect.id === id)?.seriesId).filter(Boolean));
-    const previousSet = setSelect.value;
-    setSelect.replaceChildren();
-    for (const name of displaySeries) if (!chosenNames.has(name)) addOption(setSelect, identity.series.get(name)!.name, series.get(name)!);
-    if ([...setSelect.options].some(option => option.value === previousSet)) setSelect.value = previousSet;
+    const excluded = new Set<string>();
+    for (const id of selected) {
+      const name = data.rightIceSets.effects.find(effect => effect.id === id)?.seriesId;
+      if (name && series.has(name)) excluded.add(series.get(name)!);
+    }
+    syncOptions(setSelect, setOptions, excluded);
     setAdd.disabled = selected.length >= 3 || !setSelect.value;
     document.querySelector<HTMLElement>('#set-count')!.textContent = `${selected.length}／3`;
-    setList.replaceChildren();
-    for (const id of selected) {
+    syncList(setList, selected, id => {
       const name = data.rightIceSets.effects.find(effect => effect.id === id && effect.active)?.seriesId;
-      const row = document.createElement('li');
-      const label = document.createElement('span'); label.textContent = identity.series.get(name ?? '')?.name ?? `無效套效 ${id}`;
-      const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '移除';
-      remove.addEventListener('click', () => change({ ...conditions, requiredSetEffectIds: selected.filter(item => item !== id) }));
-      row.append(label, remove); setList.append(row);
-    }
+      return identity.series.get(name ?? '')?.name ?? `無效套效 ${id}`;
+    }, '移除', id => change({ ...conditions, requiredSetEffectIds: conditions.requiredSetEffectIds?.filter(item => item !== id) }));
   }
 
+  let selectedCount = 0;
+  let invalidMinimum: HTMLOptionElement | undefined;
   function refresh(previous?: IceSearchConstraints) {
     const { allowedSeries: checked = defaults, requiredItemIds: fixed = {},
       requiredSetEffectIds: selected = [], minimumCooldownReductionPct: minimum = 0 } = conditions;
     if (!previous || checked !== previous.allowedSeries) {
-      for (const box of boxes) box.checked = checked.includes(box.value);
-      rangeClear.textContent = boxes.length && boxes.every(box => box.checked) ? '取消全選' : '全選';
-      rangeCount.textContent = `（已選 ${checked.length} 組）`;
+      selectedCount = 0;
+      for (const box of boxes) {
+        const included = checked.includes(box.value);
+        if (box.checked !== included) box.checked = included;
+        if (included) selectedCount++;
+      }
+      setText(rangeClear, boxes.length && selectedCount === boxes.length ? '取消全選' : '全選');
+      setText(rangeCount, `（已選 ${checked.length} 組）`);
     }
-    if (!previous || minimum !== previous.minimumCooldownReductionPct) {
-      minimumSelect.querySelector('option[value=""]')?.remove();
-      minimumSelect.value = String(minimum);
+    const { minimumCooldownReductionPct: previousMinimum = 0 } = previous ?? {};
+    if (!previous || minimum !== previousMinimum) {
+      invalidMinimum?.remove();
+      invalidMinimum = undefined;
+      if (minimumSelect.value !== String(minimum)) minimumSelect.value = String(minimum);
       if (!Number.isFinite(minimum) || minimumSelect.selectedIndex < 0) {
-        addOption(minimumSelect, '需求無效，請重新選擇', '');
+        invalidMinimum = addOption(minimumSelect, '需求無效，請重新選擇', '');
         minimumSelect.value = '';
       }
     }
     // An unrelated condition change must not reset a pending item or replace focused controls.
     if (fixed !== previous?.requiredItemIds) refreshFixed();
     if (selected !== previous?.requiredSetEffectIds) refreshSets(selected);
-    conditionSummary.textContent = `已選套裝 ${available.filter(name => checked.includes(name)).length}／${available.length} 組 · 固定 ${Object.keys(fixed).length} · 必選套效 ${selected.length}${minimum ? ` · 冷卻減少至少 ${minimum}%` : ''}`;
-    const autoSets = selected.map(id => data.rightIceSets.effects.find(effect => effect.active && effect.id === id)?.seriesId).filter((name): name is string => Boolean(name) && !checked.includes(name!));
-    const notice = document.querySelector<HTMLElement>('#required-series-notice')!;
-    notice.textContent = autoSets.length ? `必選套效納入：${autoSets.map(id => identity.series.get(id)!.name).join('、')}` : '';
-    conditionClear.disabled = minimum === 0 && !Object.keys(fixed).length && !selected.length
-      && checked.length === defaults.length && defaults.every(name => checked.includes(name));
+    const fixedCount = Object.keys(fixed).length;
+    setText(conditionSummary, `已選套裝 ${selectedCount}／${available.length} 組 · 固定 ${fixedCount} · 必選套效 ${selected.length}${minimum ? ` · 冷卻減少至少 ${minimum}%` : ''}`);
+    if (selected !== previous?.requiredSetEffectIds || checked !== previous?.allowedSeries) {
+      const autoSets = selected.map(id => data.rightIceSets.effects.find(effect => effect.active && effect.id === id)?.seriesId).filter((name): name is string => Boolean(name) && !checked.includes(name!));
+      setText(notice, autoSets.length ? `必選套效納入：${autoSets.map(id => identity.series.get(id)!.name).join('、')}` : '');
+    }
+    setDisabled(conditionClear, minimum === 0 && !fixedCount && !selected.length
+      && checked.length === defaults.length && defaults.every(name => checked.includes(name)));
   }
 
+  // 以最後可行的穿搭為準。即使中間選過無解的門檻，調低後仍可沿用。
+  function canReuseOutfit(next: IceSearchConstraints): boolean {
+    if (!feasible) return false;
+    const previous = feasible.conditions;
+    if (next.requiredItemIds !== previous.requiredItemIds || next.requiredSetEffectIds !== previous.requiredSetEffectIds
+      || next.fixedFields !== previous.fixedFields || next.fixedFields?.length) return false;
+    const { minimumCooldownReductionPct: minimum = 0, allowedSeries } = next;
+    if (!Number.isFinite(minimum) || minimum < 0 || minimum > upper || minimum % cooldownStep !== 0) return false;
+    if (allowedSeries !== previous.allowedSeries && (!allowedSeries || !previous.allowedSeries
+      || !allowedSeries.every(id => series.has(id)) || !previous.allowedSeries.every(id => allowedSeries.includes(id)))) return false;
+    if (minimum <= (previous.minimumCooldownReductionPct ?? 0)) return true;
+    const { choices, seriesIds } = feasible.outfit;
+    feasible.cooldown ??= rightIceCooldown(data, choices, seriesIds);
+    return minimum <= feasible.cooldown;
+  }
+
+  let currentKey = conditionKey(conditions);
   function change(next: IceSearchConstraints) {
-    if (conditionKey(next) === conditionKey(conditions)) return;
+    const key = conditionKey(next);
+    if (key === currentKey) return;
+    currentKey = key;
+    if (feasible && canReuseOutfit(next)) feasible.conditions = next;
     const previous = conditions;
     conditions = next;
     if (worker) stopWorker();
@@ -228,51 +316,53 @@ function setupConditions(data: GameData) {
     try { sessionStorage.setItem(conditionsKey, JSON.stringify(conditions)); sessionStorage.removeItem(savedSearchKey); } catch { /* Storage is optional. */ }
     refresh(previous);
     validateConditions();
-    status.textContent = results.childElementCount
+    setText(status, results.childElementCount
       ? '搜尋條件已變更；原結果僅供檢視，請重新搜尋後再套用。'
-      : '搜尋條件已更新。';
+      : '搜尋條件已更新。');
   }
   refresh();
 }
 
-function refreshFixedItems() {
-  if (!gameData) return;
-  const items = catalogIdentity(gameData).fields.get(fixedSlot.value);
-  fixedItem.replaceChildren();
-  const ordered = items ? [...items.values()].sort((a, b) =>
-    rightIceDisplayGroup(a.item?.seriesId) - rightIceDisplayGroup(b.item?.seriesId)) : [];
-  for (const { id, label } of ordered) {
-    const option = document.createElement('option');
-    option.textContent = label; option.value = id; fixedItem.add(option);
+// 只保留目前這份草稿，搜尋前仍從儲存空間比對原文。
+let draft: { raw: string; state: LoadoutState } | undefined;
+function currentDraft(data: GameData, raw: string | null) {
+  if (draft?.raw !== raw) {
+    draft = undefined;
+    if (raw) draft = { raw, state: readState(data.classes.classes.find(entry => entry.active)?.id ?? 'DaB', raw) };
   }
-  fixedAdd.disabled = Object.keys(conditions.requiredItemIds ?? {}).length >= 11 || !fixedItem.value;
+  return draft;
 }
 
-function validateConditions() {
+type FeasibleOutfit = Pick<IceResultAlternative, 'choices' | 'seriesIds'>;
+let feasible: { conditions: IceSearchConstraints; outfit: FeasibleOutfit; cooldown?: number } | undefined;
+function validateConditions(raw = readSavedRaw()) {
   if (!gameData) return;
-  const raw = readSavedRaw();
-  emptyLoadout.hidden = Boolean(raw);
-  let state: LoadoutState | undefined;
+  if (emptyLoadout.hidden !== Boolean(raw)) emptyLoadout.hidden = Boolean(raw);
+  let current: ReturnType<typeof currentDraft>;
   try {
-    requiredIceSetNames(gameData, conditions);
-    state = readState(gameData.classes.classes.find(entry => entry.active)?.id ?? 'DaB');
-    const { values } = state;
-    const choices = Object.fromEntries(catalogIdentity(gameData).rightIceSelections
-      .map(entry => [entry.selectionField, String(values[entry.selectionField] ?? '')]));
-    if (!generateThreeSetStructures(gameData, choices, conditions, 1).seeds.length) {
-      if (conditions.minimumCooldownReductionPct) throw new RangeError(cooldownUnavailable);
-      throw new RangeError('目前勾選系列、固定裝備與必選套效無法同時達成三組至少 3set，請調整搜尋條件。');
+    current = currentDraft(gameData, raw);
+    // 沿用目前部位時仍要核對草稿。條件有變就先檢查上次可行的穿搭，失效才重新找。
+    if (conditions !== feasible?.conditions || conditions.fixedFields?.length) {
+      const values = current?.state.values ?? {};
+      const previous = (feasible?.cooldown ?? Infinity) < (conditions.minimumCooldownReductionPct ?? 0)
+        ? undefined : feasible?.outfit;
+      const outfit = findFeasibleIceOutfit(gameData, values, conditions, previous);
+      if (!outfit) {
+        if (conditions.minimumCooldownReductionPct) throw new RangeError(cooldownUnavailable);
+        throw new RangeError('目前勾選系列、固定裝備與必選套效無法同時達成三組至少 3set，請調整搜尋條件。');
+      }
+      feasible = { conditions, outfit };
     }
     conditionsValid = true;
-    conditionStatus.textContent = '條件可成立';
+    setText(conditionStatus, '條件可成立');
   } catch (error) {
     conditionsValid = false;
-    conditionStatus.textContent = error instanceof Error ? error.message : '搜尋條件無法成立。';
+    setText(conditionStatus, error instanceof Error ? error.message : '搜尋條件無法成立。');
   }
-  conditionStatus.dataset.invalid = String(!conditionsValid);
-  conditionSummaryStatus.textContent = conditionsValid ? '' : ' · 條件無法成立';
+  if (conditionStatus.dataset.invalid !== String(!conditionsValid)) conditionStatus.dataset.invalid = String(!conditionsValid);
+  setText(conditionSummaryStatus, conditionsValid ? '' : ' · 條件無法成立');
   setRunning(Boolean(worker));
-  if (conditionsValid && raw && state) return { raw, state };
+  if (conditionsValid) return current;
 }
 
 interface AlternativeDisplayGroup {
@@ -284,21 +374,22 @@ function groupSameSlotAlternatives(
   alternatives: IceResultAlternative[],
   fields: string[],
 ): AlternativeDisplayGroup[] {
+  if (alternatives.length === 1) return [{ alternatives, differingField: null }];
   const remaining = new Set(alternatives);
   const groups: AlternativeDisplayGroup[] = [];
   for (const field of fields) {
+    if (remaining.size < 2) break;
     const buckets = new Map<string, IceResultAlternative[]>();
+    const sharedFields = fields.filter(candidate => candidate !== field);
     for (const alternative of remaining) {
-      const sharedChoices: [string, string][] = fields.filter(candidate => candidate !== field)
-        .map(candidate => [candidate, alternative.choices[candidate] ?? '']);
+      const sharedChoices = sharedFields.map(candidate => alternative.choices[candidate] ?? '');
       const key = JSON.stringify([alternative.seriesIds, sharedChoices]);
       const bucket = buckets.get(key) ?? [];
       bucket.push(alternative);
       buckets.set(key, bucket);
     }
     for (const bucket of buckets.values()) {
-      const variants = new Set(bucket.map(alternative => alternative.choices[field] ?? ''));
-      if (bucket.length < 2 || variants.size < 2) continue;
+      if (bucket.length < 2 || bucket.every(item => item.choices[field] === bucket[0].choices[field])) continue;
       groups.push({ alternatives: bucket, differingField: field });
       bucket.forEach(alternative => remaining.delete(alternative));
     }
@@ -309,49 +400,104 @@ function groupSameSlotAlternatives(
 
 // UI identity uses outfit content, never its rank, damage or display label.
 // Keep this separate from search ranking and persisted result data.
-const resultControlKeys = new WeakMap<HTMLElement, string[]>();
-const outfitUiKey = (item: IceResultAlternative) => JSON.stringify([
-  Object.entries(item.choices).sort(([a], [b]) => a.localeCompare(b, 'en')),
-  [...item.seriesIds].sort((a, b) => a.localeCompare(b, 'zh-Hant')),
-]);
+const controlOutfits = new WeakMap<HTMLElement, IceResultAlternative[]>();
+const outfitKeys = new WeakMap<IceResultAlternative, string>();
+function controlKeys(control: HTMLElement) {
+  return controlOutfits.get(control)?.map(item => {
+    let key = outfitKeys.get(item);
+    if (!key) {
+      key = JSON.stringify([
+        Object.entries(item.choices).sort(([a], [b]) => a.localeCompare(b, 'en')),
+        [...item.seriesIds].sort((a, b) => a.localeCompare(b, 'zh-Hant')),
+      ]);
+      outfitKeys.set(item, key);
+    }
+    return key;
+  });
+}
+
+const pendingOutfits = new WeakMap<Element, () => void>();
+function fillOutfit(detail: Element) {
+  const build = pendingOutfits.get(detail);
+  if (!build) return;
+  build();
+  pendingOutfits.delete(detail);
+}
+
+// 點擊或鍵盤啟用時先補齊內容。原生展開及排名更新後自動展開也走同一條路徑。
+results.addEventListener('click', event => {
+  const detail = event.target instanceof HTMLElement && event.target.closest('summary')?.parentElement;
+  if (detail) fillOutfit(detail);
+});
+results.addEventListener('toggle', event => {
+  const detail = event.target;
+  if (detail instanceof HTMLElement && detail.hasAttribute('open')) fillOutfit(detail);
+}, true);
+
+function fillOutfitRows(data: GameData, labels: ReadonlyMap<string, string>, list: HTMLDListElement,
+  group: AlternativeDisplayGroup, cooldowns: readonly { detail: string }[]) {
+  const identity = catalogIdentity(data);
+  const { alternatives, differingField: field } = group;
+  const first = alternatives[0];
+  const variantName = (item: IceResultAlternative) => (field && catalogLabel(data, field, item.choices[field])) || '未裝備';
+  const rows: HTMLElement[] = [];
+  const add = (label: string, value: string) => {
+    const term = document.createElement('dt');
+    term.textContent = label;
+    const description = document.createElement('dd');
+    description.textContent = value || '未裝備';
+    rows.push(term, description);
+  };
+  for (const { selectionField } of identity.rightIceSelections) {
+    const value = selectionField === field
+      ? alternatives.map(item => variantName(item) + (item.isBaseline ? '（目前配裝）' : '')).join(' / ')
+      : catalogLabel(data, selectionField, first.choices[selectionField]);
+    add(labels.get(selectionField) ?? selectionField, value);
+  }
+  add('啟用套效', first.seriesIds.map(id => identity.series.get(id)!.name).join('、') || '無');
+  const sameCooldown = cooldowns.every(entry => entry.detail === cooldowns[0].detail);
+  add('冷卻減少', sameCooldown ? cooldowns[0].detail :
+    alternatives.map((item, index) => `${variantName(item)}：${cooldowns[index].detail}`).join(' / '));
+  list.append(...rows);
+}
 
 function preserveResultView() {
-  const summaries = [...results.querySelectorAll<HTMLElement>('details > summary')];
-  const openKeys = new Set(summaries.filter(summary => (summary.parentElement as HTMLDetailsElement).open)
-    .flatMap(summary => resultControlKeys.get(summary) ?? []));
+  const summaries = [...results.querySelectorAll<HTMLElement>('details[open] > summary')];
   const active = document.activeElement;
   const focused = active instanceof HTMLElement && results.contains(active) ? active : null;
-  const focusKeys = focused ? resultControlKeys.get(focused) : undefined;
+  if (!summaries.length && !focused) return;
+  const openKeys = new Set(summaries.flatMap(summary => controlKeys(summary) ?? []));
+  const focusKeys = focused ? controlKeys(focused) : undefined;
   // Anchor only a visible control or an expanded outfit being read. Geometry
   // reads stay before/after rendering, never interleaved with building cards.
   const visible = (element: HTMLElement) => {
     const rect = element.getBoundingClientRect();
     return rect.bottom > 0 && rect.top < window.innerHeight;
   };
-  const anchor = focused && visible(focused) ? focused : summaries.find(summary =>
-    (summary.parentElement as HTMLDetailsElement).open && visible(summary.parentElement!));
-  const anchorKeys = anchor && resultControlKeys.get(anchor);
+  const anchor = focused && visible(focused) ? focused : summaries.find(summary => visible(summary.parentElement!));
+  const anchorKeys = anchor && controlKeys(anchor);
   const anchorTop = anchor?.getBoundingClientRect().top;
   return () => {
     const controls = [...results.querySelectorAll<HTMLElement>('summary, .optimizer-apply')];
     for (const summary of controls.filter(control => control.tagName === 'SUMMARY')) {
-      (summary.parentElement as HTMLDetailsElement).open =
-        (resultControlKeys.get(summary) ?? []).some(key => openKeys.has(key));
+      const detail = summary.parentElement as HTMLDetailsElement;
+      const open = (controlKeys(summary) ?? []).some(key => openKeys.has(key));
+      if (open) fillOutfit(detail);
+      if (detail.open !== open) detail.open = open;
     }
     const counterpart = (keys: string[] | undefined, tag: string | undefined) => {
       for (const key of keys ?? []) {
         const control = controls.find(control => control.tagName === tag
-          && resultControlKeys.get(control)?.includes(key));
+          && controlKeys(control)?.includes(key));
         if (control) return control;
       }
     };
     if (focused) {
       const target = counterpart(focusKeys, focused.tagName);
-      if (target) target.focus({ preventScroll: true });
-      else {
+      if (!target) {
         status.tabIndex = -1;
         status.focus({ preventScroll: true });
-      }
+      } else if (target !== document.activeElement) target.focus({ preventScroll: true });
     }
     const nextAnchor = counterpart(anchorKeys, anchor?.tagName);
     if (nextAnchor && anchorTop !== undefined) {
@@ -361,16 +507,175 @@ function preserveResultView() {
   };
 }
 
+interface ResultCard {
+  node: HTMLElement;
+  lists: HTMLDListElement[];
+  rank: number;
+  damage: number;
+  alternatives: IceResultAlternative[];
+  baselineBest: boolean;
+}
+
+let displayed: {
+  baseline: HTMLElement;
+  baselineDamage: number;
+  baselineCooldown: number;
+  baselineInScope: boolean;
+  labels: Map<string, string>;
+  running: boolean;
+  cards: ResultCard[];
+} | undefined;
+
+function clearResults() {
+  displayed = undefined;
+  results.replaceChildren();
+}
+
+// 背景搜尋每次傳回新物件。穿搭及套用時的精確傷害都相同，才能沿用按鈕。
+function sameOutfits(previous: IceResultAlternative[], next: IceResultAlternative[]) {
+  return previous.length === next.length && previous.every((item, index) => {
+    const other = next[index];
+    if (item.damage !== other.damage || item.isBaseline !== other.isBaseline
+      || item.seriesIds.length !== other.seriesIds.length
+      || !item.seriesIds.every((id, i) => id === other.seriesIds[i])) return false;
+    const fields = Object.keys(item.choices);
+    return fields.length === Object.keys(other.choices).length
+      && fields.every(field => item.choices[field] === other.choices[field]);
+  });
+}
+
+// 搜尋結束時才取得屬性差異。保留原穿搭、冷卻明細和套用按鈕，只更新清單下方的說明。
+function showDifferences(data: GameData, list: Element, group: AlternativeDisplayGroup) {
+  const previous = list.nextElementSibling;
+  if (previous?.tagName === 'H3') {
+    previous.nextElementSibling?.remove();
+    previous.remove();
+  }
+  const rows = group.alternatives.filter(item => item.attributeChanges);
+  if (!rows.length) return;
+  const heading = document.createElement('h3');
+  heading.textContent = '與比較基準的屬性差異';
+  const field = group.differingField;
+  if (!field || rows.every(row => row.attributeChanges === rows[0].attributeChanges)) {
+    const text = document.createElement('p');
+    text.className = 'optimizer-caveat';
+    text.textContent = rows[0].attributeChanges!;
+    list.after(heading, text);
+  } else {
+    const differences = document.createElement('ul');
+    differences.className = 'optimizer-variant-differences';
+    for (const row of rows) {
+      const item = document.createElement('li');
+      const name = catalogLabel(data, field, row.choices[field]) || '未裝備';
+      item.textContent = `${name}：${row.attributeChanges}`;
+      differences.append(item);
+    }
+    list.after(heading, differences);
+  }
+}
+
+const rankLabel = (index: number, count: number) =>
+  `第 ${index + 1} 名${count > 1 ? `（並列 ${count} 組）` : ''} · `;
+
+function resultHeader(index: number, score: number, count: number, baselineDamage: number, baselineBest: boolean, running: boolean) {
+  const header = document.createElement('div');
+  header.className = 'optimizer-result-header';
+  const title = document.createElement('h2');
+  const damage = renderFinalDamageNumber(score, titleNumberFormatter);
+  title.innerHTML = rankLabel(index, count) + damage;
+  const gain = document.createElement('span');
+  if (baselineBest) {
+    const state = document.createElement('div');
+    state.className = running ? 'optimizer-result-progress' : 'optimizer-result-state';
+    gain.textContent = running
+      ? '當前配裝為目前已知最佳解，搜尋仍在進行中…'
+      : '當前配裝是目前已知最佳解';
+    const detail = document.createElement('small');
+    detail.textContent = running ? '尚未找到更高傷害配置' : '未找到更高傷害配置';
+    state.append(gain, detail);
+    header.append(title, state);
+  } else {
+    const relative = relativeGain(score, baselineDamage);
+    gain.textContent = '相對目前配裝 ';
+    const percentage = document.createElement('span');
+    percentage.textContent = relative;
+    if (relative.startsWith('-')) percentage.className = 'optimizer-loss';
+    gain.append(percentage);
+    if (index === 0) {
+      const state = document.createElement('div');
+      state.className = 'optimizer-result-state';
+      const detail = document.createElement('small');
+      detail.textContent = '當前已知最佳解';
+      state.append(gain, detail);
+      header.append(title, state);
+    } else header.append(title, gain);
+  }
+  return header;
+}
+
+function createApplyButton(data: GameData, alternative: IceResultAlternative, text: string) {
+  const apply = document.createElement('button');
+  apply.type = 'button';
+  apply.className = 'site-button optimizer-apply';
+  apply.disabled = !resultValid;
+  apply.textContent = text;
+  controlOutfits.set(apply, [alternative]);
+  apply.addEventListener('click', () => {
+    if (apply.disabled || !results.contains(apply)) return;
+    if (!resultValid || !searchBaseRaw || readSavedRaw() !== searchBaseRaw || battleDefense.rate !== searchDefenseRate || battleDefense.defenseIgnoreAdditive !== searchDefenseAdditive) {
+      status.textContent = '主頁配裝已變更；請重新搜尋後再套用。';
+      return;
+    }
+    if (!searchBaseState || !isThreeSetIceCandidate(data, alternative.choices, alternative.seriesIds,
+      conditions, searchBaseState.values)) {
+      status.textContent = '此穿搭不符合目前搜尋條件，請重新搜尋。';
+      return;
+    }
+    try {
+      if (worker) stopWorker();
+      stageIceOptimizerHandoff({
+        format: 'ice-optimizer-selection', version: 2,
+        baseRaw: searchBaseRaw, dataRevision: dataRevision(),
+        choices: alternative.choices, seriesIds: alternative.seriesIds, expectedDamage: alternative.damage, externalDefenseBreakRate: searchDefenseRate ?? 0, defenseIgnoreAdditive: searchDefenseAdditive ?? 0,
+      });
+      try { location.assign('../'); }
+      catch (error) { takeIceOptimizerHandoff(); throw error; }
+      invalidateResults();
+    } catch {
+      status.textContent = '瀏覽器無法保留本次套用要求；原配裝未變更。';
+    }
+  });
+  return apply;
+}
+
 function renderResults(data: GameData,
   search: Pick<IceSearchResult, 'baselineDamage' | 'baselineInScope' | 'results'>,
   base: LoadoutState, running = false) {
-  const restoreView = preserveResultView();
-  results.replaceChildren();
+  const previous = displayed;
+  const available = previous?.cards.slice() ?? [];
+  const ranks = search.results.map((item, index) => {
+    const alternatives = item.alternatives?.length ? item.alternatives : [item];
+    const baselineBest = index === 0 && search.baselineInScope
+      && alternatives.some(alternative => alternative.isBaseline)
+      && !search.results.some(candidate => candidate.damage > search.baselineDamage
+        && !sameDamage(candidate.damage, search.baselineDamage));
+    const match = available.findIndex(card => card.damage === item.damage && sameOutfits(card.alternatives, alternatives));
+    const retained = match < 0 ? undefined : available.splice(match, 1)[0];
+    const differencesChanged = retained && alternatives.some((alternative, i) =>
+      alternative.attributeChanges !== retained.alternatives[i].attributeChanges);
+    return { damage: item.damage, alternatives, baselineBest, retained, differencesChanged };
+  });
+  const sameBaseline = previous?.baselineDamage === search.baselineDamage;
+  if (previous && sameBaseline && previous.baselineInScope === search.baselineInScope && previous.running === running
+    && !available.length && ranks.every(({ retained, differencesChanged }, index) => retained?.rank === index && !differencesChanged)) return;
+
+  const restoreView = previous && preserveResultView();
   const identity = catalogIdentity(data);
   const ice = identity.rightIceSelections;
-  const labels = new Map(data.layout.slots
+  const labels = previous?.labels ?? new Map(data.layout.slots
     .filter(slot => slot.selectionField)
     .map(slot => [slot.selectionField!, slot.label]));
+  const fields = ice.map(entry => entry.selectionField);
   const describeCooldown = (outfit: IceResultAlternative) => {
     const sources: CooldownSource[] = [];
     const total = rightIceCooldown(data, outfit.choices, outfit.seriesIds, sources);
@@ -388,52 +693,36 @@ function renderResults(data: GameData,
     const names = [...sets, ...pieces];
     return { total, detail: names.length ? `${total}%　${names.join('、')}` : `${total}%` };
   };
-  const baseline = document.createElement('p');
-  baseline.className = 'optimizer-caveat optimizer-baseline';
-  const baselineCooldown = document.createElement('span');
-  baselineCooldown.textContent = `冷卻減少 ${rightIceCooldown(data, base.values)}%`;
-  baseline.append(`目前配裝基準傷害：${formatNumber(search.baselineDamage)} `, baselineCooldown);
-  results.append(baseline);
-  for (const [index, item] of search.results.entries()) {
-    const alternatives = item.alternatives?.length ? item.alternatives : [item];
-    const card = document.createElement('article');
-    card.className = 'optimizer-result site-card';
-    const header = document.createElement('div');
-    header.className = 'optimizer-result-header';
-    const title = document.createElement('h2');
-    const damage = renderFinalDamageNumber(item.damage, titleNumberFormatter);
-    title.innerHTML = `第 ${index + 1} 名${alternatives.length > 1 ? `（並列 ${alternatives.length} 組）` : ''} · ${damage}`;
-    const baselineBest = index === 0 && search.baselineInScope
-      && alternatives.some(alternative => alternative.isBaseline)
-      && !search.results.some(candidate => candidate.damage > search.baselineDamage
-        && !sameDamage(candidate.damage, search.baselineDamage));
-    const gain = document.createElement('span');
-    if (baselineBest) {
-      const state = document.createElement('div');
-      state.className = running ? 'optimizer-result-progress' : 'optimizer-result-state';
-      gain.textContent = running
-        ? '當前配裝為目前已知最佳解，搜尋仍在進行中…'
-        : '當前配裝是目前已知最佳解';
-      const detail = document.createElement('small');
-      detail.textContent = running ? '尚未找到更高傷害配置' : '未找到更高傷害配置';
-      state.append(gain, detail);
-      header.append(title, state);
-    } else {
-      const relative = relativeGain(item.damage, search.baselineDamage);
-      gain.textContent = '相對目前配裝 ';
-      const percentage = document.createElement('span');
-      percentage.textContent = relative;
-      if (relative.startsWith('-')) percentage.className = 'optimizer-loss';
-      gain.append(percentage);
-      if (index === 0) {
-        const state = document.createElement('div');
-        state.className = 'optimizer-result-state';
-        const detail = document.createElement('small');
-        detail.textContent = '當前已知最佳解';
-        state.append(gain, detail);
-        header.append(title, state);
-      } else header.append(title, gain);
+  const cooldown = previous?.baselineCooldown ?? rightIceCooldown(data, base.values);
+  const baseline = previous?.baseline ?? document.createElement('p');
+  if (!sameBaseline) {
+    baseline.className = 'optimizer-caveat optimizer-baseline';
+    const baselineCooldown = document.createElement('span');
+    baselineCooldown.textContent = `冷卻減少 ${cooldown}%`;
+    baseline.replaceChildren(`目前配裝基準傷害：${formatNumber(search.baselineDamage)} `, baselineCooldown);
+  }
+  const cards: ResultCard[] = [];
+  const nodes = [baseline];
+  for (const [index, { damage, alternatives, baselineBest, retained, differencesChanged }] of ranks.entries()) {
+    const card = retained?.node ?? document.createElement('article');
+    const lists = retained?.lists ?? [];
+    nodes.push(card);
+    cards.push({ node: card, lists, rank: index, damage, baselineBest,
+      alternatives: retained && !differencesChanged ? retained.alternatives : alternatives });
+    if (retained) {
+      if (sameBaseline && index > 0 && retained.rank > 0 && retained.rank !== index) {
+        card.querySelector('h2')!.firstChild!.nodeValue = rankLabel(index, alternatives.length);
+      } else if (!sameBaseline || retained.rank !== index || retained.baselineBest !== baselineBest
+        || (baselineBest && previous?.running !== running)) {
+        card.firstElementChild!.replaceWith(resultHeader(index, damage, alternatives.length, search.baselineDamage, baselineBest, running));
+      }
+      if (differencesChanged) {
+        groupSameSlotAlternatives(alternatives, fields).forEach((group, i) => showDifferences(data, lists[i], group));
+      }
+      continue;
     }
+    const header = resultHeader(index, damage, alternatives.length, search.baselineDamage, baselineBest, running);
+    card.className = 'optimizer-result site-card';
     if (alternatives.length > 1) {
       const note = document.createElement('p');
       note.className = 'optimizer-caveat';
@@ -441,45 +730,10 @@ function renderResults(data: GameData,
       card.append(header, note);
     } else card.append(header);
 
-    const createApplyButton = (alternative: IceResultAlternative, text: string) => {
-      const apply = document.createElement('button');
-      apply.type = 'button';
-      apply.className = 'site-button optimizer-apply';
-      apply.disabled = !resultValid;
-      apply.textContent = text;
-      resultControlKeys.set(apply, [outfitUiKey(alternative)]);
-      apply.addEventListener('click', () => {
-        if (apply.disabled || !results.contains(apply)) return;
-        if (!resultValid || !searchBaseRaw || readSavedRaw() !== searchBaseRaw || battleDefense.rate !== searchDefenseRate || battleDefense.defenseIgnoreAdditive !== searchDefenseAdditive) {
-          status.textContent = '主頁配裝已變更；請重新搜尋後再套用。';
-          return;
-        }
-        if (!searchBaseState || !isThreeSetIceCandidate(data, alternative.choices, alternative.seriesIds,
-          conditions, searchBaseState.values)) {
-          status.textContent = '此穿搭不符合目前搜尋條件，請重新搜尋。';
-          return;
-        }
-        try {
-          if (worker) stopWorker();
-          stageIceOptimizerHandoff({
-            format: 'ice-optimizer-selection', version: 2,
-            baseRaw: searchBaseRaw, dataRevision: dataRevision(),
-            choices: alternative.choices, seriesIds: alternative.seriesIds, expectedDamage: alternative.damage, externalDefenseBreakRate: searchDefenseRate ?? 0, defenseIgnoreAdditive: searchDefenseAdditive ?? 0,
-          });
-          try { location.assign('../'); }
-          catch (error) { takeIceOptimizerHandoff(); throw error; }
-          invalidateResults();
-        } catch {
-          status.textContent = '瀏覽器無法保留本次套用要求；原配裝未變更。';
-        }
-      });
-      return apply;
-    };
-    const displayGroups = groupSameSlotAlternatives(alternatives, ice.map(entry => entry.selectionField));
+    const displayGroups = groupSameSlotAlternatives(alternatives, fields);
     for (const group of displayGroups) {
       const grouped = group.alternatives;
       const alternative = grouped[0];
-      const enabledSets = alternative.seriesIds.map(id => identity.series.get(id)!.name).join('、') || '無';
       const detail = document.createElement('details');
       const summary = document.createElement('summary');
       const cooldowns = grouped.map(describeCooldown);
@@ -492,55 +746,22 @@ function renderResults(data: GameData,
         minimum.textContent = `需求 ≥ ${conditions.minimumCooldownReductionPct}%`;
         preview.append(minimum);
       }
-      resultControlKeys.set(summary, grouped.map(outfitUiKey));
+      controlOutfits.set(summary, grouped);
       const list = document.createElement('dl');
-      const add = (label: string, value: string) => {
-        const term = document.createElement('dt');
-        term.textContent = label;
-        const description = document.createElement('dd');
-        description.textContent = value || '未裝備';
-        list.append(term, description);
-      };
+      lists.push(list);
       if (group.differingField) {
-        const field = group.differingField;
-        const changedLabel = labels.get(field) ?? field;
-        const variantName = (item: IceResultAlternative) => catalogLabel(data, field, item.choices[field]) || '未裝備';
+        const changedLabel = labels.get(group.differingField) ?? group.differingField;
         summary.textContent = `查看穿搭（${changedLabel}有 ${grouped.length} 種等傷害替代）`;
-        summary.append(preview);
-        for (const entry of ice) {
-          const value = entry.selectionField === field
-            ? grouped.map(item => variantName(item) + (item.isBaseline ? '（目前配裝）' : '')).join(' / ')
-            : catalogLabel(data, entry.selectionField, alternative.choices[entry.selectionField]);
-          add(labels.get(entry.selectionField) ?? entry.selectionField, value);
-        }
-        add('啟用套效', enabledSets);
-        const sameCooldown = cooldowns.every(entry => entry.detail === cooldowns[0].detail);
-        add('冷卻減少', sameCooldown ? cooldowns[0].detail :
-          grouped.map((item, index) => `${variantName(item)}：${cooldowns[index].detail}`).join(' / '));
-        detail.append(summary, list);
-
-        const differenceRows = grouped.filter(item => item.attributeChanges);
-        if (differenceRows.length) {
-          const heading = document.createElement('h3');
-          heading.textContent = '與比較基準的屬性差異';
-          detail.append(heading);
-          const uniqueChanges = new Set(differenceRows.map(row => row.attributeChanges));
-          if (uniqueChanges.size === 1) {
-            const differenceText = document.createElement('p');
-            differenceText.className = 'optimizer-caveat';
-            differenceText.textContent = differenceRows[0].attributeChanges!;
-            detail.append(differenceText);
-          } else {
-            const differences = document.createElement('ul');
-            differences.className = 'optimizer-variant-differences';
-            for (const row of differenceRows) {
-              const item = document.createElement('li');
-              item.textContent = `${variantName(row)}：${row.attributeChanges}`;
-              differences.append(item);
-            }
-            detail.append(differences);
-          }
-        }
+      } else {
+        summary.textContent = alternatives.length > 1
+          ? `方案 ${alternatives.indexOf(alternative) + 1}${alternative.isBaseline ? '（目前配裝）' : ''} · 查看完整穿搭`
+          : alternative.isBaseline ? '查看目前配裝' : '查看完整穿搭';
+      }
+      summary.append(preview);
+      detail.append(summary, list);
+      pendingOutfits.set(detail, fillOutfitRows.bind(null, data, labels, list, group, cooldowns));
+      showDifferences(data, list, group);
+      if (group.differingField) {
         const applicable = grouped.filter(item => !item.isBaseline);
         if (applicable.length) {
           const actions = document.createElement('div');
@@ -548,40 +769,16 @@ function renderResults(data: GameData,
           for (const item of applicable) {
             const label = applicable.length > 1
               ? `套用「${catalogLabel(data, group.differingField, item.choices[group.differingField]) || '未裝備'}」` : '套用此穿搭';
-            actions.append(createApplyButton(item, label));
+            actions.append(createApplyButton(data, item, label));
           }
           detail.append(actions);
         }
-        card.append(detail);
-        continue;
+      } else if (!alternative.isBaseline && alternatives.length > 1) {
+        detail.append(createApplyButton(data, alternative, '套用此穿搭'));
       }
-
-      const alternativeIndex = alternatives.indexOf(alternative);
-      summary.textContent = alternatives.length > 1
-        ? `方案 ${alternativeIndex + 1}${alternative.isBaseline ? '（目前配裝）' : ''} · 查看完整穿搭`
-        : alternative.isBaseline ? '查看目前配裝' : '查看完整穿搭';
-      summary.append(preview);
-      for (const entry of ice) add(labels.get(entry.selectionField) ?? entry.selectionField,
-        catalogLabel(data, entry.selectionField, alternative.choices[entry.selectionField]));
-      add('啟用套效', enabledSets);
-      add('冷卻減少', cooldowns[0].detail);
-      detail.append(summary, list);
-      if (alternative.attributeChanges) {
-        const heading = document.createElement('h3');
-        heading.textContent = '與比較基準的屬性差異';
-        const differenceText = document.createElement('p');
-        differenceText.className = 'optimizer-caveat';
-        differenceText.textContent = alternative.attributeChanges;
-        detail.append(heading, differenceText);
-      }
-      if (!alternative.isBaseline && alternatives.length === 1) {
-        card.append(detail, createApplyButton(alternative, '套用此穿搭'));
-      } else {
-        if (!alternative.isBaseline) detail.append(createApplyButton(alternative, '套用此穿搭'));
-        card.append(detail);
-      }
+      card.append(detail);
+      if (!alternative.isBaseline && alternatives.length === 1) card.append(createApplyButton(data, alternative, '套用此穿搭'));
     }
-    results.append(card);
   }
   if (!search.results.length && !search.baselineInScope) {
     const note = document.createElement('p');
@@ -589,13 +786,21 @@ function renderResults(data: GameData,
     note.textContent = running
       ? '尚無優於目前配裝的合法推薦，搜尋仍在進行中…'
       : '尚無優於目前配裝的合法推薦；搜尋尚未窮舉。';
-    if (conditions.minimumCooldownReductionPct && rightIceCooldown(data, base.values) < conditions.minimumCooldownReductionPct) {
+    if (conditions.minimumCooldownReductionPct && cooldown < conditions.minimumCooldownReductionPct) {
       note.textContent = running ? '尚未找到符合需求的配置，搜尋仍在進行中…' : '本輪搜尋未找到符合需求的配置。';
     }
-    results.append(note);
+    nodes.push(note);
   }
+  // 保留仍在原位置的節點，僅移動或替換變動的名次。
+  for (const [index, node] of nodes.entries()) {
+    const current = results.children.item(index);
+    if (current !== node) results.insertBefore(node, current);
+  }
+  while (results.childElementCount > nodes.length) results.lastElementChild!.remove();
+  displayed = { baseline, labels, baselineDamage: search.baselineDamage, baselineCooldown: cooldown,
+    baselineInScope: search.baselineInScope, running, cards };
   setRunning(Boolean(worker));
-  restoreView();
+  restoreView?.();
 }
 
 // Warm only the worker's additional modules. The browser still resolves the
@@ -637,7 +842,7 @@ function startSearch() {
   searchBaseState = state;
   resultValid = true;
   completedRevision = undefined;
-  results.replaceChildren();
+  clearResults();
   try { sessionStorage.removeItem(savedSearchKey); } catch { /* Search remains usable without persistence. */ }
   progress.textContent = '';
   setRunning(false);
@@ -673,8 +878,7 @@ function startSearch() {
         completedRevision = searchRevision();
         renderResults(gameData!, message.result, searchBaseState!);
         try {
-          sessionStorage.setItem(savedSearchKey, JSON.stringify({ revision: searchRevision(),
-            baseRaw: searchBaseRaw, baseState: searchBaseState, result: message.result }));
+          sessionStorage.setItem(savedSearchKey, JSON.stringify(searchSnapshot(completedRevision, raw, message.result)));
         } catch { /* Keep the visible result even when session storage is unavailable. */ }
         status.textContent = describeIceSearchStatus(message.result);
         progress.textContent = `完整傷害計算 ${formatNumber(message.result.evaluated)} 次；已搜尋 ${formatNumber(message.result.budgetUsed)} / 100,000。`;
@@ -703,14 +907,14 @@ cancelButton.addEventListener('click', () => {
   if (!worker) return;
   stopWorker();
   resultValid = false;
-  results.replaceChildren();
+  clearResults();
   progress.textContent = '';
   setRunning(false);
   status.textContent = '搜尋已取消；原配裝未變更。';
 });
 clearButton.addEventListener('click', () => {
   if (clearButton.disabled) return;
-  results.replaceChildren();
+  clearResults();
   progress.textContent = '';
   searchBaseRaw = null;
   searchBaseState = null;
@@ -739,6 +943,40 @@ battleDefense.subscribeCalculation(() => {
   status.textContent = '戰鬥破防環境已變更；請重新搜尋後再套用。';
 });
 
+function validSavedCandidates(data: GameData, base: LoadoutState,
+  result: Pick<IceSearchResult, 'results' | 'candidatePolicy' | 'baselineDamage'>, floorApplies: boolean, legacy: boolean) {
+  if (!Array.isArray(result.results)) return false;
+  if (!result.results.length) return true;
+  const check = createIceCandidateCheck(data, base.values, result.candidatePolicy);
+  const fieldCount = catalogIdentity(data).rightIceSelections.length;
+  const valid = (item: IceResultAlternative, damage: number) => Number.isFinite(item.damage)
+    && sameDamage(damage, item.damage)
+    && (!floorApplies || item.damage >= result.baselineDamage || sameDamage(item.damage, result.baselineDamage))
+    && item.choices && Object.keys(item.choices).length === fieldCount
+    && Array.isArray(item.seriesIds) && check(item.choices, item.seriesIds);
+  return result.results.every(item => Array.isArray(item.alternatives) && item.alternatives.length > 0
+    && (!legacy || valid(item, item.damage)) && item.alternatives.every(alternative => valid(alternative, item.damage)));
+}
+
+function loadSavedSearch(data: GameData, raw: string | null) {
+  try {
+    const stored = sessionStorage.getItem(savedSearchKey);
+    if (!stored) return;
+    const saved = readSearchSnapshot(stored, searchRevision(), currentDraft(data, raw));
+    if (saved?.result?.scope === 'three-set-3x3-bounded'
+      && Number.isFinite(saved.result.baselineDamage)
+      && typeof saved.result.baselineInScope === 'boolean'
+      && saved.result.globallyOptimalProven === false
+      && conditionKey(saved.result.candidatePolicy ?? {}) === conditionKey(conditions)) {
+      const floorApplies = !conditions.minimumCooldownReductionPct
+        || rightIceCooldown(data, saved.baseState.values) >= conditions.minimumCooldownReductionPct;
+      if ((saved.result.baselineMeetsCooldown ?? true) === floorApplies
+        && validSavedCandidates(data, saved.baseState, saved.result, floorApplies, saved.format === undefined)) return saved;
+    }
+    sessionStorage.removeItem(savedSearchKey);
+  } catch { /* 無法還原時，仍可用目前配裝重新搜尋。 */ }
+}
+
 loadGameData(headers => {
   // The local no-store preview cannot reuse a page request in a worker.
   const policy = headers?.get('cache-control') ?? '';
@@ -762,50 +1000,27 @@ loadGameData(headers => {
     }
   } catch { /* 無效的搜尋條件使用預設值。 */ }
   setupConditions(data);
-  validateConditions();
-  setRunning(false);
   const raw = readSavedRaw();
+  const saved = loadSavedSearch(data, raw);
+  // 同一份草稿的合法排名已證明條件可行。過期或空白排名仍走一般檢查。
+  if (saved && saved.baseRaw === raw && saved.result.results.length) {
+    const { choices, seriesIds } = saved.result.results[0];
+    feasible = { conditions, outfit: { choices, seriesIds } };
+  }
+  validateConditions(raw);
   status.textContent = raw ? '已讀取目前配裝，左冰維持原設定。' : '';
+  if (!saved || !conditionsValid) return;
   try {
-    const saved = JSON.parse(sessionStorage.getItem(savedSearchKey) ?? 'null') as {
-      revision?: string; baseRaw?: string; baseState?: LoadoutState; result?: IceSearchResult;
-    } | null;
-    const floorApplies = !conditions.minimumCooldownReductionPct || !saved?.baseState?.values
-      || rightIceCooldown(data, saved.baseState.values) >= conditions.minimumCooldownReductionPct;
-    if (conditionsValid && saved?.revision === searchRevision() && typeof saved.baseRaw === 'string'
-      && saved.baseState?.values
-      && saved.result?.scope === 'three-set-3x3-bounded'
-      && Number.isFinite(saved.result.baselineDamage)
-      && saved.result.baseline && Number.isFinite(saved.result.baseline.damage)
-      && typeof saved.result.baselineInScope === 'boolean'
-      && saved.result.globallyOptimalProven === false
-      && conditionKey(saved.result.candidatePolicy ?? {}) === conditionKey(conditions)
-      && (saved.result.baselineMeetsCooldown ?? true) === floorApplies
-      && Array.isArray(saved.result.results)
-      && saved.result.results.every(item => Number.isFinite(item.damage)
-        && Array.isArray(item.alternatives) && item.alternatives.length > 0
-        && [item, ...item.alternatives].every(alternative => Number.isFinite(alternative.damage)
-          && sameDamage(item.damage, alternative.damage)
-          && (!floorApplies
-            || alternative.damage >= saved.result!.baselineDamage || sameDamage(alternative.damage, saved.result!.baselineDamage))
-          && alternative.choices
-          && Object.keys(alternative.choices).length === catalogIdentity(data).rightIceSelections.length
-          && Array.isArray(alternative.seriesIds)
-          && isThreeSetIceCandidate(data, alternative.choices, alternative.seriesIds,
-            saved.result!.candidatePolicy, saved.baseState!.values)))) {
-      searchBaseRaw = saved.baseRaw;
-      searchBaseState = saved.baseState;
-      searchDefenseRate = battleDefense.rate; searchDefenseAdditive = battleDefense.defenseIgnoreAdditive;
-      resultValid = raw === saved.baseRaw;
-      if (resultValid) completedRevision = saved.revision;
-      renderResults(data, saved.result, saved.baseState);
-      progress.textContent = `完整傷害計算 ${formatNumber(saved.result.evaluated)} 次；已搜尋 ${formatNumber(saved.result.budgetUsed ?? 0)} / ${saved.result.hybrid ? '100,000' : '50,000'}。`;
-      status.textContent = resultValid
-        ? `已還原試算結果。${describeIceSearchStatus(saved.result)}`
-        : '已還原先前試算供檢視；配裝已變更，請重新搜尋後再套用。';
-    } else if (saved) {
-      sessionStorage.removeItem(savedSearchKey);
-    }
+    searchBaseRaw = saved.baseRaw;
+    searchBaseState = saved.baseState;
+    searchDefenseRate = battleDefense.rate; searchDefenseAdditive = battleDefense.defenseIgnoreAdditive;
+    resultValid = raw === saved.baseRaw;
+    if (resultValid) completedRevision = saved.revision;
+    renderResults(data, saved.result, saved.baseState);
+    progress.textContent = `完整傷害計算 ${formatNumber(saved.result.evaluated)} 次；已搜尋 ${formatNumber(saved.result.budgetUsed ?? 0)} / ${saved.result.hybrid ? '100,000' : '50,000'}。`;
+    status.textContent = resultValid
+      ? `已還原試算結果。${describeIceSearchStatus(saved.result)}`
+      : '已還原先前試算供檢視；配裝已變更，請重新搜尋後再套用。';
   } catch { /* Ignore an unavailable or invalid saved search. */ }
 }).catch(error => {
   status.textContent = '無法讀取正式遊戲資料：' + (error instanceof Error ? error.message : '請重新整理後重試。');

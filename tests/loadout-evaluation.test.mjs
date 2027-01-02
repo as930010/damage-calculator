@@ -68,8 +68,23 @@ test('Beneficiary reads share one projection per data URL and draft without shar
   await assert.rejects(readBeneficiaryDamage('two', incomplete));
   assert.equal(bridge.counts.evaluateLoadout, 3, 'partial drafts reuse the same failure');
   const invalid = JSON.stringify({ ...draft, values: { ...draft.values, 'Weapon.Transform.1.Value': 9999 } });
-  await readBeneficiaryDefense('two', invalid);
+  const partialDefense = await readBeneficiaryDefense('two', invalid);
   await assert.rejects(readBeneficiaryDamage('two', invalid), /無效或已變更的選項/);
+  const validations = bridge.counts.invalidLoadoutFields;
+  assert.ok(validations > 0);
+  await assert.rejects(readBeneficiaryDamage('two', invalid), /無效或已變更的選項/);
+  assert.equal(bridge.counts.invalidLoadoutFields, validations);
+  assert.deepEqual(await readBeneficiaryDefense('two', invalid), partialDefense);
+  assert.deepEqual({ ...await readBeneficiaryDamage('two', raw) }, expected.base);
+  assert.equal(bridge.counts.invalidLoadoutFields, validations + 1);
+  const evaluations = bridge.counts.evaluateLoadout;
+  const retry = () => assert.rejects(readBeneficiaryDamage('two', invalid), /無效或已變更的選項/);
+  await Promise.all([retry(), retry()]);
+  assert.equal(bridge.counts.evaluateLoadout, evaluations, '直接引用失效選項時不提前計算破防');
+  assert.deepEqual(await readBeneficiaryDefense('two', invalid), partialDefense);
+  await retry();
+  assert.equal(bridge.counts.invalidLoadoutFields, validations + 2, '同一草稿重試及補讀破防只驗證一次');
+  assert.deepEqual({ ...await readBeneficiaryDamage('two', raw) }, expected.base);
   assert.equal(bridge.counts.createCatalogIndex, 2, 'one validation index per data load');
   await assert.rejects(readBeneficiaryDamage('two', '{'), /格式無效/);
 });
@@ -90,9 +105,40 @@ test('現有配裝只檢查一次選項，仍會驗證缺少父選項的調校�
   assert.deepEqual([...invalidLoadoutFields(state, gameData, index)], []);
   assert.equal(checks, 1);
   assert.equal(JSON.stringify(state), original);
+  const blank = { ...state, values: { ...state.values, 'Effect.Title': '' } };
+  checks = 0;
+  assert.deepEqual([...invalidLoadoutFields(blank, gameData, index)], []);
+  assert.equal(checks, 1, '未選稱號不必重查其他欄位');
+  assert.equal(blank.values['Effect.Title'], '');
+  const broken = { ...blank, values: { ...blank.values, 'Left.Armor.Gloves.Circuit.Rows': '{' } };
+  assert.throws(() => invalidLoadoutFields(broken, gameData, index), /電路板列資料無法讀取/);
   const invalid = { ...state, values: { ...state.values, [attributeField]: 'removed-chip' } };
   const bad = invalidLoadoutFields(invalid, gameData, index);
   assert.ok(bad.includes(attributeField) && bad.includes(tuningField));
+});
+
+test('驗證與匯出配裝不會回寫變換數值、肖像分配或內布隆彈匣', async () => {
+  const { parseState } = await runtime.load('frontend/state.ts');
+  const { createCatalogIndex } = await runtime.load('frontend/catalog-index.ts');
+  const { invalidLoadoutFields, serializeLoadout } = await runtime.load('frontend/loadout-transfer.ts');
+  const index = createCatalogIndex(gameData);
+  const state = parseState(JSON.stringify(sample));
+  const [first, second] = gameData.nephronArmor.fields;
+  const magazine = gameData.nephronArmor.magazines.find(item => item.fixedLevel !== undefined);
+  for (const slot of [first, second]) {
+    state.values[index.innerwearById(slot.slotId).typeField] = '內布隆';
+    state.values[slot.magazineField] = magazine.id;
+    delete state.values[slot.magazineLevelField];
+  }
+  Object.freeze(state.values);
+  assert.deepEqual([...invalidLoadoutFields(state, gameData, index)], [second.magazineField, second.magazineLevelField]);
+  const [unrelated, invalid] = index.transformationDocument.slots;
+  const portrait = gameData.otherEffects.portraitAwakening;
+  const values = Object.freeze({ ...state.values, [unrelated.choiceField]: '無關傷害', [unrelated.valueField]: 1,
+    [invalid.valueField]: -1, [portrait.strongSettingKey]: portrait.maxPct, [portrait.transcendenceSettingKey]: portrait.maxPct });
+  const changed = { ...state, values };
+  assert.ok(invalidLoadoutFields(changed, gameData, index).includes(invalid.valueField));
+  assert.ok(serializeLoadout(changed, gameData, index).omittedFields.includes(invalid.valueField));
 });
 
 test('評分讀取裝備無視防禦時保留未完成草稿結果，單一效果免算最終傷害', async () => {
@@ -249,6 +295,33 @@ test('重複魔法石依武器與防具分開驗證，各孔位保留來源，�
     [['simulator:first', 3], ['simulator:weapon', 7], ['simulator:second', 3]]);
   armorValue = NaN;
   assert.throws(resolve, /bonus must be finite/);
+});
+
+test('防具鑑定保留空欄後的來源編號，飾品只讀可鑑定條數且保留重複選項', async () => {
+  const data = structuredClone(gameData);
+  const { upgradeCatalogState } = await runtime.load('frontend/legacy-catalog.ts');
+  const state = upgradeCatalogState(structuredClone(sample));
+  const armor = data.appraisals.slots.find(slot => slot.id === 'upper');
+  const group = data.accessoryEffects.groups.find(entry => entry.selectionField === 'Accessory.Top');
+  const item = data.catalogs['equipment/accessories.json'].items.find(entry => entry.id === state.values[group.selectionField]);
+  item.appraisal = { canAppraise: true, effectCount: 2 };
+  const option = (group.optionsByEquipmentId?.[item.id] ?? group.options)[0];
+  const [first, second, third] = group.inputFields;
+  const [a, b, c] = armor.inputFields;
+  Object.assign(state.values, {
+    [a]: '', [b]: data.appraisals.options[0].id, [c]: '',
+    [first]: option.id, [second]: option.id, [third]: 'invalid',
+  });
+  const resolve = () => projection.resolveLoadoutSources(data, state).sources.shared;
+  const prefix = 'accessory-effect:' + group.id + ':';
+  const rows = resolve().filter(row => row.sourceId.startsWith('armor-appraisal:upper:') || row.sourceId.startsWith(prefix));
+  assert.deepEqual(Array.from(rows, row => row.sourceId), ['armor-appraisal:upper:2', prefix + first, prefix + second]);
+  assert.equal(rows[1].stats, option.stats);
+  assert.equal(rows[2].stats, option.stats);
+  item.appraisal.effectCount = 3;
+  assert.throws(resolve, /invalid/);
+  item.appraisal.effectCount = 4;
+  assert.throws(resolve, /鑑定條數/);
 });
 
 test('屬性分組只讀自身欄位，保留基礎值、裝備順序與條件效果，拒絕無效來源', async () => {

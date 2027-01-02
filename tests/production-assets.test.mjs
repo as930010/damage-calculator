@@ -9,6 +9,8 @@ import { resolve, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { draftJournalKey } from '../features/buff-simulator/frontend/storage-keys.ts';
+import { FIELD_ID_TO_CODE } from '../frontend/field-transfer-codes.ts';
+import { indexLegacyFields } from '../frontend/field-lookup.ts';
 import { bundleStylesheets, legacyCatalogPlugin, preloadStartup, productionAssets, validateAssets, contentHash, writeProduction, cleanOutput } from '../scripts/production-assets.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -35,6 +37,12 @@ test('舊版名稱對照只在舊檔首次使用時展開，保留每個欄位�
   assert.equal(upgradeCatalogState(current), current);
   assert.deepEqual(upgradeCatalogState({ schemaVersion: 4, values: { 'Effect.Emblem': '有' } }), current);
   assert.equal(reads, 0);
+  const mappedFields = new Set(groups.flatMap(group => group.fields));
+  for (const field of [...Object.keys(FIELD_ID_TO_CODE), '1', '__proto__', 'constructor']) {
+    if (mappedFields.has(field)) continue;
+    assert.equal(legacyCatalogId(field, '未轉換'), '未轉換', field);
+    assert.equal(legacyCatalogName(field, '未轉換'), '未轉換', field);
+  }
   for (const { fields, names } of groups) {
     for (const field of fields) {
       for (const [label, id] of Object.entries(names)) {
@@ -45,6 +53,14 @@ test('舊版名稱對照只在舊檔首次使用時展開，保留每個欄位�
   }
   assert.throws(() => legacyCatalogId('Effect.Emblem', '__proto__'), RangeError);
   assert.equal(reads, 1);
+});
+
+test('舊版欄位索引依永久代碼共用同組資料，拒絕未知與重複欄位', () => {
+  const group = { fields: ['Weapon.MagicStone.Red.2', 'Weapon.MagicStone.Red.1'] };
+  const indexed = indexLegacyFields([group], item => item);
+  for (const field of group.fields) assert.equal(indexed[FIELD_ID_TO_CODE[field]], group);
+  assert.throws(() => indexLegacyFields([group, group], item => item), /欄位代碼重複/);
+  assert.throws(() => indexLegacyFields([{ fields: ['__proto__'] }], item => item), /缺少欄位代碼/);
 });
 
 function staticScripts(js, entry) {
@@ -319,7 +335,68 @@ test('page styles keep their position; shared, conditional and URL-dependent CSS
   assert.ok(!files.get('buff-simulator/index.html').toString().includes('small.css'));
 });
 
-function prefetchPage() {
+test('啟動資料只讀一次，保留回應標頭、草稿條件與失敗後重試', async t => {
+  const { loadGameData } = await import('../frontend/data.ts');
+  const { loadCoreCatalog } = await import('../features/buff-simulator/frontend/data-loader.ts');
+  const js = { 'main.js': { imports: [] }, 'engine.js': { imports: [] } };
+  const base = 'https://example.test/app/';
+  const previous = globalThis.document;
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+  const request = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ ready: true }, { headers: { 'cache-control': 'max-age=600' } }));
+  function page(name, prefix, loadout) {
+    const path = 'data/' + name + '.1234567890abcdef.json';
+    const html = preloadStartup(`<head><meta name="${name}-url" content="${prefix}${path}">
+      <link rel="stylesheet" href="./main.css"><script type="module" src="./main.js"></script></head>`,
+      js, 'main.js', [path], prefix, loadout);
+    const { window } = new JSDOM(html, { url: base, runScripts: 'outside-only' });
+    t.after(() => window.close());
+    globalThis.document = window.document;
+    window.fetch = request;
+    return () => window.eval(window.document.getElementById('start-catalog').textContent);
+  }
+  const start = page('game-data', '../', { stateKey: 'draft', entry: 'engine.js' });
+  const checkDraft = () => document.defaultView.eval(document.querySelector('#loadout-preloads + script').textContent);
+  checkDraft();
+  start();
+  assert.equal(request.mock.callCount(), 0);
+  document.defaultView.localStorage.setItem('draft', '{}');
+  checkDraft();
+  start();
+  assert.equal(request.mock.callCount(), 1);
+  const link = document.getElementById('startup-data');
+  const prepared = link.catalog;
+  const data = await loadGameData(headers => assert.equal(headers.get('cache-control'), 'max-age=600'));
+  assert.deepEqual(data, { ready: true });
+  assert.equal(data, (await prepared).data);
+  assert.equal(link.catalog, null);
+  assert.equal(request.mock.callCount(), 1);
+
+  const lateStart = page('game-data', './');
+  const first = loadGameData();
+  lateStart();
+  await first;
+  assert.equal(request.mock.callCount(), 2);
+
+  request.mock.mockImplementationOnce(async () => new Response(null, { status: 503 }));
+  page('team-data', './')();
+  await assert.rejects(loadCoreCatalog(new URL(base)), /HTTP 503/);
+  assert.equal(request.mock.callCount(), 3);
+  request.mock.mockImplementationOnce(async () => new Response(null, { status: 502 }));
+  await assert.rejects(loadCoreCatalog(new URL(base)), /HTTP 502/);
+  assert.equal(request.mock.callCount(), 4);
+
+  page('game-data', './')();
+  const unused = document.getElementById('startup-data');
+  assert.ok(unused.catalog);
+  document.defaultView.dispatchEvent(new document.defaultView.Event('load'));
+  assert.equal(unused.catalog, null);
+});
+
+function prefetchPage(optional = false) {
   const files = new Map();
   const routes = ['ice-optimizer/', 'transformation-score/', 'buff-simulator/'];
   const links = routes.map(route => `<a href="./${route}">${route}</a>`).join('');
@@ -331,12 +408,352 @@ function prefetchPage() {
     ['catalog.json', 'sample.json', 'cached.json'])));
   for (const file of ['catalog', 'sample', 'cached', 'optional']) files.set(file + '.json', Buffer.from('{}'));
   for (const route of routes) {
-    files.set(route + 'index.html', Buffer.from('<head><link rel="modulepreload" href="./tool.js"></head>'));
+    const extra = optional && route === 'transformation-score/'
+      ? `<template data-storage-key="dab-loadout-v1" data-pending-key="${draftJournalKey}"><link rel="modulepreload" href="./draft.js"></template>`
+      : '';
+    if (extra) files.set(route + 'draft.js', Buffer.from(''));
+    files.set(route + 'index.html', Buffer.from(`<head><link rel="modulepreload" href="./tool.js">${extra}</head>`));
     files.set(route + 'tool.js', Buffer.from(''));
   }
   preparePageResources({ files, manifest: { css: [] } });
-  return { routes, html: files.get('index.html').toString() };
+  return { routes, html: files.get('index.html').toString(), files };
 }
+
+test('隊伍頁引用首頁配裝後，切頁預取不重複排程共用模組與資料，只記住成功的請求', () => {
+  const { files } = prefetchPage();
+  const base = 'https://example.test/damage-calculator/';
+  for (const earlyIdle of [false, true]) {
+    const { window } = new JSDOM(files.get('buff-simulator/index.html').toString(), {
+      url: base + 'buff-simulator/', runScripts: 'outside-only', pretendToBeVisual: true,
+    });
+    try {
+      const doc = window.document;
+      const idle = [];
+      window.requestIdleCallback = callback => idle.push(callback);
+      const bridge = doc.createElement('template');
+      bridge.id = 'beneficiary-preloads';
+      bridge.innerHTML = '<link rel="modulepreload" href="../main.js"><link rel="preload" as="fetch" crossorigin href="../catalog.json">';
+      doc.head.append(bridge);
+      window.performance.getEntriesByName = () => [];
+      bridge.content.querySelector('link[as=fetch]').relList.supports = rel => rel === 'preload';
+      window.eval(doc.getElementById('tab-prefetch').textContent);
+      if (earlyIdle) idle.shift()();
+      doc.head.append(bridge.content);
+      window.dispatchEvent(new window.Event('load'));
+      idle.shift()();
+      const hints = [...doc.querySelectorAll('link[rel=prefetch]')].map(link => link.href);
+      assert.ok(hints.includes(base + 'sample.json'));
+      assert.ok(!hints.includes(base + 'main.js'));
+      assert.ok(!hints.includes(base + 'catalog.json'));
+      window.performance.getEntriesByType = () => [
+        { name: base + 'main.js', responseStatus: 200 },
+        { name: base + 'catalog.json', responseStatus: 503 },
+      ];
+      window.dispatchEvent(new window.Event('pagehide'));
+      const { paths } = JSON.parse(window.sessionStorage.getItem('damage-calculator.tab-prefetch.v1'));
+      assert.ok(paths.includes('/damage-calculator/main.js'));
+      assert.ok(!paths.includes('/damage-calculator/catalog.json'));
+    } finally { window.close(); }
+  }
+});
+
+test('隊伍頁預取結束後才引用配裝，離頁時也能記住成功載入的共用檔案', () => {
+  const { files } = prefetchPage();
+  const base = 'https://example.test/damage-calculator/';
+  const { window } = new JSDOM(files.get('buff-simulator/index.html').toString(), {
+    url: base + 'buff-simulator/', runScripts: 'outside-only', pretendToBeVisual: true,
+  });
+  try {
+    const doc = window.document;
+    Object.defineProperty(doc, 'readyState', { value: 'complete' });
+    const template = doc.createElement('template');
+    template.id = 'beneficiary-preloads';
+    template.innerHTML = '<link rel="modulepreload" href="../main.js"><link rel="preload" as="fetch" href="../catalog.json">';
+    doc.head.append(template);
+    const entries = [{ name: base + 'buff-simulator/tool.js', responseStatus: 200 }];
+    window.performance.getEntriesByType = () => entries;
+    window.requestIdleCallback = fn => fn();
+    window.eval(doc.getElementById('tab-prefetch').textContent);
+    for (const link of doc.querySelectorAll('link[rel=prefetch]')) link.dispatchEvent(new window.Event('error'));
+    doc.head.append(template.content);
+    entries.push({ name: base + 'main.js', responseStatus: 200 }, { name: base + 'catalog.json', responseStatus: 503 });
+    window.dispatchEvent(new window.Event('pagehide'));
+    const { paths } = JSON.parse(window.sessionStorage.getItem('damage-calculator.tab-prefetch.v1'));
+    assert.ok(paths.includes('/damage-calculator/main.js'));
+    assert.ok(!paths.includes('/damage-calculator/catalog.json'));
+  } finally { window.close(); }
+});
+
+test('切頁時即使沒有其他檔案需要預取，也記住本頁後來成功的請求', () => {
+  const { routes, html, files } = prefetchPage();
+  const base = 'https://example.test/damage-calculator/';
+  const key = 'damage-calculator.tab-prefetch.v1';
+  const time = Date.now() - 30000;
+  const paths = routes.flatMap(route => [route, route + 'tool.js']).map(path => new URL(path, base).pathname);
+  const open = (page, route, saved, state = 'complete') => {
+    const { window } = new JSDOM(page, { url: base + route, runScripts: 'outside-only', pretendToBeVisual: true });
+    Object.defineProperty(window.document, 'readyState', { value: state });
+    window.sessionStorage.setItem(key, JSON.stringify(saved));
+    window.requestIdleCallback = callback => callback();
+    return window;
+  };
+  const home = open(html, '', { time, paths }, 'interactive');
+  let saved;
+  try {
+    home.performance.getEntriesByType = () => [
+      { name: base + 'main.js', responseStatus: 200 },
+      { name: base + 'cached.json', responseStatus: 503 },
+      { name: base + 'unrelated.json', responseStatus: 200 },
+    ];
+    home.eval(home.document.getElementById('tab-prefetch').textContent);
+    assert.equal(home.document.querySelector('link[rel=prefetch]'), null);
+    home.dispatchEvent(new home.Event('pagehide'));
+    const early = JSON.parse(home.sessionStorage.getItem(key));
+    assert.ok(early.paths.includes('/damage-calculator/main.js'));
+    assert.ok(!early.paths.includes('/damage-calculator/catalog.json'));
+    home.performance.getEntriesByType = () => [{ name: base + 'catalog.json', responseStatus: 200 }];
+    home.document.querySelector('script[src]').dispatchEvent(new home.Event('load'));
+    saved = JSON.parse(home.sessionStorage.getItem(key));
+    assert.equal(saved.time, time);
+    assert.ok(!saved.paths.includes('/damage-calculator/unrelated.json'));
+  } finally { home.close(); }
+  const next = open(files.get(routes[0] + 'index.html').toString(), routes[0], saved);
+  try {
+    next.eval(next.document.getElementById('tab-prefetch').textContent);
+    const hints = [...next.document.querySelectorAll('link[rel=prefetch]')].map(link => link.href);
+    assert.deepEqual(hints.sort(), ['cached.json', 'optional.json', 'sample.json'].map(file => base + file));
+  } finally { next.close(); }
+});
+
+test('預取先結束時，切頁前才完成的檔案仍能沿用，失敗的檔案會重試', () => {
+  const { html, files } = prefetchPage();
+  const base = 'https://example.test/damage-calculator/';
+  const key = 'damage-calculator.tab-prefetch.v1';
+  const open = (page, route = '') => {
+    const { window } = new JSDOM(page, { url: base + route, runScripts: 'outside-only', pretendToBeVisual: true });
+    Object.defineProperty(window.document, 'readyState', { value: 'complete' });
+    window.requestIdleCallback = callback => callback();
+    return window;
+  };
+  const home = open(html);
+  const next = open(files.get('transformation-score/index.html').toString(), 'transformation-score/');
+  try {
+    const entries = [];
+    home.performance.getEntriesByType = () => entries;
+    home.eval(home.document.getElementById('tab-prefetch').textContent);
+    for (const link of home.document.querySelectorAll('link[rel=prefetch]')) link.dispatchEvent(new home.Event('load'));
+    for (const file of ['main.js', 'catalog.json', 'sample.json', 'optional.json']) {
+      entries.push({ name: base + file, responseStatus: 200 });
+    }
+    entries.push({ name: base + 'cached.json', responseStatus: 503 });
+    home.dispatchEvent(new home.Event('pagehide'));
+    next.sessionStorage.setItem(key, home.sessionStorage.getItem(key));
+    next.eval(next.document.getElementById('tab-prefetch').textContent);
+    assert.deepEqual([...next.document.querySelectorAll('link[rel=prefetch]')].map(link => link.href), [base + 'cached.json']);
+  } finally { home.close(); next.close(); }
+});
+
+test('啟動時已確認的資料不再查詢，只剩一個檔案時按網址核對成功回應', () => {
+  const { html } = prefetchPage();
+  const base = 'https://example.test/damage-calculator/';
+  const key = 'damage-calculator.tab-prefetch.v1';
+  const { window } = new JSDOM(html, { url: base, runScripts: 'outside-only', pretendToBeVisual: true });
+  try {
+    const doc = window.document;
+    Object.defineProperty(doc, 'readyState', { value: 'complete' });
+    for (const link of doc.querySelectorAll('link[as=fetch]')) link.relList.supports = rel => rel === 'preload';
+    window.sessionStorage.setItem(key, JSON.stringify({
+      time: Date.now(), paths: ['main.js', 'optional.json'].map(file => new URL(file, base).pathname),
+    }));
+    const checks = [];
+    let scans = 0, loaded = false;
+    window.performance.getEntriesByType = () => { scans++; return []; };
+    window.performance.getEntriesByName = (name, type) => {
+      assert.equal(type, 'resource');
+      checks.push(name);
+      if (!name.endsWith('/sample.json')) return [{ name, responseStatus: 200 }];
+      return loaded ? [{ name, responseStatus: 503 }, { name, responseStatus: 200 }] : [{ name, responseStatus: 503 }];
+    };
+    window.requestIdleCallback = fn => fn();
+    window.eval(doc.getElementById('tab-prefetch').textContent);
+    for (const link of doc.querySelectorAll('link[rel=prefetch]')) link.dispatchEvent(new window.Event('load'));
+    const saved = () => JSON.parse(window.sessionStorage.getItem(key)).paths;
+    assert.ok(saved().includes('/damage-calculator/catalog.json'));
+    assert.ok(!saved().includes('/damage-calculator/sample.json'));
+    loaded = true;
+    window.dispatchEvent(new window.Event('pagehide'));
+    assert.ok(saved().includes('/damage-calculator/sample.json'));
+    assert.equal(checks.filter(name => name === base + 'catalog.json').length, 1);
+    assert.equal(scans, 0);
+  } finally { window.close(); }
+});
+
+test('已確認本頁所有預載檔案後，切頁和後續預取不再讀取整頁下載紀錄', () => {
+  const { routes, html } = prefetchPage();
+  const base = 'https://example.test/damage-calculator/';
+  const key = 'damage-calculator.tab-prefetch.v1';
+  const paths = ['main.js', 'catalog.json', 'cached.json', 'sample.json', 'optional.json'];
+  for (const cached of [false, true]) {
+    const { window } = new JSDOM(html, { url: base, runScripts: 'outside-only', pretendToBeVisual: true });
+    try {
+      const doc = window.document;
+      let scans = 0;
+      window.performance.getEntriesByType = () => {
+        scans++;
+        return paths.map(file => ({ name: base + file, responseStatus: 200 }));
+      };
+      if (cached) window.sessionStorage.setItem(key, JSON.stringify({
+        time: Date.now(), paths: paths.map(file => new URL(file, base).pathname),
+      }));
+      window.requestIdleCallback = fn => fn();
+      window.eval(doc.getElementById('tab-prefetch').textContent);
+      const finish = () => {
+        const links = doc.querySelectorAll('link[rel=prefetch]');
+        assert.equal(links.length, routes.length);
+        for (const link of links) link.dispatchEvent(new window.Event('load'));
+      };
+      finish();
+      doc.querySelector('script[src]').dispatchEvent(new window.Event('load'));
+      finish();
+      const saved = JSON.parse(window.sessionStorage.getItem(key));
+      for (const file of paths) assert.ok(saved.paths.includes(new URL(file, base).pathname));
+      assert.equal(scans, cached ? 0 : 1);
+    } finally { window.close(); }
+  }
+});
+
+test('導覽列就緒後，工具區移動及焦點切換不再觸發分頁查詢', () => {
+  const { html } = prefetchPage();
+  for (const delayed of [false, true]) {
+    const { window } = new JSDOM(html, {
+      url: 'https://example.test/damage-calculator/', runScripts: 'outside-only', pretendToBeVisual: true,
+    });
+    try {
+      const doc = window.document;
+      const nav = doc.querySelector('.site-tabs');
+      const control = doc.createElement('input');
+      doc.body.append(control);
+      let checks = 0;
+      control.closest = () => { checks++; return null; };
+      window.requestIdleCallback = () => {};
+      if (delayed) nav.remove();
+      window.eval(doc.getElementById('tab-prefetch').textContent);
+      if (delayed) {
+        doc.body.append(nav);
+        doc.dispatchEvent(new window.Event('readystatechange'));
+      }
+      const signal = (node, type) => node.dispatchEvent(new window.Event(type, { bubbles: true }));
+      signal(control, 'pointerover');
+      signal(control, 'focusin');
+      assert.equal(checks, 0);
+      const links = nav.querySelectorAll('a');
+      signal(links[0], 'pointerover');
+      signal(links[1], 'focusin');
+      const hints = [...doc.querySelectorAll('link[rel=prefetch]')].map(link => link.href);
+      assert.deepEqual(hints, [links[0].href, links[0].href + 'tool.js', links[1].href, links[1].href + 'tool.js']);
+    } finally { window.close(); }
+  }
+});
+
+test('從上一頁快取返回時沿用其他頁成功的預取，晚到的回應不覆蓋新紀錄', () => {
+  const { html } = prefetchPage(true);
+  const base = 'https://example.test/damage-calculator/';
+  const key = 'damage-calculator.tab-prefetch.v1';
+  const { window } = new JSDOM(html, { url: base, runScripts: 'outside-only', pretendToBeVisual: true });
+  try {
+    const doc = window.document;
+    Object.defineProperty(doc, 'readyState', { value: 'complete' });
+    window.requestIdleCallback = fn => fn();
+    window.eval(doc.getElementById('tab-prefetch').textContent);
+    const pending = [...doc.querySelectorAll('link[rel=prefetch]')];
+    const transition = type => window.dispatchEvent(new window.PageTransitionEvent(type, { persisted: true }));
+    transition('pagehide');
+    const saved = JSON.parse(window.sessionStorage.getItem(key));
+    const draft = '/damage-calculator/transformation-score/draft.js';
+    saved.paths.push(draft, '/damage-calculator/buff-simulator/');
+    window.sessionStorage.setItem(key, JSON.stringify(saved));
+    window.localStorage.setItem('dab-loadout-v1', '{}');
+    transition('pageshow');
+    for (const link of pending) link.dispatchEvent(new window.Event(link.href.endsWith('buff-simulator/') ? 'error' : 'load'));
+    doc.querySelector('a[href="./transformation-score/"]').focus();
+    assert.equal(doc.querySelector('link[rel=prefetch][href$="draft.js"]'), null);
+    assert.ok(doc.querySelector('a[href="./buff-simulator/"]').hasAttribute('data-tab-prefetch'));
+    const latest = JSON.parse(window.sessionStorage.getItem(key));
+    assert.ok(latest.paths.includes(draft));
+    assert.ok(latest.paths.includes('/damage-calculator/transformation-score/tool.js'));
+    assert.equal(latest.time, saved.time);
+  } finally { window.close(); }
+});
+
+test('主程式尚未載入時，再次指向或聚焦評分頁會補齊已存妥的配裝模組', () => {
+  const { html } = prefetchPage(true);
+  for (const type of ['pointerover', 'focusin']) {
+    const { window } = new JSDOM(html, {
+      url: 'https://example.test/damage-calculator/', runScripts: 'outside-only', pretendToBeVisual: true,
+    });
+    try {
+      const doc = window.document;
+      const target = doc.querySelector('a[href="./transformation-score/"]');
+      const visit = () => target.dispatchEvent(new window.Event(type, { bubbles: true }));
+      const links = () => [...doc.querySelectorAll('link[rel=prefetch]')].map(link => link.href);
+      const idle = [];
+      window.requestIdleCallback = fn => idle.push(fn);
+      window.eval(doc.getElementById('tab-prefetch').textContent);
+      visit();
+      const first = [target.href, target.href + 'tool.js'];
+      assert.deepEqual(links(), first);
+      window.localStorage.setItem('dab-loadout-v1', '{}');
+      window.localStorage.setItem(draftJournalKey, '{}');
+      const getItem = window.Storage.prototype.getItem;
+      const reads = [];
+      window.Storage.prototype.getItem = function(key) {
+        reads.push(key);
+        return getItem.call(this, key);
+      };
+      visit();
+      assert.deepEqual(reads, [draftJournalKey], '切換期間不讀取過渡中的配裝');
+      window.Storage.prototype.getItem = getItem;
+      assert.deepEqual(links(), first);
+      window.localStorage.removeItem(draftJournalKey);
+      visit();
+      visit();
+      assert.deepEqual(links(), [...first, target.href + 'draft.js']);
+      doc.querySelector('script[src]').dispatchEvent(new window.Event('load'));
+      idle.shift()();
+      assert.equal(links().filter(url => url.endsWith('/draft.js')).length, 1);
+    } finally { window.close(); }
+  }
+});
+
+test('省流量或慢速連線恢復後，只補抓使用者指定分頁的檔案', () => {
+  const { html } = prefetchPage();
+  for (const type of ['pointerenter', 'focus']) {
+    const { window } = new JSDOM(html, {
+      url: 'https://example.test/damage-calculator/', runScripts: 'outside-only', pretendToBeVisual: true,
+    });
+    try {
+      const doc = window.document;
+      const target = doc.querySelector('a[href="./buff-simulator/"]');
+      const visit = () => target.dispatchEvent(new window.Event(type));
+      const links = () => [...doc.querySelectorAll('link[rel=prefetch]')].map(link => link.href);
+      const connection = { saveData: true, effectiveType: '4g' };
+      Object.defineProperty(window.navigator, 'connection', { value: connection });
+      Object.defineProperty(doc, 'readyState', { value: 'complete' });
+      window.requestIdleCallback = fn => fn();
+      window.eval(doc.getElementById('tab-prefetch').textContent);
+      visit();
+      assert.deepEqual(links(), []);
+      connection.saveData = false;
+      connection.effectiveType = '3g';
+      visit();
+      assert.deepEqual(links(), []);
+      connection.effectiveType = '4g';
+      visit();
+      visit();
+      assert.deepEqual(links(), [target.href, target.href + 'tool.js']);
+    } finally { window.close(); }
+  }
+});
 
 test('切頁後滑鼠停留只預取未備妥的網址，導覽列較晚出現也能辨識', () => {
   const { html } = prefetchPage();
@@ -379,6 +796,32 @@ test('切頁後滑鼠停留只預取未備妥的網址，導覽列較晚出現�
         assert.deepEqual(eligible(), before.filter(path => !path.endsWith('/buff-simulator/')));
         assert.ok(doc.querySelector('link[rel=prefetch][href="./buff-simulator/tool.js"]'));
       }
+    } finally { window.close(); }
+  }
+});
+
+test('預取延後讀取頁首，閒置前已完成或失敗的資料不再等待', () => {
+  const { routes, html } = prefetchPage();
+  for (const saveData of [false, true]) {
+    const { window } = new JSDOM(html, {
+      url: 'https://example.test/damage-calculator/', runScripts: 'outside-only', pretendToBeVisual: true,
+    });
+    try {
+      const doc = window.document;
+      const idle = [], checks = [];
+      window.requestIdleCallback = fn => idle.push(fn);
+      Object.defineProperty(window.navigator, 'connection', { value: { saveData } });
+      const [catalog, sample] = doc.querySelectorAll('link[as=fetch]:not([fetchpriority=low])');
+      for (const link of doc.querySelectorAll('link[as=fetch]')) link.relList.supports = rel => rel === 'preload';
+      window.performance.getEntriesByName = url => { checks.push(url); return [{}]; };
+      window.eval(doc.getElementById('tab-prefetch').textContent);
+      catalog.dispatchEvent(new window.Event('load'));
+      sample.dispatchEvent(new window.Event('error'));
+      doc.querySelector('script[src]').dispatchEvent(new window.Event('load'));
+      assert.deepEqual(checks, []);
+      idle.shift()();
+      assert.deepEqual(checks, saveData ? [] : ['https://example.test/damage-calculator/cached.json']);
+      assert.equal(doc.querySelectorAll('link[rel=prefetch][href$=".js"]').length, saveData ? 0 : routes.length);
     } finally { window.close(); }
   }
 });

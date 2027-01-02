@@ -90,6 +90,14 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
     assert.equal(warmed.length, 0, 'configuring a search does not request the engine');
     start.dispatchEvent(new dom.window.MouseEvent('pointerdown', { button: 0 }));
     assert.equal(workers.length, 0, 'pressing without clicking does not start a search');
+    await scenario('相同條件下重新搜尋仍會核對草稿原文', active => {
+      cancel.click();
+      const changed = !active.request.state.petSkillAttackEnabled;
+      dom.window.localStorage.setItem('dab-loadout-v1', JSON.stringify({ ...state, petSkillAttackEnabled: changed }));
+      start.click();
+      assert.equal(workers.at(-1).request.state.petSkillAttackEnabled, changed);
+      dom.window.localStorage.setItem('dab-loadout-v1', raw);
+    });
     await scenario('相同搜尋只啟動一次，完成後重按保留結果，清空後可重新搜尋', active => {
       const count = workers.length;
       start.click();
@@ -109,6 +117,41 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
       start.click();
       assert.equal(workers.length, count + 1);
       assert.deepEqual(warmed, ['../assets/engine.test.js']);
+    });
+    await scenario('分頁還原保留舊格式與最終排名，配裝改變後只能檢視', async active => {
+      const key = 'dab-ice-optimizer-result-v1';
+      const final = { ...result, candidatePolicy: active.request.constraints,
+        hybrid: { a: { results: result.results }, c: { results: result.results } } };
+      final.results = [{ ...winner, alternatives: [{ ...winner, attributeChanges: '適應力 +1%' }] }];
+      active.send('complete', { result: final });
+      const cached = dom.window.sessionStorage.getItem(key);
+      const snapshot = JSON.parse(cached);
+      assert.equal(snapshot.format, 2);
+      assert.equal(snapshot.baseState, undefined);
+      assert.equal(snapshot.result.hybrid, true);
+      const legacy = JSON.stringify({ revision: snapshot.revision, baseRaw: raw, baseState: active.request.state, result: final });
+      const restore = async (saved, draft, expected) => {
+        const { window } = new JSDOM(html, { url: dom.window.location.href });
+        try {
+          window.localStorage.setItem('dab-loadout-v1', draft);
+          window.sessionStorage.setItem(key, saved);
+          const page = await createRuntime({ dom: { window }, instrument: false, globals: {
+            sessionStorage: window.sessionStorage, fetch: async () => ({ ok: true, json: async () => structuredClone(gameData) }),
+          } });
+          await page.load('features/ice-optimizer/frontend/main.ts');
+          await new Promise(resolve => setTimeout(resolve, 0));
+          const button = window.document.querySelector('.optimizer-apply');
+          if (expected === 'invalid') return assert.equal(button, null);
+          assert.equal(button.disabled, expected === 'stale');
+          assert.match(window.document.querySelector('#optimizer-results').textContent, /適應力 \+1%/);
+          assert.match(window.document.querySelector('#optimizer-progress').textContent, /100,000/);
+        } finally { window.close(); }
+      };
+      await restore(cached, raw, 'current');
+      await restore(legacy, raw, 'current');
+      await restore(cached, JSON.stringify({ ...state, petSkillAttackEnabled: !state.petSkillAttackEnabled }), 'stale');
+      snapshot.result.results[0][0].seriesIds = [];
+      await restore(JSON.stringify(snapshot), raw, 'invalid');
     });
     await scenario('Only a visible negative percentage uses the loss color, including ties', active => {
       for (const [ratio, expected] of [[0.99729, '-0.271%'], [0.9999999, '0.000%'], [1, '0.000%'], [1.01, '1.000%'], [null, '—']]) {
@@ -132,6 +175,16 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
       assert.ok(seed, '需要可行的幻影面紗、日冕支援與紫霄手臂配置');
       const outfit = { ...seed, damage: a.damage };
       emit(active, [outfit]);
+      assert.equal(detailAt(0).querySelector('dt'), null);
+      const cooldown = summaryAt(0).querySelector('.optimizer-cooldown');
+      assert.equal(cooldown.textContent, '冷卻減少 15%');
+      cooldown.click();
+      assert.equal(detailAt(0).open, true);
+      const firstTerm = detailAt(0).querySelector('dt');
+      assert.ok(firstTerm);
+      summaryAt(0).click();
+      summaryAt(0).click();
+      assert.equal(detailAt(0).querySelector('dt'), firstTerm, '重開保留原有明細');
       const row = label => [...detailAt(0).querySelectorAll('dt')]
         .find(term => term.textContent === label)?.nextElementSibling.textContent;
       assert.match(row('啟用套效'), /幻影面紗/);
@@ -146,6 +199,7 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
       active.send('progress', { progress: {
         ...progress([outfit]), results: [{ ...outfit, alternatives: [outfit, tie] }],
       } });
+      assert.equal(detailAt(0).open, true);
       assert.doesNotMatch(row('支援'), /冷卻/);
       assert.equal(summaryAt(0).querySelector('.optimizer-cooldown').textContent, '冷卻減少 15% / 10%');
       const replacementName = catalogLabel(gameData, support, replacement.id);
@@ -155,6 +209,7 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
       emit(active, [a, b, c]);
       detailAt(0).open = true; detailAt(2).open = true;
       summaryAt(2).focus();
+      const current = detailAt(2);
       const focusOptions = [];
       const originalFocus = dom.window.HTMLElement.prototype.focus;
       dom.window.HTMLElement.prototype.focus = function (options) {
@@ -164,7 +219,26 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
       finally { dom.window.HTMLElement.prototype.focus = originalFocus; }
       assert.deepEqual([...document.querySelectorAll('#optimizer-results details')].map(d => d.open), [true, false, true]);
       assert.equal(document.activeElement, summaryAt(2));
+      assert.equal(detailAt(2), current, '相同排名不重建穿搭明細');
       assert.ok(focusOptions.every(options => options?.preventScroll === true));
+    });
+    await scenario('插入新名次與補上最終屬性差異時保留既有卡片和套用按鈕', active => {
+      emit(active, [b, c]);
+      const detail = detailAt(0);
+      const card = detail.closest('article');
+      const apply = card.querySelector('.optimizer-apply');
+      detail.open = true;
+      apply.focus();
+      emit(active, [a, b, c]);
+      assert.equal(detailAt(1), detail);
+      assert.match(card.querySelector('h2').textContent, /第 2 名/);
+      const updated = { ...b, attributeChanges: '兩極化 +2%' };
+      active.send('complete', { result: { ...result, ...progress([a, updated, c]) } });
+      assert.equal(detailAt(1), detail);
+      assert.equal(detail.open, true);
+      assert.equal(document.activeElement, apply);
+      assert.match(detail.textContent, /兩極化 \+2%/);
+      assert.equal(detail.querySelectorAll('h3').length, 1);
     });
     await scenario('Reordering, insertion and changed damage follow outfit identity rather than rank', active => {
       emit(active, [a, b, c]); detailAt(2).open = true; summaryAt(2).focus();
@@ -297,6 +371,9 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
       alternatives: [{ ...winner, attributeChanges: '兩極化 -2%' }, { ...tiedAlternative, attributeChanges: '適應力 +1%' }] }] } });
     const tieDetails = [...document.querySelectorAll('#optimizer-results article.optimizer-result details')];
     assert.equal(tieDetails.length, 1, 'same-slot tied alternatives should share one compact outfit');
+    const opened = new Promise(resolve => tieDetails[0].addEventListener('toggle', resolve, { once: true }));
+    tieDetails[0].open = true;
+    await opened;
     const slotLabel = gameData.layout.slots.find(slot => slot.selectionField === variantEntry.selectionField).label;
     const slotTerm = [...tieDetails[0].querySelectorAll('dt')].find(term => term.textContent === slotLabel);
     assert.equal(slotTerm?.nextElementSibling.textContent,
@@ -321,7 +398,13 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
     assert.ok(choice);
     const seriesCheckbox = document.querySelector('#series-options input');
     seriesCheckbox.focus();
+    const unchanged = new dom.window.MutationObserver(() => {});
+    for (const element of document.querySelectorAll('#constraint-status, #condition-summary-status, #optimizer-empty, #series-options')) {
+      unchanged.observe(element, { attributes:true, childList:true, subtree:true });
+    }
     setMinimum('10');
+    assert.equal(unchanged.takeRecords().length, 0, '調整冷卻後條件仍成立時，不重寫提示及搜尋範圍');
+    unchanged.disconnect();
     assert.equal(pending.selectedOptions[0], choice, 'a cooldown change preserves the pending equipment selection');
     assert.equal(document.activeElement, seriesCheckbox, 'unchanged series controls remain connected and focused');
     assert.ok([...document.querySelectorAll('.optimizer-apply')].every(button => button.disabled));
@@ -336,11 +419,20 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
     assert.equal(start.disabled, true);
     assert.match(document.querySelector('#constraint-status').textContent, /無法達到指定冷卻減少/);
     assert.equal(JSON.parse(dom.window.sessionStorage.getItem('dab-ice-optimizer-conditions-v2')).minimumCooldownReductionPct, 25);
+    for (const value of ['10', '5', '10']) {
+      setMinimum(value);
+      assert.equal(start.disabled, false);
+      assert.equal(document.querySelector('#constraint-status').textContent, '條件可成立');
+      assert.equal(pending.selectedOptions[0], choice);
+    }
+    setMinimum('25');
+    assert.equal(start.disabled, true);
     document.querySelector('#constraint-clear').click();
     assert.equal(minimum.value, '0');
     start.click();
     workers.at(-1).send('complete', { result });
     const setSelect = document.querySelector('#required-set');
+    const setOptions = [...setSelect.options];
     const requiredId = setSelect.value;
     document.querySelector('#set-add').click();
     document.querySelector('#set-add').dispatchEvent(new dom.window.MouseEvent('click', { detail: 2 }));
@@ -351,19 +443,46 @@ test('即時排名、取消、過期訊息及套用要求均使用同一份搜�
     start.click();
     const constrained = workers.at(-1);
     assert.deepEqual(constrained.request.constraints.requiredSetEffectIds, [requiredId]);
+    const setList = document.querySelector('#set-list');
+    const firstSet = setList.firstElementChild;
     document.querySelector('#set-add').click();
     assert.equal(constrained.terminated, true, 'changing conditions cancels the old worker');
     constrained.send('complete', { result });
     assert.equal(document.querySelector('#optimizer-results').childElementCount, 0);
+    assert.equal(setList.firstElementChild, firstSet);
+    const secondSet = setList.lastElementChild;
+    const pendingSet = setSelect.value;
+    firstSet.querySelector('button').click();
+    assert.equal(setList.firstElementChild, secondSet);
+    assert.equal(setSelect.value, pendingSet);
+    secondSet.querySelector('button').click();
+    assert.equal(setList.childElementCount, 0);
+    assert.deepEqual([...setSelect.options], setOptions);
 
     document.querySelector('#constraint-clear').click();
     const slotControl = document.querySelector('#fixed-slot');
     const itemControl = document.querySelector('#fixed-item');
+    const slotOptions = [...slotControl.options];
+    const fixedList = document.querySelector('#fixed-list');
+    document.querySelector('#fixed-add').click();
+    const firstFixed = fixedList.firstElementChild;
+    document.querySelector('#fixed-add').click();
+    const secondFixed = fixedList.lastElementChild;
+    itemControl.selectedIndex = 1;
+    const pendingItem = itemControl.selectedOptions[0];
+    assert.ok(pendingItem);
+    firstFixed.querySelector('button').click();
+    assert.equal(fixedList.firstElementChild, secondFixed);
+    assert.equal(itemControl.selectedOptions[0], pendingItem);
+    secondFixed.querySelector('button').click();
+    assert.equal(fixedList.childElementCount, 0);
+    assert.deepEqual([...slotControl.options], slotOptions);
     for (const entry of right.slice(0, 11)) {
       slotControl.value = entry.selectionField;
       slotControl.dispatchEvent(new dom.window.Event('change'));
       itemControl.value = gameData.catalogs[entry.catalogFile].items.find(item =>
         item.active && item.slotId === entry.slotId && item.seriesId === 'ice-series-01').id;
+      assert.ok(itemControl.value, entry.selectionField);
       document.querySelector('#fixed-add').click();
       document.querySelector('#fixed-add').dispatchEvent(new dom.window.MouseEvent('click', { detail: 2 }));
       assert.equal(document.querySelector('#fixed-list').children.length, right.indexOf(entry) + 1);

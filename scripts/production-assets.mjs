@@ -1,4 +1,5 @@
 import { build, transformSync } from 'esbuild';
+import { indexLegacyFields } from '../frontend/field-lookup.ts';
 import { coreCatalogFiles, teamDataFile, teamManifestFile } from '../features/buff-simulator/frontend/catalog-files.ts';
 import { DISCLOSURE_STORAGE_KEY, draftJournalKey } from '../features/buff-simulator/frontend/storage-keys.ts';
 import { createHash } from 'node:crypto';
@@ -35,17 +36,32 @@ export function staticModules(js, entry) {
   return modules;
 }
 
-function dataHint(path, prefix, lowPriority = false) {
+function dataHint(path, prefix, role) {
   if (!path) throw new Error('Missing startup data asset');
-  return `<link rel="preload" as="fetch" crossorigin${lowPriority ? ' fetchpriority="low"' : ''} href="${prefix}${path}">`;
+  const attr = role === 'startup' ? ' id="startup-data"' : role === 'optional' ? ' fetchpriority="low"' : '';
+  return `<link rel="preload" as="fetch" crossorigin${attr} href="${prefix}${path}">`;
+}
+
+// 和入口模組並行解析必要資料。評分頁沒有草稿時，連結仍在 template 內，不會發出請求。
+function startCatalog() {
+  const link = document.getElementById('startup-data');
+  if (!link || link.catalog !== undefined) return;
+  link.catalog = fetch(link.getAttribute('href'), { cache: 'force-cache' }).then(async response => ({
+    response, data: response.ok ? await response.json() : undefined,
+  }));
+  // 入口程式可能稍晚才接手失敗的請求，交由各頁原本的錯誤處理顯示。
+  link.catalog.catch(() => {});
+  // 入口載入失敗或草稿已被其他分頁清除時，也要放掉無人取用的資料。
+  addEventListener('load', () => { link.catalog = null; }, { once: true });
 }
 
 // 首次開啟與跨頁預取共用相同條件。儲存空間無法讀取時仍可由功能本身載入。
 export function needsPreload(key, flag, pendingKey) {
   try {
     const storage = localStorage;
+    if (pendingKey && storage.getItem(pendingKey) !== null) return false;
     const raw = storage.getItem(key);
-    if (!raw || (pendingKey && storage.getItem(pendingKey) !== null)) return false;
+    if (!raw) return false;
     return !flag || JSON.parse(raw)?.[flag] === true;
   } catch { return false; }
 }
@@ -67,7 +83,8 @@ export function preloadLinks(js, entry, dataPaths, prefix = './') {
 }
 
 export function preloadStartup(html, js, entry, dataPaths, prefix = './', loadout) {
-  const { hints, dataHints } = preloadLinks(js, entry, dataPaths, prefix);
+  const { hints } = preloadLinks(js, entry, [], prefix);
+  const dataHints = dataPaths.map((path, index) => dataHint(path, prefix, index === 0 ? 'startup' : undefined));
   if (loadout) {
     const engine = preloadLinks(js, loadout.entry, [], prefix);
     const conditionalHints = engine.hints.filter(link => !hints.includes(link));
@@ -79,6 +96,10 @@ export function preloadStartup(html, js, entry, dataPaths, prefix = './', loadou
   } else {
     // Queue the game catalog alongside the entry, before the shared engine chunks.
     hints.unshift(...dataHints);
+  }
+  if (dataHints.length) {
+    const { code } = transformSync(`(${startCatalog})()`, { target: 'es2022', minify: true });
+    hints.push(`<script type="module" async id="start-catalog">${code}</script>`);
   }
   // 背景預取中或近期已成功的網址，不再因滑鼠停留重複要求 HTML。
   hints.push('<script type="speculationrules">{"prefetch":[{"where":{"selector_matches":".site-tabs a:not([aria-current]):not([data-tab-prefetch])"},"eagerness":"moderate"}]}</script>');
@@ -127,9 +148,15 @@ export const legacyCatalogPlugin = {
       const groups = JSON.parse(await readFile(path, 'utf8'));
       const emblem = groups.find(group => group.fields.includes('Effect.Emblem'));
       if (!emblem) throw new Error('舊版配裝缺少徽章名稱對照表');
+      const names = groups.map(group => group.names);
+      // 只產生數字索引的引用，原始名稱一律由 JSON 序列化。
+      const byCode = indexLegacyFields(groups, (_, index) => `names[${index}]`);
       return {
         loader: 'js',
-        contents: `export default { emblemNames: ${JSON.stringify(emblem.names)}, get groups() { return ${JSON.stringify(groups)}; } };`,
+        contents: `export default {
+          emblemNames: ${JSON.stringify(emblem.names)},
+          get groups() { const names = ${JSON.stringify(names)}; return [${byCode.join(',')}]; }
+        };`,
       };
     });
   },
@@ -268,7 +295,7 @@ export async function productionAssets({ root, compiled, buff = false, html, css
   html = html.replace(/src="\.\/frontend\/main\.js(?:\?[^"]*)?"/, `src="./${entry}"`);
   const links = dataLinks(data);
   if (buff) {
-    links.push(conditionalPreload('skill-preloads', dataHint(data['data/skill-reference.json'], './', true),
+    links.push(conditionalPreload('skill-preloads', dataHint(data['data/skill-reference.json'], './', 'optional'),
       DISCLOSURE_STORAGE_KEY, { flag: 'skillReferenceOpen' }));
   } else {
     html = html.replace('content="__BUILD_REVISION__"', `content="${contentHash(files.get(data['data/game-data.json']))}"`);

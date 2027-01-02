@@ -45,6 +45,10 @@ const context = readRatingLoadout(data, saved);
 test('All stored tiers preserve fractions, numeric strings and floating-point representations', () => {
   for (const rule of context.rules) for (const tier of rule.rolls) {
     const value = tier / rule.valueMultiplier;
+    for (const delta of [-2e-8, -5e-9, 5e-9, 2e-8]) {
+      const near = (tier + delta) / rule.valueMultiplier;
+      assert.equal(validTransformationValue(rule, near), Math.abs(delta) <= 1e-8, rule.label + ' ' + near);
+    }
     for (const raw of [value, String(value), value.toExponential(), value + 1e-13]) assert.equal(validTransformationValue(rule, raw), true, rule.label);
     for (const raw of [NaN, Infinity, 'bad', null, true, {}, '6.5%', (rule.minRoll - rule.step) / rule.valueMultiplier,
       (rule.maxRoll + rule.step) / rule.valueMultiplier, (tier + rule.step / 3) / rule.valueMultiplier]) assert.equal(validTransformationValue(rule, raw), false, rule.label + ': ' + raw);

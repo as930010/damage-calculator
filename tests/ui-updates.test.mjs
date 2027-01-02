@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { legacyCatalogId, upgradeCatalogState } from '../dist/frontend/legacy-catalog.js';
 
-import { openStatCards, publishedData as gameData, publishedPage as uiPage, stateA, stateB, stageFields, enter, assertStageSync, measureDom, workloadActions } from './ui-update-harness.mjs';
+import { openInspectorSection, openStatCards, publishedData as gameData, publishedPage as uiPage, stateA, stateB, stageFields, enter, assertStageSync, measureDom, workloadActions } from './ui-update-harness.mjs';
 import { createRuntime } from './loadout-evaluation-harness.mjs';
 import { JSDOM } from 'jsdom';
 import publishedPassives from './fixtures/class-damage-passives-v6.03.09.json' with { type: 'json' };
@@ -643,6 +643,47 @@ test('Boss health single-pants mode retains the selected ordinary armor appraisa
   }
 });
 
+test('重點同一裝備格或切換 Boss 體力時保留無關編輯欄，強／排褲仍依條件啟用', async t => {
+  const page = await uiPage({ ...stateA, lowerwearAlternativeEnabled: false });
+  t.after(() => page.close());
+  const { document, Event } = page.dom.window;
+  const panel = document.getElementById('inspector');
+  const weapon = document.querySelector('#slots [aria-pressed="true"]');
+  const beast = document.querySelector('[data-beast-slot-id="ring-two"]');
+  const change = (id, value) => {
+    const input = document.getElementById(id);
+    if (input.type === 'checkbox') input.checked = value;
+    else input.value = value;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  for (const button of [weapon, beast, weapon]) {
+    button.click();
+    const field = panel.querySelector('.picker input');
+    assert.ok(field);
+    page.runtime.resetCounts();
+    button.click();
+    change('alternate', true);
+    change('alternate', false);
+    assert.equal(panel.querySelector('.picker input'), field);
+    assert.equal(page.runtime.counts.renderInspector ?? 0, 0);
+    assert.deepEqual([...document.querySelectorAll('.gear-slot[aria-pressed="true"]')], [button]);
+  }
+  openMagazineSlot(page, 'lowerwearAlternative');
+  assert.match(panel.textContent, /請先啟用/);
+  change('boss-health-enabled', true);
+  change('boss-health-lowerwear', 'lowerwearB');
+  const enabled = panel.querySelector('.picker input');
+  assert.ok(enabled);
+  page.runtime.resetCounts();
+  change('boss-health-comparison', 'below');
+  assert.equal(panel.querySelector('.picker input'), enabled);
+  assert.equal(page.runtime.counts.renderSlots ?? 0, 0);
+  assert.equal(page.readState().bossHealthCondition.comparison, 'below');
+  change('boss-health-lowerwear', 'lowerwearA');
+  assert.match(panel.textContent, /請先啟用/);
+  assert.equal(enabled.isConnected, false);
+});
+
 test('Boss health controls preserve HP phase, selected pants and damage through history, baseline, JSON and reload', async () => {
   const runtime = await createRuntime();
   const { state } = await bossHealthFixture(runtime);
@@ -1076,10 +1117,106 @@ test('magazine kinds show their actual effects and chip tuning shows only percen
     assert.deepEqual(rows.map(row => row.querySelector('span').textContent), gameData.nephronArmor.magazines.map(item => item.name));
     for (const row of rows) assert.equal(row.querySelector('small').textContent, expected[row.querySelector('span').textContent]);
     const chip = gameData.chips.chips.find(item => item.name === state.values['Left.Armor.Upper.Chip.Attribute']);
+    openInspectorSection(page.dom.window.document, '芯片與芯片調校');
     const tuning = pickerRows(page, '芯片調校等級');
     assert.deepEqual(tuning.map(row => row.querySelector('span').textContent), chip.tuningLevels.map(level => level.level));
     assert.deepEqual(tuning.map(row => row.querySelector('small').textContent), chip.tuningLevels.map(level => `${level.value}%`));
   } finally { page.close(); }
+});
+
+test('更換飾品保留選擇欄，依裝備更新鑑定及沿用收合偏好', async t => {
+  const page = await uiPage(stateA, null);
+  t.after(() => page.close());
+  const { document } = page.dom.window;
+  document.querySelector('[data-slot-id="Accessory.FaceBottom"]').click();
+  const selection = document.querySelector('#inspector input[aria-label="選擇裝備"]');
+  const choose = item => selectPicker(page, '選擇裝備', item);
+  const rolls = () => document.querySelectorAll('#inspector input[aria-label^="鑑定效果"]');
+  choose('亞特瑪臉下');
+  assert.equal(rolls().length, 3);
+  const section = rolls()[0].closest('details');
+  section.open = false;
+  choose('瑪瑙碎片');
+  assert.equal(section.isConnected, false);
+  assert.match(document.getElementById('inspector').textContent, /此飾品不可鑑定/);
+  choose('亞特瑪臉下');
+  assert.equal(rolls().length, 0);
+  openInspectorSection(document, '飾品鑑定');
+  assert.equal(rolls().length, 3);
+  assert.ok(selection.isConnected);
+  assert.equal(selection.value, '亞特瑪臉下');
+});
+
+test('聖獸、飾品與內布隆沿用收合偏好，首次展開才建立且再次展開保留草稿', async t => {
+  const slots = [
+    ['ring-two', ['固定效果', '精靈石', '迷鏡變換', '聖獸技能']],
+    ['Accessory.FaceMiddle', ['飾品鑑定']],
+    ['inner-upper', ['屬性變換', '彈匣']],
+  ];
+  const saved = {};
+  for (const [slot, labels] of slots) for (const label of labels) {
+    saved['inspector:' + slot + ':' + (label === '迷鏡變換' ? '迷鏡效果' : label)] = false;
+  }
+  const page = await uiPage(nephronMagazineState([['upper', '支援彈匣I', 'Lv.1']]), null, {
+    storage: { 'damage-calculator.disclosures.v1': JSON.stringify(saved) },
+  });
+  t.after(() => page.close());
+  const { document, Event } = page.dom.window;
+  const inspector = document.getElementById('inspector');
+  for (const [slot, labels] of slots) {
+    document.querySelector(`[data-slot-id="${slot}"],[data-beast-slot-id="${slot}"]`).click();
+    for (const label of labels) {
+      const panel = [...inspector.querySelectorAll('details')].find(node => node.querySelector('summary').textContent === label);
+      assert.ok(panel && !panel.open, label);
+      assert.equal(panel.lastElementChild.childElementCount, 0, label);
+      openInspectorSection(document, label);
+      const content = panel.lastElementChild.firstElementChild;
+      assert.ok(content, label);
+      const input = panel.querySelector('input[inputmode="decimal"]');
+      if (input) input.value = '1.';
+      panel.open = false;
+      panel.dispatchEvent(new Event('toggle'));
+      openInspectorSection(document, label);
+      assert.equal(panel.lastElementChild.firstElementChild, content);
+      if (input) assert.equal(input.value, '1.');
+    }
+  }
+  assert.equal(inspector.querySelector('[aria-label="彈匣種類"]').value, '支援彈匣I');
+  assert.equal(inspector.querySelector('[aria-label="彈匣等級"]').value, 'Lv.1');
+});
+
+test('收合的裝備設定首次展開才建立，切換芯片只更新調校選項', async t => {
+  const state = structuredClone(stateA);
+  state.values['Innerwear.Upper.Type'] = '百億';
+  const page = await uiPage(state, null, { storage: {
+    'damage-calculator.disclosures.v1': JSON.stringify({ 'inspector:weapon:魔法石': false }),
+  } });
+  t.after(() => page.close());
+  const { document } = page.dom.window;
+  const input = label => document.querySelector(`#inspector input[aria-label="${label}"]`);
+  assert.equal(input('魔法石 1'), null);
+  openInspectorSection(document, '魔法石');
+  assert.ok(input('魔法石 1'));
+  document.querySelector('.gear-slot[data-slot-id="inner-upper"]').click();
+  for (const [section, label] of [['鑑定', '鑑定 1'], ['電路板', '電路板項目 1'], ['芯片與芯片調校', '芯片屬性']]) {
+    assert.equal(input(label), null);
+    openInspectorSection(document, section);
+    assert.ok(input(label));
+  }
+  const board = input('電路板項目 1');
+  const tuning = input('芯片調校等級');
+  const attribute = input('芯片屬性');
+  const option = pickerRows(page, '芯片屬性').find(row => row.querySelector('span').textContent !== attribute.value);
+  const next = gameData.chips.chips.find(chip => chip.name === option.querySelector('span').textContent);
+  option.click();
+  assert.equal(input('電路板項目 1'), board);
+  assert.equal(input('芯片調校等級'), tuning);
+  assert.deepEqual(pickerRows(page, '芯片調校等級').map(row => row.querySelector('small').textContent),
+    next.tuningLevels.map(level => `${level.value}%`));
+  attribute.closest('[data-field-id]').querySelector('.picker-clear').click();
+  assert.equal(tuning.disabled, true);
+  pickerRows(page, '芯片屬性')[0].click();
+  assert.equal(tuning.disabled, false);
 });
 
 test('迷鏡與精靈石切換保留輸入框，立即更新數值範圍且離開欄位不重算', async t => {
@@ -2215,6 +2352,65 @@ test('canvas completion refreshes stone dependencies while retaining buttons, In
   }finally{page.close();reload?.close();}
 });
 
+test('引用破防時先下載資料，同版本切換目標共用載入，失敗後可重試', async () => {
+  const teamUrl = new URL('https://loadout.test/buff-simulator/');
+  const bundle = 'data/team-data.0123456789abcdef.json';
+  const engine = Promise.withResolvers();
+  let gate = Promise.withResolvers(), revision = 'r1', checks = 0, downloads = 0, parsed = 0;
+  const runtime = await createRuntime({
+    globals: {
+      engineReady: engine.promise, countParse: () => parsed++,
+      fetch: async url => {
+        if (url.href === new URL('team-asset-manifest.json', teamUrl).href) {
+          checks++;
+          return { ok: true, json: async () => ({ teamRevision: revision, data: { 'data/team-data.json': bundle } }) };
+        }
+        assert.equal(url.href, new URL(bundle, teamUrl).href);
+        downloads++;
+        await gate.promise;
+        return { ok: true, json: async () => ({}) };
+      },
+    },
+    transformSource(file, source) {
+      return file === 'frontend/team-defense-reference.ts' ? `
+        await engineReady;
+        export const parseCoreCatalog = data => { countParse(); return data; };
+        export const teamDefenseReferences = (raw, data, dataRevision, mode) => ({ dataRevision, mode });
+      ` : source;
+    },
+  });
+  const { loadTeamDefenseReferences } = await runtime.load('frontend/team-defense-loader.ts');
+  const draft = { raw: '{}' };
+  const load = mode => loadTeamDefenseReferences(draft, teamUrl, mode);
+  const first = load('single');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(downloads, 1, '計算模組尚未完成時就能開始下載');
+  engine.resolve();
+  gate.resolve();
+  await first;
+  revision = 'r2';
+  gate = Promise.withResolvers();
+  const both = Promise.all([load('single'), load('challenge')]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(checks, 3);
+  assert.equal(downloads, 2);
+  gate.resolve();
+  assert.deepEqual((await both).map(result => result.mode), ['single', 'challenge']);
+  assert.equal(parsed, 2);
+  assert.equal(draft.pending, undefined);
+  revision = 'r3';
+  gate = Promise.withResolvers();
+  const failed = load('single');
+  await new Promise(resolve => setImmediate(resolve));
+  gate.reject(new Error('offline'));
+  await assert.rejects(failed, /offline/);
+  assert.equal(draft.pending, undefined);
+  gate = Promise.withResolvers();
+  gate.resolve();
+  assert.equal((await load('single')).dataRevision, 'r3');
+  assert.equal(downloads, 4);
+});
+
 test('old team-data snapshots warn without changing loadout/history; only explicit re-import updates damage',async()=>{
   const buffRoot=new URL('../dist/buff-simulator/data/',import.meta.url),payloads={};
   const names={classes:'classes',classEffects:'class-effects',effectTypes:'effect-types',loadoutOptions:'loadout-options',calculationParameters:'calculation-parameters'};
@@ -2542,6 +2738,47 @@ test('equipment and growth pickers show stat details without changing option nam
   } finally { page.close(); }
 });
 
+test('桌機來回查看兩個部位只重用未操作的編輯區，離頁或編輯後重新讀值', async t => {
+  const page = await uiPage();
+  t.after(() => page.close());
+  const { window } = page.dom;
+  const { document } = window;
+  const weapon = document.querySelector('[data-slot-id="weapon"]');
+  const ring = document.querySelector('[data-beast-slot-id="ring-two"]');
+  const enhancement = () => document.querySelector('#inspector [data-field-id="Weapon.ENHC"] input');
+  const mirror = () => document.querySelector('#inspector input[inputmode="decimal"]');
+  const original = enhancement();
+  ring.click();
+  const firstRing = mirror();
+  assert.ok(firstRing);
+  page.runtime.resetCounts();
+  weapon.click();
+  assert.equal(enhancement(), original);
+  ring.click();
+  assert.equal(mirror(), firstRing);
+  assert.equal(page.runtime.counts.createPicker ?? 0, 0);
+  window.dispatchEvent(new window.Event('pagehide'));
+  weapon.click();
+  assert.notEqual(enhancement(), original);
+  await workloadActions.equipment(page);
+  const edited = enhancement();
+  assert.equal(edited.value, 'Lv.13');
+  ring.click();
+  assert.notEqual(mirror(), firstRing);
+  weapon.click();
+  assert.notEqual(enhancement(), edited);
+  assert.equal(enhancement().value, 'Lv.13');
+  const picker = enhancement();
+  picker.focus();
+  picker.value = '未送出';
+  picker.dispatchEvent(new window.Event('input', { bubbles: true }));
+  ring.click();
+  weapon.click();
+  assert.notEqual(enhancement(), picker);
+  assert.equal(enhancement().value, 'Lv.13');
+  assert.equal(document.querySelectorAll('#inspector [aria-expanded="true"]').length, 0);
+});
+
 test('all equipment slots share selection, progress and disclosure contracts', async t => {
   const page = await uiPage();
   t.after(() => page.close());
@@ -2673,6 +2910,10 @@ test('the mobile inspector mounts on selection, releases controls on close and r
     panel.querySelector('.inspector-close').click();
     assert.equal(document.activeElement, trigger);
     assert.equal(panel.childElementCount, 0);
+    trigger.click();
+    assert.equal(panel.querySelector('.picker input').value, value);
+    panel.querySelector('.inspector-close').click();
+    assert.equal(document.activeElement, trigger);
     mobile.matches = false;
     for (const listener of listeners) listener(mobile);
     assert.equal(panel.querySelector('.picker input').value, value);
@@ -2681,7 +2922,7 @@ test('the mobile inspector mounts on selection, releases controls on close and r
   } finally { page.close(); }
 });
 
-test('keyboard selection returns to the replaced equipment combobox with its list closed', async t => {
+test('keyboard selection retains the equipment combobox and focus with its list closed', async t => {
   const page = await uiPage();
   t.after(() => page.close());
   const { document, KeyboardEvent } = page.dom.window;
@@ -2690,7 +2931,8 @@ test('keyboard selection returns to the replaced equipment combobox with its lis
   const original = field();
   original.focus();
   for (const key of ['ArrowDown', 'Enter']) original.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
-  assert.ok(!original.isConnected);
+  assert.equal(field(), original);
+  assert.ok(original.isConnected);
   assert.equal(document.activeElement, field());
   assert.equal(field().getAttribute('aria-expanded'), 'false');
   assert.equal(field().value, '增加聖獸盔甲效果');

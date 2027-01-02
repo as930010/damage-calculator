@@ -45,6 +45,7 @@ export function resolveInnerwearSources(
   classId: string,
   values: Readonly<Record<string, string | number | undefined>>,
   lowerwearAlternativeEnabled: boolean,
+  excludedLowerwear?: "lowerwearA" | "lowerwearB",
 ): SimulatorEquipmentContributionGroups {
   const groups: Record<"shared" | "lowerwearA" | "lowerwearB", StatContribution[]> = {
     shared: [], lowerwearA: [], lowerwearB: [],
@@ -52,7 +53,7 @@ export function resolveInnerwearSources(
   const coefficients = attackParameters.classes[classId];
   if (!coefficients) throw new RangeError(`職業係數未設定：${classId}`);
   for (const slot of rules.slots) {
-    if (slot.enabledBy && !lowerwearAlternativeEnabled) continue;
+    if (slot.wearSet === excludedLowerwear || (slot.enabledBy && !lowerwearAlternativeEnabled)) continue;
     const enhancement = values[slot.enhancementField];
     const forging = values[slot.forgingField];
     if ((enhancement == null || enhancement === "") && (forging == null || forging === "")) continue;

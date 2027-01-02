@@ -1,6 +1,6 @@
 import { baselineKey, stateKey } from '../features/buff-simulator/frontend/storage-keys.ts';
 import { headCooldownStoneAttribute, headCooldownStoneRolls, type CircuitBoardRule } from '../calculation/equipment-effects.ts';
-import { upgradeCatalogState } from './legacy-catalog.ts';
+import { legacyCatalogId, upgradeCatalogState } from './legacy-catalog.ts';
 import { beastSkills, invalidBeastSkillFields } from '../calculation/beast-armor-skill.ts';
 import { beastFields } from './beast-accessory-fields.ts';
 import { isFieldId } from "./field-lookup.ts";
@@ -12,7 +12,8 @@ import { isResonanceInputField, parseResonancePoints } from "../calculation/reso
 export const DEFAULT_TRANSCENDENCE_SKILL_DAMAGE_SHARE_PCT = 100;
 
 /** Keep the first valid full magazine name in catalog slot order, including the alternate lowerwear. */
-export function normalizeNephronMagazineSelections(values: Record<string, string | number>, index: CatalogIndex): { clearedFields: string[]; changed: boolean } {
+export function normalizeNephronMagazineSelections(values: Record<string, string | number>, index: CatalogIndex,
+  mode: 'apply' | 'check' = 'apply'): { clearedFields: string[]; changed: boolean } {
   const seen = new Set<string>();
   const clearedFields: string[] = [];
   let changed = false;
@@ -27,13 +28,16 @@ export function normalizeNephronMagazineSelections(values: Record<string, string
     // A selected name reserves its slot while the user is still choosing a level.
     if (!magazine
       || (level !== '' && !rules.levelLabels.includes(level)) || seen.has(name)) {
-      delete values[field.magazineField]; delete values[field.magazineLevelField];
+      if (mode === 'apply') {
+        delete values[field.magazineField];
+        delete values[field.magazineLevelField];
+      }
       clearedFields.push(field.magazineField, field.magazineLevelField);
       changed = true;
     } else {
       seen.add(name);
       if (magazine.fixedLevel !== undefined && values[field.magazineLevelField] !== level) {
-        values[field.magazineLevelField] = level;
+        if (mode === 'apply') values[field.magazineLevelField] = level;
         changed = true;
       }
     }
@@ -320,27 +324,33 @@ export function parseTranscendenceSkillDamageShareInput(raw: string): number | n
 }
 
 export function parseStateDocument(raw: string | null): LoadoutState | null {
-  // Only the parser owns this freshly decoded document. Other callers keep their input.
-  return raw ? parseStateRecord(JSON.parse(raw), true) : null;
+  return raw ? parseStateRecord(JSON.parse(raw), 'document') : null;
 }
 
 export function parseStateValue(value: unknown): LoadoutState | null {
-  return parseStateRecord(value, false);
+  return parseStateRecord(value, 'copy');
 }
 
 /** A draft drops invalid fields. A strict profile must reject them and keep valid numeric text. */
 export function parseFieldValue(key: string, item: unknown, keepBlank = false): string | number | null {
-  if (!isFieldId(key) || !(typeof item === 'string' || typeof item === 'number' && Number.isFinite(item))) return null;
+  return isFieldId(key) ? parseRegisteredFieldValue(key, item, keepBlank) : null;
+}
+
+/** 僅供已核對永久欄位 ID 的資料使用。 */
+export function parseRegisteredFieldValue(key: string, item: unknown, keepBlank = false): string | number | null {
+  if (!(typeof item === 'string' || typeof item === 'number' && Number.isFinite(item))) return null;
   if (keepBlank && item === '') return item;
   return isResonanceInputField(key) ? parseResonancePoints(key, item) : item;
 }
 
-function parseStateRecord(value: unknown, owned: boolean): LoadoutState | null {
+// 外部傳入的資料一律複製。剛解析的 JSON 可以直接整理，只有工作配裝才升級舊版名稱。
+function parseStateRecord(value: unknown, mode: 'copy' | 'document' | 'current'): LoadoutState | null {
   if (!value || typeof value !== "object") return null;
   const candidate = value as Record<string, unknown>;
   if ((candidate.schemaVersion !== 3 && candidate.schemaVersion !== 4) || typeof candidate.Job !== "string") return null;
   const entries = candidate.values;
-  const values: LoadoutState['values'] = owned && entries && typeof entries === 'object' && !Array.isArray(entries)
+  const migrate = mode === 'current' && candidate.schemaVersion === 3;
+  const values: LoadoutState['values'] = mode !== 'copy' && entries && typeof entries === 'object' && !Array.isArray(entries)
     ? entries as LoadoutState['values'] : {};
   if (entries && typeof entries === "object") {
     for (const key of Object.keys(entries)) {
@@ -348,15 +358,18 @@ function parseStateRecord(value: unknown, owned: boolean): LoadoutState | null {
       const parsed = parseFieldValue(key, item);
       if (parsed === null) {
         if (values === entries) delete values[key];
-      } else if (values !== entries || parsed !== item) values[key] = parsed;
+        continue;
+      }
+      const next = migrate ? legacyCatalogId(key, parsed) : parsed;
+      if (values !== entries || next !== item) values[key] = next;
     }
   }
   clearInvalidHeadCooldown(values);
   const stoneColor = candidate.masterBeastSpiritStoneColor;
   const classSkillVersions = normalizeClassSkillVersions(candidate.classSkillVersions);
   const bossHealthCondition = normalizeBossHealthCondition(candidate.bossHealthCondition);
-  return {
-    schemaVersion: candidate.schemaVersion, Job: candidate.Job, values,
+  const state: LoadoutState = {
+    schemaVersion: migrate ? 4 : candidate.schemaVersion, Job: candidate.Job, values,
     lowerwearAlternativeEnabled: candidate.lowerwearAlternativeEnabled === true,
     masterBeastSpiritStoneColor: stoneColor === "綠" || stoneColor === "" ? stoneColor : "黃",
     // Missing toggle values preserve the previous always-on behavior.
@@ -368,6 +381,7 @@ function parseStateRecord(value: unknown, owned: boolean): LoadoutState | null {
     ...(classSkillVersions ? { classSkillVersions } : {}),
     ...(bossHealthCondition ? { bossHealthCondition } : {}),
   };
+  return mode === 'current' && !migrate ? upgradeCatalogState(state, 'in-place') : state;
 }
 // Keep custom percentages in percentage points, including their original precision.
 export function resolveBossDefenseInput(raw: string): string | null {
@@ -376,8 +390,7 @@ export function resolveBossDefenseInput(raw: string): string | null {
 }
 
 export function parseState(raw: string | null): LoadoutState | null {
-  const state = parseStateDocument(raw);
-  return state ? upgradeCatalogState(state, 'in-place') : null;
+  return raw ? parseStateRecord(JSON.parse(raw), 'current') : null;
 }
 function storedValue(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }

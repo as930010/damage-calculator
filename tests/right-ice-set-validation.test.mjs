@@ -2,7 +2,7 @@ import { referenceDocument, referenceGameData } from './balance-reference.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { resolveRightIceSetEffects } from '../dist/calculation/equipment-effects.js';
+import { resolveRightIceSetCounts, resolveRightIceSetEffects } from '../dist/calculation/equipment-effects.js';
 import { rightIceCooldown } from '../dist/frontend/right-ice-cooldown.js';
 import { upgradeCatalogState } from '../dist/frontend/legacy-catalog.js';
 import { projectDamage } from '../dist/frontend/projection.js';
@@ -154,6 +154,24 @@ test('混搭右冰只套用已選且達門檻的最高階，包含未選滿套�
     const byId = ([a], [b]) => a.localeCompare(b);
     assert.deepEqual(actual.map(effect => [effect.sourceId, effect.stats]).sort(byId),
       expected.map(effect => [effect.id, effect.stats]).sort(byId), JSON.stringify({ pieces, selected }));
+  }
+});
+
+test('已統計的件數依選取順序對應，升階保留原套效位置，停用系列仍可辨識', () => {
+  const effect = (seriesId, count, active = true) => ({
+    id: seriesId + count, seriesId, active, requiredPieces: { operator: 'atLeast', count }, stats: {},
+  });
+  const document = {
+    selectionFields: ['first', 'second', 'third'], maxSelectedSets: 3,
+    effects: [effect('a', 2), effect('b', 2), effect('a', 3), effect('c', 2, false)],
+  };
+  const selected = ['c', 'b', 'a'];
+  const resolved = resolveRightIceSetCounts(document, selected, [2, 2, 3]);
+  assert.deepEqual(resolved.map(entry => entry.sourceId), ['a3', 'b2']);
+  assert.deepEqual(resolveRightIceSetEffects(document, ['b', 'a', 'a', 'a', 'c', 'c', 'b'], selected), resolved);
+  assert.throws(() => resolveRightIceSetCounts(document, ['missing'], [2]), /未知/);
+  for (const counts of [[1, 2], [2, -1, 3], [1.5, 2, 3]]) {
+    assert.throws(() => resolveRightIceSetCounts(document, selected, counts), /件數無效/);
   }
 });
 

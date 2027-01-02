@@ -1,5 +1,6 @@
 import { attributeLabel } from './attribute-label.ts';
 export interface PickerOption { value: string; label: string; detail?: string }
+type PickerRow = HTMLButtonElement & { optionIndex: number };
 let sequence = 0;
 let mobileQuery: MediaQueryList | undefined;
 let mobilePickerDialog: HTMLDialogElement | null = null;
@@ -12,7 +13,8 @@ let activeMobileSuggestionsRepositioner: (() => void) | null = null;
 let mobileSuggestionsResizeListenerInstalled = false;
 type OutsideCommitPicker = { root: HTMLElement; commitOrClose: () => void };
 const outsideCommitPickers = new Set<OutsideCommitPicker>();
-let outsideCommitListenerInstalled = false;
+const waitingForFirstUse = new WeakMap<EventTarget, () => void>();
+let pickerListenersInstalled = false;
 const pickerHandles = new WeakMap<HTMLElement, {
   update(value: string, resetDraft: boolean, choices?: readonly PickerOption[]): void;
   focusClosed(): void;
@@ -60,19 +62,25 @@ function clearActiveMobileSuggestionsRepositioner(reposition: (() => void) | nul
   if (reposition && activeMobileSuggestionsRepositioner === reposition) activeMobileSuggestionsRepositioner = null;
 }
 
-function registerOutsidePointerCommit(picker: OutsideCommitPicker) {
-  if (!outsideCommitListenerInstalled) {
-    document.addEventListener("pointerdown", event => {
-      // A commit can replace a subtree and register new controls during this event.
-      for (const entry of [...outsideCommitPickers]) {
-        if (!outsideCommitPickers.has(entry)) continue;
-        if (!entry.root.isConnected) { outsideCommitPickers.delete(entry); continue; }
-        if (!entry.root.contains(event.target as Node | null)) entry.commitOrClose();
-      }
-    }, true);
-    outsideCommitListenerInstalled = true;
+// 所有選單共用首次操作的捕捉事件。在事件抵達欄位前綁定，不重送事件。
+function preparePicker(event: Event) {
+  if (event.type === 'pointerdown' && outsideCommitPickers.size) {
+    // 一次提交可能替換整組控制項，先處理舊欄位，再確認目標是否仍待綁定。
+    for (const entry of [...outsideCommitPickers]) {
+      if (!outsideCommitPickers.has(entry)) continue;
+      if (!entry.root.isConnected) { outsideCommitPickers.delete(entry); continue; }
+      if (!entry.root.contains(event.target as Node | null)) entry.commitOrClose();
+    }
   }
-  outsideCommitPickers.add(picker);
+  if (event.target) waitingForFirstUse.get(event.target)?.();
+}
+
+function installPickerListeners() {
+  if (pickerListenersInstalled) return;
+  for (const type of ['focus', 'pointerdown', 'mousedown', 'click', 'keydown', 'beforeinput', 'paste', 'input']) {
+    document.addEventListener(type, preparePicker, true);
+  }
+  pickerListenersInstalled = true;
 }
 
 function getMobilePickerDialog() {
@@ -134,10 +142,33 @@ function displayOptions(options: readonly PickerOption[]) {
   return renamed ?? options;
 }
 
-// 在外層捕捉第一次操作。事件抵達輸入框或清除按鈕前就會完成綁定，不重送事件。
-const firstUseEvents = ['focus', 'pointerdown', 'mousedown', 'click', 'keydown', 'beforeinput', 'paste', 'input'];
-function stopWaiting(root: HTMLElement, bind: () => void) {
-  for (const type of firstUseEvents) root.removeEventListener(type, bind, true);
+// 固定結構只建立一次。每個欄位的識別碼、名稱和選取值都在複製後才填入。
+let pickerTemplate: HTMLDivElement | undefined;
+function pickerField() {
+  if (!pickerTemplate) {
+    pickerTemplate = document.createElement('div');
+    pickerTemplate.className = 'picker field';
+    const control = document.createElement('div');
+    control.className = 'picker-control';
+    const input = document.createElement('input');
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-expanded', 'false');
+    input.autocomplete = 'off';
+    input.placeholder = '搜尋或選擇…';
+    const list = document.createElement('div');
+    list.className = 'picker-list';
+    list.role = 'listbox';
+    list.hidden = true;
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.className = 'picker-clear';
+    clear.title = '清除目前選擇';
+    clear.textContent = '×';
+    control.append(input, list, clear);
+    pickerTemplate.append(document.createElement('label'), control);
+  }
+  return pickerTemplate.cloneNode(true) as HTMLDivElement;
 }
 
 export function createPicker(label: string, options: readonly PickerOption[], value: string, onChange: (value: string) => void, directEntry?: PickerDirectEntry, preserveEmpty = false): HTMLElement {
@@ -152,20 +183,26 @@ export function createPicker(label: string, options: readonly PickerOption[], va
   }
   value = setOptions(options, value);
   let disposed = false;
-  const root = document.createElement('div'); root.className = 'picker field';
+  const root = pickerField();
+  const caption = root.firstElementChild as HTMLLabelElement;
+  const control = root.lastElementChild!;
+  const input = control.firstElementChild as HTMLInputElement;
+  const list = input.nextElementSibling as HTMLDivElement;
+  const clear = control.lastElementChild as HTMLButtonElement;
   const displayValue = (selected: string) => {
     const option = options.find(option => option.value === selected);
     return option ? attributeLabel(option.label) : selected;
   };
-  const caption = document.createElement('label'); caption.textContent = label;
-  const input = document.createElement('input'); input.id = `picker-${++sequence}`; caption.htmlFor = input.id;
+  const id = `picker-${++sequence}`;
+  caption.textContent = label;
+  caption.htmlFor = id;
+  input.id = id;
   input.setAttribute('aria-label', label);
-  input.setAttribute('role', 'combobox'); input.setAttribute('aria-autocomplete', 'list'); input.setAttribute('aria-expanded', 'false');
-  input.autocomplete = 'off'; input.placeholder = '搜尋或選擇…'; input.value = displayValue(value);
-  const control = document.createElement('div'); control.className = 'picker-control';
-  const list = document.createElement('div'); list.id = `${input.id}-list`; list.className = 'picker-list'; list.role = 'listbox'; list.hidden = true;
-  const clear = document.createElement('button'); clear.type = 'button'; clear.className = 'picker-clear'; clear.textContent = '×'; clear.title = '清除目前選擇'; clear.setAttribute('aria-label', `清除${label}`); clear.hidden = value === '';
+  input.value = displayValue(value);
+  list.id = id + '-list';
   input.setAttribute('aria-controls', list.id);
+  clear.setAttribute('aria-label', `清除${label}`);
+  clear.hidden = value === '';
   let index = -1, committed = value;
   let directEntryDirty = false;
   let returningFocus = false;
@@ -179,30 +216,30 @@ export function createPicker(label: string, options: readonly PickerOption[], va
       options = displayOptions(options);
       labelsReady = true;
     }
-    const rows: HTMLButtonElement[] = [];
-    let visible: HTMLButtonElement[] | undefined;
+    const rows: PickerRow[] = [];
+    let visible: PickerRow[] | undefined;
     const rightIce = mobile && root.classList.contains('right-ice-set-picker');
+    const template = document.createElement('button');
+    template.type = 'button';
+    template.role = 'option';
+    if (mobile) template.className = 'mobile-picker-option';
+    else template.tabIndex = -1;
+    if (mobile || equipment) template.setAttribute('aria-selected', 'false');
+    template.append(document.createElement('span'));
     function createRow(option: PickerOption, i: number) {
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.role = 'option';
-      row.value = String(i);
-      if (mobile) {
-        row.className = 'mobile-picker-option';
-        if (rightIce && option.detail) row.classList.add('right-ice-set-count-option');
-      } else {
-        row.id = list.id + '-' + i;
-        row.tabIndex = -1;
+      const row = template.cloneNode(true) as PickerRow;
+      // 只在鍵盤移到此列時才需要 DOM 識別碼。滑鼠與觸控直接使用原始選項索引。
+      row.optionIndex = i;
+      if ((mobile || equipment) && option.value === committed) {
+        row.setAttribute('aria-selected', 'true');
+        if (equipment) row.setAttribute('data-current', '');
       }
-      if (mobile || equipment) row.setAttribute('aria-selected', String(option.value === committed));
-      if (equipment && option.value === committed) row.setAttribute('data-current', '');
-      const name = document.createElement('span');
-      name.textContent = option.label;
-      row.append(name);
+      row.firstElementChild!.textContent = option.label;
       if (option.detail) {
         const detail = document.createElement('small');
         detail.textContent = option.detail;
         row.append(detail);
+        if (rightIce) row.classList.add('right-ice-set-count-option');
       }
       return row;
     }
@@ -212,31 +249,44 @@ export function createPicker(label: string, options: readonly PickerOption[], va
         ? mobileSearchTexts ??= options.map(option => normalizeSearchText(option.label + ' ' + (option.detail ?? '')))
         : desktopSearchTexts ??= options.map(option => normalizeSearchText(option.label + (directEntry ? ' ' + option.value : '')));
       const available = directEntry?.isAvailable;
-      const next: HTMLButtonElement[] = [];
+      const next: PickerRow[] = [];
+      // 篩選不改變原始順序。沿用仍符合的按鈕，只移除消失的項目或插回新增的項目。
+      let cursor = 0;
       for (let i = 0; i < options.length; i++) {
-        if (texts && !texts[i].includes(normalized)) continue;
-        if (available && !available(options[i].value)) continue;
-        next.push(rows[i] ??= createRow(options[i], i));
+        const before = visible?.[cursor];
+        const retained = before && before === rows[i];
+        if (retained) cursor++;
+        if ((texts && !texts[i].includes(normalized)) || (available && !available(options[i].value))) {
+          if (retained) before.remove();
+          continue;
+        }
+        const row = rows[i] ??= createRow(options[i], i);
+        if (visible?.length && !retained) menu.insertBefore(row, before ?? null);
+        next.push(row);
       }
-      const previous = visible;
-      if (previous && next.length === previous.length && next.every((row, i) => row === previous[i])) return previous;
-      if (next.length) menu.replaceChildren(...next);
-      else {
+      if (!next.length) {
+        if (visible && !visible.length) return visible;
         const empty = document.createElement('p');
         if (mobile) empty.className = 'mobile-picker-empty';
         empty.textContent = '找不到符合的選項';
         menu.replaceChildren(empty);
+      } else if (mobile && !visible && !menu.firstChild) {
+        // 手機對話框尚未顯示，可直接填入空清單。快速重開時仍要替換上一次的內容。
+        for (const row of next) menu.appendChild(row);
+      } else if (!visible?.length) {
+        menu.replaceChildren(...next);
       }
       visible = next;
       return next;
     };
   }
-  let matches: HTMLButtonElement[] = [];
+  let matches: PickerRow[] = [];
   let repositionMobileSuggestions: (() => void) | null = null;
   let menuViewport: AbortController | undefined;
   const stopMenuTracking = () => { menuViewport?.abort(); menuViewport = undefined; };
   const close = () => {
     stopMenuTracking();
+    if (outsideEntry) outsideCommitPickers.delete(outsideEntry);
     list.hidden = true;
     // Keep the search index, but release closed rows. Disposal removes the whole subtree.
     if (!disposed && list.firstChild) list.replaceChildren();
@@ -284,10 +334,13 @@ export function createPicker(label: string, options: readonly PickerOption[], va
     else { directEntry.onInvalid(typedValue); close(); }
   };
   const outsideEntry = directEntry && { root, commitOrClose: commitDirectEntry };
-  if (outsideEntry) registerOutsidePointerCommit(outsideEntry);
   let controller: AbortController | undefined;
+  function stopWaiting() {
+    waitingForFirstUse.delete(input);
+    waitingForFirstUse.delete(clear);
+  }
   function bind() {
-    stopWaiting(root, bind);
+    stopWaiting();
     const mobile = mobileQuery ??= window.matchMedia('(max-width: 700px)');
     controller = new window.AbortController();
     const { signal } = controller;
@@ -339,12 +392,19 @@ export function createPicker(label: string, options: readonly PickerOption[], va
       const scope = root.closest('[data-equipment-fields]');
       const position = mobile.matches && directEntry ? readMobilePosition()
         : scope && !mobile.matches ? desktopMenuPosition(input) : null;
-      if (index >= 0) matches[index].removeAttribute(scope ? 'data-active' : 'aria-selected');
-      index = -1;
-      input.removeAttribute('aria-activedescendant');
+      if (index >= 0) {
+        matches[index].removeAttribute(scope ? 'data-active' : 'aria-selected');
+        index = -1;
+        input.removeAttribute('aria-activedescendant');
+      }
       desktopRows ??= optionRows(list, false, !!scope);
       matches = desktopRows(query);
-      list.hidden = false; input.setAttribute('aria-expanded', 'true');
+      if (list.hidden) {
+        // 只有正在輸入或顯示建議的欄位需要處理點擊外部的事件。
+        if (outsideEntry) outsideCommitPickers.add(outsideEntry);
+        list.hidden = false;
+        input.setAttribute('aria-expanded', 'true');
+      }
       if (position) {
         applyMenuPosition(position);
         if (mobile.matches && repositionMobileSuggestions) setActiveMobileSuggestionsRepositioner(repositionMobileSuggestions);
@@ -355,9 +415,13 @@ export function createPicker(label: string, options: readonly PickerOption[], va
     listen(list, 'mousedown', event => {
       if (event.target instanceof window.Element && event.target.closest('button')) event.preventDefault();
     });
+    function clickedOption(event: MouseEvent, menu: HTMLElement) {
+      const row = event.target instanceof window.Element ? event.target.closest<PickerRow>('button') : null;
+      return row?.parentElement === menu ? options[row.optionIndex] : undefined;
+    }
     listen(list, 'click', event => {
-      const row = event.target instanceof window.Element ? event.target.closest('button') : null;
-      if (row?.parentElement === list) commit(options[Number(row.value)]);
+      const option = clickedOption(event, list);
+      if (option) commit(option);
     });
     const openMobilePicker = () => {
       const dialog = getMobilePickerDialog();
@@ -372,9 +436,8 @@ export function createPicker(label: string, options: readonly PickerOption[], va
       mobilePickerSearch!.value = '';
       const drawMobileOptions = optionRows(menu, true, false);
       menu.onclick = event => {
-        const row = event.target instanceof window.Element ? event.target.closest('button') : null;
-        if (!dialog.open || row?.parentElement !== menu) return;
-        const option = options[Number(row.value)];
+        if (!dialog.open) return;
+        const option = clickedOption(event, menu);
         if (!option) return;
         dialog.close();
         commit(option);
@@ -429,14 +492,17 @@ export function createPicker(label: string, options: readonly PickerOption[], va
           previous?.setAttribute('aria-selected', 'false');
           active.setAttribute('aria-selected', 'true');
         }
+        if (!active.id) active.id = list.id + '-' + active.optionIndex;
         input.setAttribute('aria-activedescendant', active.id);
         active.scrollIntoView?.({ block: 'nearest' });
-      } else if (event.key === 'Enter' && !list.hidden && index >= 0) { event.preventDefault(); commit(options[Number(matches[index].value)]); } else if (event.key === 'Enter' && directEntry) { event.preventDefault(); commitDirectEntry(true); }
+      } else if (event.key === 'Enter' && !list.hidden && index >= 0) { event.preventDefault(); commit(options[matches[index].optionIndex]); } else if (event.key === 'Enter' && directEntry) { event.preventDefault(); commitDirectEntry(true); }
     });
     listen(clear, 'mousedown', event => event.preventDefault());
     listen(clear, 'click', () => { directEntryDirty = false; committed = clearedValue; close(); notifyChange(clearedValue, true); });
   }
-  for (const type of firstUseEvents) root.addEventListener(type, bind, true);
+  installPickerListeners();
+  waitingForFirstUse.set(input, bind);
+  waitingForFirstUse.set(clear, bind);
   pickerHandles.set(root, {
     focusClosed() {
       returningFocus = true;
@@ -456,7 +522,7 @@ export function createPicker(label: string, options: readonly PickerOption[], va
       if (disposed) return;
       disposed = true;
       if (controller) controller.abort();
-      else stopWaiting(root, bind);
+      else stopWaiting();
       if (outsideEntry) outsideCommitPickers.delete(outsideEntry);
       stopMenuTracking();
       clearActiveMobileSuggestionsRepositioner(repositionMobileSuggestions);
@@ -468,5 +534,5 @@ export function createPicker(label: string, options: readonly PickerOption[], va
       pickerHandles.delete(root);
     },
   });
-  control.append(input, list, clear); root.append(caption, control); return root;
+  return root;
 }

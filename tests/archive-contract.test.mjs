@@ -194,6 +194,61 @@ test('empty, unique and repeated dictionaries keep absence, type and exact snaps
   assert.deepEqual(parseProfileBackup(JSON.stringify(wire)), store);
 });
 
+test('匯入只回報實際移除的舊頭部冷卻檔位，同欄位的無效數值仍須拒絕', () => {
+  const field = 'MasterBeast.Head.CustomValue';
+  const read = value => parseLoadoutJson(encodeSingle({ ...instance, values: {
+    'MasterBeast.Head.CustomAttribute': '所有技能冷卻', [field]: value, 'Stage.Adapt': '95',
+  } }), instance, gameData, catalog);
+  for (const roll of ['6.5', 8]) {
+    const result = read(roll);
+    assert.deepEqual(result.clearedFields, [field]);
+    assert.equal(Object.hasOwn(result.state.values, field), false);
+    assert.equal(result.state.values['Stage.Adapt'], '95');
+  }
+  assert.deepEqual(read('').clearedFields, []);
+  assert.throws(() => read('6.51'), /CustomValue/);
+});
+
+test('配置庫查重須區分同值不同欄、不同型別，並保留重複快照的參照', () => {
+  const inputs = [{ 'Stage.Adapt': 5 }, { 'Stage.CritRatePenalty': 5 }, { 'Stage.Adapt': '5' },
+    {}, { 'Stage.CritRatePenalty': 5 }, { 'Stage.Adapt': 5 }];
+  const profiles = inputs.map((values, i) => ({
+    ...library.profiles[0], id: String(i), name: '配置 ' + i, loadout: { ...instance, values }, baseline: null,
+  }));
+  const store = { schemaVersion: 1, activeProfileId: null, profiles };
+  const json = exportProfileBackup(store);
+  assert.deepEqual(JSON.parse(json).profiles.map(p => p.loadout), [0, 1, 2, 3, 1, 0]);
+  assert.deepEqual(parseProfileBackup(json), store);
+});
+
+test('配置庫展開容量按每次引用計算 UTF-8 大小，欄位用量只計一次', async () => {
+  const text = '中文😀';
+  const loadout = { ...instance, values: { 'Stage.Adapt': text } };
+  const store = { ...library, activeProfileId: null, profiles: [{ ...library.profiles[0], loadout, baseline: loadout }] };
+  const exact = Buffer.byteLength(JSON.stringify(loadout)) * 2 + text.length;
+  const file = JSON.parse(encodeLibrary(store));
+  // 縮小測試用上限，避免在每次測試產生數十 MB 的資料。
+  for (const limit of [exact, exact - 1]) {
+    const runtime = await createRuntime({ instrument: false, transformSource(file, source) {
+      return file === 'frontend/loadout-archive-format.ts'
+        ? source.replace(/export const expandedLimit = [^;]+;/, 'export const expandedLimit = ' + limit + ';') : source;
+    } });
+    const archive = await runtime.load('frontend/loadout-archive-format.ts');
+    const { decodeLibrary } = await runtime.load('frontend/loadout-archive.ts');
+    assert.equal(archive.expandedLimit, limit);
+    for (const mode of ['copy', 'for-validation']) {
+      const decode = () => decodeLibrary(file, mode);
+      if (limit === exact) assert.deepEqual(structuredClone(decode()), store);
+      else assert.throws(decode, /還原後的配置資料過大/);
+    }
+    for (const order of ['normalized', 'unsorted']) {
+      const encode = () => archive.encodeLibrary(store, false, order);
+      if (limit === exact) assert.equal(JSON.parse(encode()).snapshots.length, 1);
+      else assert.throws(encode, /配置庫過大/);
+    }
+  }
+});
+
 const corruptions = {
   'unknown ID': f => { f.snapshots[0].values['999999'] = 1; },
   'invalid dictionary reference': f => { f.snapshots[0].values['1'] = [f.strings.length]; },

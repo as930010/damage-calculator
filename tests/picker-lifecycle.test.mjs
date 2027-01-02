@@ -33,6 +33,40 @@ test('未使用的選單只處理已選標籤，首次操作使用最新選項�
   } finally { page.close(); }
 });
 
+test('新增選單共用首次操作監聽，直接清除或貼上也只處理一次', async () => {
+  const page = await pickerPage();
+  try {
+    const { window } = page.dom;
+    const prototype = window.EventTarget.prototype;
+    const original = prototype.addEventListener;
+    const registrations = [];
+    prototype.addEventListener = function (type, handler, options) {
+      if (this === window.document || this instanceof window.HTMLElement) registrations.push(type);
+      return original.call(this, type, handler, options);
+    };
+    let fresh, direct;
+    try {
+      fresh = page.make('未操作');
+      direct = page.api.createPicker('輸入', [], '', () => {}, {
+        sanitize: text => text, resolve: () => null, onInvalid() {}, allowCharacter: c => /[0-9]/.test(c),
+      });
+      window.document.body.append(direct);
+    } finally { prototype.addEventListener = original; }
+    assert.deepEqual(registrations, []);
+    const input = fresh.querySelector('input');
+    assert.notEqual(input.id, page.input.id);
+    assert.equal(fresh.querySelector('label').control, input);
+    assert.equal(window.document.getElementById(input.getAttribute('aria-controls')), fresh.querySelector('[role="listbox"]'));
+    fresh.querySelector('.picker-clear').click();
+    assert.deepEqual(page.commits, ['']);
+    assert.equal(page.input.value, '候選 0');
+    const paste = new window.Event('paste', { cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', { value: { getData: () => 'abc' } });
+    direct.querySelector('input').dispatchEvent(paste);
+    assert.equal(paste.defaultPrevented, true);
+  } finally { page.close(); }
+});
+
 test('desktop selection, search order, Escape and clear retain their behavior', async () => {
   const page = await pickerPage();
   try {
@@ -111,17 +145,21 @@ test('dispose removes registrations and callbacks immediately, is idempotent and
   const page = await pickerPage(false, true);
   try {
     const sibling = page.make('另一欄');
+    assert.deepEqual([...page.api.__registrations()], []);
     page.input.focus(); page.type('v3');
+    assert.deepEqual([...page.api.__registrations()], [true]);
     const oldCandidate = page.list.querySelector('button span');
     page.api.disposePickers(page.root); page.api.disposePickers(page.root);
     assert.equal(page.list.hidden, true);
     oldCandidate.click();
     assert.deepEqual(page.commits, []);
-    assert.deepEqual([...page.api.__registrations()], [true]);
+    assert.deepEqual([...page.api.__registrations()], []);
     page.root.remove(); page.key('Enter'); assert.deepEqual(page.commits, []);
     const input = sibling.querySelector('input'); input.value = 'V4'; input.dispatchEvent(new page.dom.window.Event('input'));
+    assert.deepEqual([...page.api.__registrations()], [true]);
     page.dom.window.document.body.dispatchEvent(new page.dom.window.Event('pointerdown', { bubbles: true }));
     assert.deepEqual(page.commits, ['V4']);
+    assert.deepEqual([...page.api.__registrations()], []);
   } finally { page.close(); }
 });
 
@@ -132,7 +170,13 @@ test('repeated mount/dispose leaves zero registrations and installs only one doc
     const original = page.dom.window.document.addEventListener;
     page.dom.window.document.addEventListener = function (type, ...args) { if (type === 'pointerdown') listeners++; return original.call(this, type, ...args); };
     const container = page.dom.window.document.querySelector('#app');
-    for (let i = 0; i < 20; i++) { page.api.disposePickers(container); container.replaceChildren(); page.make(); }
+    for (let i = 0; i < 20; i++) {
+      page.api.disposePickers(container);
+      container.replaceChildren();
+      const root = page.make();
+      assert.equal(page.api.__registrations().length, 0);
+      root.querySelector('input').focus();
+    }
     assert.equal(listeners, 0); assert.deepEqual([...page.api.__registrations()], [true]);
     assert.equal(page.listenerCount(), 1);
     page.api.disposePickers(container); assert.equal(page.api.__registrations().length, 0);
@@ -168,21 +212,64 @@ test('fixed candidate text is normalized once and identical matches retain candi
   } finally { page.close(); }
 });
 
+test('變更搜尋或可用條件時只增減受影響的選項，同名項目仍按原始代碼選取', async () => {
+  const page = await pickerPage();
+  try {
+    const { window } = page.dom;
+    const choices = ['A', 'AB', 'B', 'AC', 'BC', 'ABC'].map(value => ({ value, label: '同名' }));
+    let blocked;
+    const root = page.api.createPicker('測試代碼', choices, '', value => page.commits.push(value), {
+      sanitize: text => text, resolve: () => null, onInvalid() {}, isAvailable: code => code !== blocked,
+    });
+    window.document.body.append(root);
+    const input = root.querySelector('input');
+    const list = root.querySelector('[role="listbox"]');
+    input.focus();
+    const rows = [...list.children];
+    const changes = new window.MutationObserver(() => {});
+    changes.observe(list, { childList: true });
+    const filter = (query, expected) => {
+      const before = [...list.children];
+      input.value = query;
+      input.dispatchEvent(new window.Event('input'));
+      const after = expected.map(i => rows[i]);
+      assert.deepEqual([...list.children], after);
+      const records = changes.takeRecords();
+      assert.deepEqual(records.flatMap(r => [...r.removedNodes]), before.filter(row => !after.includes(row)));
+      assert.deepEqual(records.flatMap(r => [...r.addedNodes]), after.filter(row => !before.includes(row)));
+    };
+    filter('A', [0, 1, 3, 5]);
+    filter('B', [1, 2, 4, 5]);
+    blocked = 'AB';
+    filter('B', [2, 4, 5]);
+    blocked = undefined;
+    filter('', [0, 1, 2, 3, 4, 5]);
+    filter('C', [3, 4, 5]);
+    changes.disconnect();
+    rows[4].querySelector('span').click();
+    assert.deepEqual(page.commits, ['BC']);
+  } finally { page.close(); }
+});
+
 test('first Up selects the last match and arrow navigation only updates the two affected rows', async () => {
   const page = await pickerPage();
   try {
     page.input.focus();
+    assert.equal(page.list.querySelector('[id]'), null);
     const observer = new page.dom.window.MutationObserver(() => {});
     observer.observe(page.list, { subtree: true, attributes: true, attributeFilter: ['aria-selected'] });
     page.key('ArrowUp');
     const last = page.list.lastElementChild;
+    assert.equal(last.id, page.list.id + '-99');
     assert.equal(page.input.getAttribute('aria-activedescendant'), last.id);
     assert.deepEqual(observer.takeRecords().map(change => change.target), [last]);
     page.key('ArrowDown');
     assert.deepEqual(observer.takeRecords().map(change => change.target), [last, page.list.firstElementChild]);
     assert.equal(page.list.querySelector('[aria-selected="true"]'), page.list.firstElementChild);
     observer.disconnect();
-    page.type('9'); page.key('ArrowUp'); page.key('Enter');
+    page.type('9'); page.key('ArrowUp');
+    assert.equal(page.input.getAttribute('aria-activedescendant'), page.list.id + '-99');
+    page.key('Enter');
     assert.deepEqual(page.commits, ['V99']);
   } finally { page.close(); }
 });

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { canAssignSetCounts, describeIceSearchStatus, generateIceSearchStructures, generateThreeSetStructures, iceFields, isThreeSetIceCandidate, sameDamage, searchIce } from '../../../dist/features/ice-optimizer/frontend/search.js';
 import { resolveRightIceSetEffects } from '../../../dist/calculation/equipment-effects.js';
+import { calculateLoadout } from '../../../dist/calculation/loadout-engine.js';
 import { evaluateLoadout, projectDamage } from '../../../dist/frontend/projection.js';
 import { prepareIceDamage } from '../../../dist/features/ice-optimizer/frontend/candidate-damage.js';
 import { seriesOf, historicalChoices, iceScenario, smallIceScenario, icePairCoverageCounterexample } from './scenarios.mjs';
@@ -51,6 +52,58 @@ test('重用固定配裝來源逐筆等同完整引擎，保留來源順序、�
     assert.equal(prepareIceDamage(game, comparisonInput, effectsFor(first)), null);
     game.parameters.conditionalEffects.pop();
   }
+});
+
+test('冰裝換件後清除舊詞條，往返切換套效與血量條件時保留精確傷害及原始明細', () => {
+  const game = structuredClone(liveData);
+  const { seeds } = generateThreeSetStructures(game, base.values, {}, 120);
+  const first = seeds[0];
+  const item = game.catalogs[weapon.catalogFile].items.find(row => row.id === first.choices[weapon.selectionField]);
+  item.stats = { ...item.stats, strongerPct: 2.5, heatPct: 3.25, critRatePct: 1.3, adaptabilityPct: 6.5 };
+  const other = seeds.find(seed => seed.choices[weapon.selectionField] !== item.id);
+  assert.ok(other);
+  const effectsFor = seed => resolveRightIceSetEffects(game.rightIceSets,
+    right.map(entry => seriesOf(game, seed.choices[entry.selectionField])), seed.seriesIds);
+  for (const bossHealthCondition of [undefined, { enabled: true, comparison: 'below', lowerwear: 'lowerwearB' }]) {
+    const outfit = seed => ({ ...base, lowerwearAlternativeEnabled: true, bossHealthCondition, values: {
+      ...base.values, ...seed.choices,
+      ...Object.fromEntries(game.rightIceSets.selectionFields.map((field, i) => [field, seed.seriesIds[i]])),
+    } });
+    const { comparisonInput, comparisonPreparation } = evaluateLoadout(game, outfit(first), false, true);
+    const original = structuredClone(comparisonPreparation);
+    const score = prepareIceDamage(game, comparisonInput, effectsFor(first), comparisonPreparation);
+    for (const seed of [other, first, ...seeds.filter((_, i) => i % 9 === 0), other, first]) {
+      assert.equal(score(seed.choices, effectsFor(seed)), projectDamage(game, outfit(seed)).result.finalDamage.finalDamage);
+    }
+    assert.deepEqual(comparisonPreparation, original);
+  }
+});
+
+test('冰裝重用職業與機率計算時，仍分別套用雙褲倍率並保留原始配裝', () => {
+  const { seeds } = generateThreeSetStructures(data, base.values, {}, 120);
+  const effects = seed => resolveRightIceSetEffects(data.rightIceSets,
+    right.map(entry => seriesOf(data, seed.choices[entry.selectionField])), seed.seriesIds);
+  const bonuses = {
+    lowerwearA: [{ sourceId: 'test:lowerwearA', stats: { multiplicativeDamagePct: 13 } }],
+    lowerwearB: [{ sourceId: 'test:lowerwearB', stats: { multiplicativeCritDamagePct: 7 } }],
+  };
+  const inputs = seed => {
+    const values = { ...base.values, ...seed.choices };
+    data.rightIceSets.selectionFields.forEach((field, i) => { values[field] = seed.seriesIds[i]; });
+    const { comparisonInput, comparisonPreparation } = evaluateLoadout(data,
+      { ...base, values, lowerwearAlternativeEnabled: true }, false, true, .35, .05);
+    return { input: { ...comparisonInput, lowerwearBonusSources: bonuses }, comparisonPreparation };
+  };
+  const first = seeds[0];
+  const { input, comparisonPreparation } = inputs(first);
+  const fixed = calculateLoadout(input);
+  assert.equal(fixed.lowerwearConfigurations.length, 2);
+  const original = structuredClone(fixed);
+  const score = prepareIceDamage(data, input, effects(first), comparisonPreparation, fixed);
+  for (const seed of [...seeds.filter((_, i) => i % 9 === 0), first]) {
+    assert.equal(score(seed.choices, effects(seed)), calculateLoadout(inputs(seed).input).finalDamage.finalDamage);
+  }
+  assert.deepEqual(fixed, original);
 });
 
 test('共享外部破防環境同時作用於冰裝基準與每個推薦候選', async () => {

@@ -27,9 +27,12 @@ export async function loadTeamDefenseDataRevision(teamUrl: URL): Promise<string>
 }
 
 type References = ReturnType<typeof import('./team-defense-reference.ts').teamDefenseReferences>;
+type TeamModule = typeof import('./team-defense-reference.ts');
+type Catalog = ReturnType<TeamModule['parseCoreCatalog']>;
 export interface TeamDefenseDraft {
   readonly raw: string | null;
   lastImport?: { raw: string; url: string; result: References };
+  pending?: { url: string; dataRevision: string; catalog: Promise<Catalog> };
 }
 
 /** Load the simulator's existing hashed data only when the user requests an import. */
@@ -38,17 +41,32 @@ export async function loadTeamDefenseReferences(source: string | null | TeamDefe
   const draft: TeamDefenseDraft = typeof source === 'string' ? { raw: source } : source;
   const { raw } = draft;
   if (!raw) throw new Error(NO_TEAM);
-  const [{ teamDefenseReferences, parseCoreCatalog }, manifest] = await Promise.all([
-    import('./team-defense-reference.ts'),
-    loadTeamDefenseManifest(teamUrl),
+  // 版本清單到達後就能下載資料，不必等隊伍計算模組載入完畢。
+  const engine = import('./team-defense-reference.ts');
+  const [{ teamDefenseReferences }, input] = await Promise.all([
+    engine, prepareImport(draft, teamUrl, engine, requestedMode),
   ]);
-  const { bundle, paths, dataRevision } = manifest;
+  if (input.cached) return structuredClone(input.cached);
+  const { url, dataRevision, catalog } = input;
+  const result = teamDefenseReferences(raw, catalog, dataRevision, requestedMode);
+  if (url && requestedMode && typeof source !== 'string') draft.lastImport = { raw, url, result: structuredClone(result) };
+  return result;
+}
+
+async function prepareImport(draft: TeamDefenseDraft, teamUrl: URL, engine: Promise<TeamModule>,
+  requestedMode?: 'single' | 'challenge') {
+  const { bundle, paths, dataRevision } = await loadTeamDefenseManifest(teamUrl);
   // 每次都核對線上版本。只沿用這份隊伍最近一次的結果，不留整包職業與裝備資料。
   const url = bundle && new URL(bundle, teamUrl).href;
   const previous = draft.lastImport;
-  if (url && previous?.url === url && previous.raw === raw
+  if (url && previous?.url === url && previous.raw === draft.raw
     && previous.result.dataRevision === dataRevision && previous.result.mode === requestedMode) {
-    return structuredClone(previous.result);
+    return { cached: previous.result };
+  }
+  // 切換引用目標時只共用還在載入的同版本資料。隊伍與目標各自計算。
+  const pending = draft.pending;
+  if (url && pending?.url === url && pending.dataRevision === dataRevision) {
+    return { url, dataRevision, catalog: await pending.catalog };
   }
   async function read(path: string) {
     const result = await fetch(new URL(path, teamUrl), { cache: bundle ? 'force-cache' : 'default' });
@@ -56,9 +74,13 @@ export async function loadTeamDefenseReferences(source: string | null | TeamDefe
     return result.json() as Promise<unknown>;
   }
   const payloads = bundle !== undefined
-    ? await read(bundle) as CoreCatalogPayloads
-    : await readCorePayloads((_, index) => read(paths[index]));
-  const result = teamDefenseReferences(raw, parseCoreCatalog(payloads), dataRevision, requestedMode);
-  if (url && requestedMode && typeof source !== 'string') draft.lastImport = { raw, url, result: structuredClone(result) };
-  return result;
+    ? read(bundle) as Promise<CoreCatalogPayloads>
+    : readCorePayloads((_, index) => read(paths[index]));
+  const catalog = Promise.all([engine, payloads]).then(([module, data]) => module.parseCoreCatalog(data, 'fresh-json'));
+  if (url) draft.pending = { url, dataRevision, catalog };
+  try {
+    return { url, dataRevision, catalog: await catalog };
+  } finally {
+    if (draft.pending?.catalog === catalog) delete draft.pending;
+  }
 }

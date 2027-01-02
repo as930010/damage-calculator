@@ -189,6 +189,26 @@ export interface SpiritRecordEffectDocument {
   traits: readonly SpiritRecordTrait[];
 }
 
+type SpiritClasses = SpiritRecordEffectDocument["classSelectors"]["classes"];
+const spiritClassIndexes = new WeakMap<SpiritClasses, Map<string, SpiritClasses[number]>>();
+
+// 職業清單隨遊戲資料載入。只索引職業代碼，不保存玩家的選擇或計算結果。
+function spiritClassIndex(classes: SpiritClasses) {
+  let index = spiritClassIndexes.get(classes);
+  if (!index) {
+    index = new Map();
+    for (const entry of classes) {
+      const code = entry.classCode.toLocaleLowerCase();
+      // 通常存檔已使用正式代碼。大小寫不同的別名仍指向清單中第一個相符職業。
+      const first = index.get(code) ?? entry;
+      index.set(code, first);
+      index.set(entry.classCode, first);
+    }
+    spiritClassIndexes.set(classes, index);
+  }
+  return index;
+}
+
 /** Resolve branch and trait bonuses for the six selected spirit-record classes. */
 export function resolveSpiritRecordSelections(
   document: SpiritRecordEffectDocument,
@@ -197,16 +217,21 @@ export function resolveSpiritRecordSelections(
   if (selectedClassCodes.length > document.classSelectors.settingKeys.length) {
     throw new RangeError(`賦靈錄最多接受 ${document.classSelectors.settingKeys.length} 個職業選擇。`);
   }
-  const selectedCodes = new Set<string>();
-  return selectedClassCodes.flatMap((classCode) => {
-    if (classCode == null || classCode.trim() === "") return [];
-    const entry = document.classSelectors.classes.find((candidate) => candidate.classCode.toLocaleLowerCase() === classCode.toLocaleLowerCase());
+  const selected: SpiritClasses[number][] = [];
+  const records: string[] = [];
+  let index: ReturnType<typeof spiritClassIndex> | undefined;
+  for (let i = 0; i < selectedClassCodes.length; i++) {
+    const classCode = selectedClassCodes[i];
+    if (classCode == null || classCode.trim() === "") continue;
+    index ??= spiritClassIndex(document.classSelectors.classes);
+    const entry = index.get(classCode) ?? index.get(classCode.toLocaleLowerCase());
     if (!entry) throw new RangeError(`賦靈錄找不到職業「${classCode}」的支線與特性資料。`);
-    const normalizedCode = entry.classCode.toLocaleLowerCase();
-    if (selectedCodes.has(normalizedCode)) throw new RangeError(`賦靈錄不可重複選擇職業「${entry.classCode}」。`);
-    selectedCodes.add(normalizedCode);
-    return [entry.branch, ...entry.traits];
-  });
+    if (selected.includes(entry)) throw new RangeError(`賦靈錄不可重複選擇職業「${entry.classCode}」。`);
+    selected.push(entry);
+    records.push(entry.branch);
+    for (let j = 0; j < entry.traits.length; j++) records.push(entry.traits[j]);
+  }
+  return records;
 }
 
 export interface CircuitBoardRule {
@@ -336,52 +361,78 @@ export function resolveRightIceSetEffects(
   selectedSeriesIds: readonly (string | null | undefined)[] = [],
 ): StatContribution[] {
   const selected = selectedSeriesIds.filter((name): name is string => Boolean(name?.trim()));
+  const counts = new Array<number>(selected.length).fill(0);
+  for (const seriesId of equippedSeriesIds) {
+    if (seriesId == null || seriesId.trim() === "") continue;
+    const index = selected.indexOf(seriesId);
+    if (index >= 0) counts[index]++;
+  }
+  return resolveRightIceSetCounts(document, selected, counts);
+}
+
+function hasDuplicateIds(ids: readonly string[]) {
+  return ids.some((id, index) => ids.indexOf(id) !== index);
+}
+
+/** 件數與選取系列一一對應。冰裝搜尋已統計件數，不必還原為逐件清單再計算。 */
+export function resolveRightIceSetCounts(
+  document: RightIceSetEffectDocument,
+  selected: readonly string[],
+  counts: readonly number[],
+): StatContribution[] {
   if (!Number.isSafeInteger(document.maxSelectedSets) || document.maxSelectedSets < 0) {
     throw new RangeError("右冰套效的可選套數設定無效。");
   }
   if (document.selectionFields.length !== document.maxSelectedSets
-    || new Set(document.selectionFields).size !== document.selectionFields.length) {
+    || hasDuplicateIds(document.selectionFields)) {
     throw new RangeError("右冰套效選擇欄位與可選套數設定不一致。");
   }
   if (selected.length > document.maxSelectedSets) throw new RangeError(`右冰套效最多選擇${document.maxSelectedSets}套。`);
-  if (new Set(selected).size !== selected.length) throw new RangeError("右冰套效不可重複選擇。");
-  const knownSeriesIds = new Set(document.effects.map((effect) => effect.seriesId));
-  for (const name of selected) {
-    if (!knownSeriesIds.has(name)) throw new RangeError(`未知的右冰套效：${name}`);
-  }
-  const selectedIds = new Set(selected);
-  const counts = new Map<string, number>();
-  for (const seriesId of equippedSeriesIds) {
-    if (seriesId == null || seriesId.trim() === "") continue;
-    counts.set(seriesId, (counts.get(seriesId) ?? 0) + 1);
+  if (hasDuplicateIds(selected)) throw new RangeError("右冰套效不可重複選擇。");
+  if (counts.length !== selected.length || counts.some(count => !Number.isSafeInteger(count) || count < 0)) {
+    throw new RangeError("右冰套效件數無效。");
   }
 
-  const selectedBySet = new Map<string, RightIceSetEffect>();
+  // 按目錄中首次符合的順序輸出。較高階只替換原位置，不改變傷害來源順序。
+  // 尚未遇到的系列沒有位置，已知但未啟用的系列記為 -1。
+  const positions = new Array<number | undefined>(selected.length);
+  const selectedBySet: RightIceSetEffect[] = [];
   for (const effect of document.effects) {
+    const index = selected.indexOf(effect.seriesId);
+    if (index >= 0) positions[index] ??= -1;
     if (!effect.active) continue;
     requireNonEmpty(effect.id, "rightIceEffect.id");
     requireNonEmpty(effect.seriesId, "rightIceEffect.seriesId");
-    if (!selectedIds.has(effect.seriesId)) continue;
+    if (index < 0) continue;
     if (!Number.isInteger(effect.requiredPieces.count) || effect.requiredPieces.count < 1) {
       throw new RangeError(`${effect.id}.requiredPieces.count must be a positive integer.`);
     }
-    for (const value of Object.values(effect.stats)) {
-      if (!Number.isFinite(value)) throw new TypeError(`${effect.id} has a non-finite stat.`);
+    if (!effect.stats) throw new TypeError(`${effect.id} has no stats.`);
+    for (const key in effect.stats) {
+      if (Object.hasOwn(effect.stats, key) && !Number.isFinite(effect.stats[key])) {
+        throw new TypeError(`${effect.id} has a non-finite stat.`);
+      }
     }
 
-    const count = counts.get(effect.seriesId) ?? 0;
+    const count = counts[index];
     const eligible = effect.requiredPieces.operator === "exactly"
       ? count === effect.requiredPieces.count
       : count >= effect.requiredPieces.count;
     if (!eligible) continue;
 
-    const previous = selectedBySet.get(effect.seriesId);
-    if (!previous || effect.requiredPieces.count > previous.requiredPieces.count) {
-      selectedBySet.set(effect.seriesId, effect);
+    const position = positions[index]!;
+    if (position < 0) {
+      positions[index] = selectedBySet.length;
+      selectedBySet.push(effect);
+    } else if (effect.requiredPieces.count > selectedBySet[position].requiredPieces.count) {
+      selectedBySet[position] = effect;
     }
   }
+  for (let i = 0; i < selected.length; i++) {
+    if (positions[i] === undefined) throw new RangeError(`未知的右冰套效：${selected[i]}`);
+  }
 
-  return [...selectedBySet.values()].map((effect) => ({
+  return selectedBySet.map((effect) => ({
     sourceId: effect.id,
     stats: effect.stats,
   }));
@@ -430,6 +481,11 @@ export interface CooldownContribution {
 /** Keep nominal cooldown out of the damage stat registry, including mixed passive sources. */
 export function damageContributions(entries: StatContribution[], cooldown?: CooldownContribution[]): StatContribution[] {
   const result: StatContribution[] = [];
+  appendDamageContributions(result, entries, cooldown);
+  return result;
+}
+
+export function appendDamageContributions(result: StatContribution[], entries: readonly StatContribution[], cooldown?: CooldownContribution[]): void {
   for (const entry of entries) {
     if (entry.stats.cooldownReductionPct === undefined) {
       result.push(entry);
@@ -439,35 +495,37 @@ export function damageContributions(entries: StatContribution[], cooldown?: Cool
     if (cooldownReductionPct) cooldown?.push({ sourceId: entry.sourceId, valuePct: cooldownReductionPct });
     if (Object.keys(stats).length) result.push({ ...entry, stats });
   }
-  return result;
 }
 
 /** Resolve resonance selections and their exact multipliers. */
 export function resolveResonanceEffects(
   document: ResonanceEffectDocument,
-    inputValues: Readonly<Record<string, unknown>>,
+  inputValues: Readonly<Record<string, unknown>>,
 ): StatContribution[] {
-  return document.effects.flatMap((effect) => {
-      if (!isResonanceInputField(effect.settingKey)) {
-        throw new RangeError(`${effect.id} 使用了未設定上限的共鳴欄位：${effect.settingKey}`);
-      }
+  const result: StatContribution[] = [];
+  for (const effect of document.effects) {
+    if (!isResonanceInputField(effect.settingKey)) {
+      throw new RangeError(`${effect.id} 使用了未設定上限的共鳴欄位：${effect.settingKey}`);
+    }
     const rawValue = inputValues[effect.settingKey];
-      if (rawValue === undefined || rawValue === null || rawValue === "") return [];
-      if ((typeof rawValue === "number" && !Number.isFinite(rawValue)) || !Number.isFinite(effect.multiplier)) {
+    if (rawValue === undefined || rawValue === null || rawValue === "") continue;
+    if ((typeof rawValue === "number" && !Number.isFinite(rawValue)) || !Number.isFinite(effect.multiplier)) {
       throw new TypeError(`${effect.settingKey} resonance input and multiplier must be finite.`);
     }
-      const points = parseResonancePoints(effect.settingKey, rawValue);
-      if (points === null) throw new RangeError(`${effect.settingKey} 共鳴點數必須是範圍內的非負整數。`);
-      if (points === 0) return [];
-    const stats = Object.fromEntries(
-      Object.entries(effect.stats).map(([key, scalar]) => {
-        requireNonEmpty(key, "statKey");
-        if (!Number.isFinite(scalar)) throw new TypeError(`${effect.id}.${key} must be finite.`);
-          return [key, points * effect.multiplier * scalar];
-      }),
-    );
-    return [{ sourceId: effect.id, stats }];
-  });
+    const points = parseResonancePoints(effect.settingKey, rawValue);
+    if (points === null) throw new RangeError(`${effect.settingKey} 共鳴點數必須是範圍內的非負整數。`);
+    if (points === 0) continue;
+    const factor = points * effect.multiplier;
+    const stats = { ...effect.stats };
+    for (const key in stats) {
+      if (!Object.hasOwn(stats, key)) continue;
+      requireNonEmpty(key, "statKey");
+      if (!Number.isFinite(stats[key])) throw new TypeError(`${effect.id}.${key} must be finite.`);
+      stats[key] = factor * stats[key];
+    }
+    result.push({ sourceId: effect.id, stats });
+  }
+  return result;
 }
 
 /** Apply all raid set tiers whose minimum piece-count conditions are met. */
@@ -476,14 +534,20 @@ export function resolveRaidSetEffects(
   equippedItemIds: readonly (string | null | undefined)[],
   weaponId: string = defaultWeapon,
 ): StatContribution[] {
-  const itemIds = new Set([...equippedItemIds, weaponId]);
   const result: StatContribution[] = [];
   for (const set of document.sets) {
     requireNonEmpty(set.id, "raidSet.id");
     if (!Number.isInteger(set.implicitPieces) || set.implicitPieces < 0) {
       throw new RangeError(`${set.id}.implicitPieces must be a non-negative integer.`);
     }
-    const matchedItems = set.memberGroups.filter(group => group.some(id => itemIds.has(id))).length;
+    let matchedItems = 0;
+    for (const group of set.memberGroups) {
+      for (const id of group) {
+        if (id !== weaponId && !equippedItemIds.includes(id)) continue;
+        matchedItems++;
+        break;
+      }
+    }
     const pieceCount = Math.min(set.pieceCountCap, set.implicitPieces + matchedItems);
     for (const tier of set.tiers) {
       if (!Number.isInteger(tier.requiredPieces) || tier.requiredPieces < 1) {
@@ -511,8 +575,8 @@ export function resolveAtmaSetEffects(
   if (!element) return [];
   const result: StatContribution[] = [];
   for (const rule of document.rules) {
-    const elements = Array.isArray(rule.when.element) ? rule.when.element : [rule.when.element];
-    if (!elements.includes(element)) continue;
+    const allowed = rule.when.element;
+    if (typeof allowed === "string" ? allowed !== element : !allowed.includes(element)) continue;
     const stats = rule.statsByColor
       ? color == null ? undefined : rule.statsByColor[color]
       : rule.stats;
@@ -546,6 +610,20 @@ export function mirrorStatKey(document: MasterBeastEffectDocument, attribute: st
   return key;
 }
 
+export function appendBeastMirror(result: StatContribution[], document: MasterBeastEffectDocument,
+  position: number, attribute: MasterBeastManualValue["attribute"], value: MasterBeastManualValue["value"]): void {
+  if (!attribute || value == null) return;
+  const key = mirrorStatKey(document, attribute, value);
+  if (key) result.push({ sourceId: "master-beast:mirror:" + position, stats: { [key]: value * 100 } });
+}
+
+function beastOption(document: MasterBeastEffectDocument, category: MasterBeastOption["category"], name: string) {
+  for (const option of document.options) {
+    if (option.category === category && option.name === name) return option;
+  }
+  throw new RangeError("Unknown 大師聖獸 " + category + " option: " + name);
+}
+
 /** Resolve lookup options and typed values used by 大師聖獸 overall potential. */
 export function resolveMasterBeastEffects(
   document: MasterBeastEffectDocument,
@@ -562,21 +640,25 @@ export function resolveMasterBeastEffects(
   if (skill?.statKey && skillValue !== undefined) {
     result.push({ sourceId: beastArmorSkillSourceId, stats: { [skill.statKey]: skillValue } });
   }
-  const addOption = (category: MasterBeastOption["category"], name: string | null | undefined, sourceId: string) => {
-    if (name == null || name.trim() === "") return;
-    const option = document.options.find((candidate) => candidate.category === category && candidate.name === name);
-    if (!option) throw new RangeError("Unknown 大師聖獸 " + category + " option: " + name);
-    result.push({ sourceId, stats: option.stats });
-  };
   if (selection.overallOption?.trim()) {
-    const overallOption = document.options.find(candidate => candidate.category === "overall" && candidate.name === selection.overallOption);
-    if (!overallOption) throw new RangeError("Unknown 大師聖獸 overall option: " + selection.overallOption);
-    for (const [statKey, value] of Object.entries(overallOption.stats)) {
-      result.push({ sourceId: `master-beast-potential:${statKey}`, stats: { [statKey]: value } });
+    const { stats } = beastOption(document, "overall", selection.overallOption);
+    for (const statKey in stats) {
+      if (!Object.hasOwn(stats, statKey)) continue;
+      result.push({ sourceId: `master-beast-potential:${statKey}`, stats: { [statKey]: stats[statKey] } });
     }
   }
-  (selection.headOptions ?? []).forEach((name, index) => addOption("head", name, "master-beast:head:" + (index + 1)));
-  (selection.ringOptions ?? []).forEach((name, index) => addOption("ring", name, "master-beast:ring:" + (index + 1)));
+  const addOptions = (category: "head" | "ring", names: MasterBeastSelection["headOptions"]) => {
+    if (!names) return;
+    let option: MasterBeastOption | undefined;
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i];
+      if (!name?.trim()) continue;
+      if (!option || option.name !== name) option = beastOption(document, category, name);
+      result.push({ sourceId: `master-beast:${category}:${i + 1}`, stats: option.stats });
+    }
+  };
+  addOptions("head", selection.headOptions);
+  addOptions("ring", selection.ringOptions);
 
   const addManual = (entry: MasterBeastManualValue | undefined, sourceId: string) => {
     if (!entry || entry.attribute == null || entry.attribute.trim() === "" || entry.value == null) return;
@@ -595,14 +677,31 @@ export function resolveMasterBeastEffects(
   };
   addManual(selection.headManual, "master-beast:head-manual");
   addManual(selection.necklaceManual, "master-beast:necklace-manual");
-  (selection.ringManual ?? []).forEach((entry, index) => addManual(entry, "master-beast:ring-manual:" + (index + 1)));
-  (selection.mirrorManual ?? []).forEach(({ attribute, value }, index) => {
-    if (!attribute || value == null) return;
-    const key = mirrorStatKey(document, attribute, value);
-    if (key) result.push({ sourceId: "master-beast:mirror:" + (index + 1), stats: { [key]: value * 100 } });
+  selection.ringManual?.forEach((entry, index) => addManual(entry, "master-beast:ring-manual:" + (index + 1)));
+  selection.mirrorManual?.forEach(({ attribute, value }, index) => {
+    appendBeastMirror(result, document, index + 1, attribute, value);
   });
   return result;
 }
+
+// 只為規則表中的名稱建立對照。外部傳入不同大小寫的名稱時仍依原規則比對。
+function prepareSpiritRules(document: SpiritRecordEffectDocument) {
+  const names = new Map<string, number>();
+  let size = 0;
+  const keyFor = (name: string) => {
+    const normalized = name.toLocaleLowerCase();
+    const key = names.get(normalized) ?? size++;
+    names.set(normalized, key);
+    names.set(name, key);
+    return key;
+  };
+  const branches = document.branchBonuses.map(bonus => ({
+    bonus, key: keyFor(bonus.name), members: new Set(bonus.eligibleClasses.map(code => code.toLocaleLowerCase())),
+  }));
+  const traits = document.traits.map(trait => ({ trait, key: keyFor(trait.name) }));
+  return { names, size, branches, traits, branchRules: document.branchBonuses, traitRules: document.traits };
+}
+const spiritRules = new WeakMap<SpiritRecordEffectDocument, ReturnType<typeof prepareSpiritRules>>();
 
 /** Resolve fixed maxed values, class branch bonuses, and counted spirit traits. */
 export function resolveSpiritRecordEffects(
@@ -612,27 +711,38 @@ export function resolveSpiritRecordEffects(
   selectedRecords: readonly (string | null | undefined)[],
 ): StatContribution[] {
   requireNonEmpty(classCode, "classCode");
-  const normalizedCode = classCode.toLocaleLowerCase();
-  const names = selectedRecords.filter((name): name is string => Boolean(name?.trim()));
-  const countOf = (name: string) =>
-    names.filter((selected) => selected.toLocaleLowerCase() === name.toLocaleLowerCase()).length;
   const contributions: StatContribution[] = [
     { sourceId: "spirit-record:default-maxed", stats: document.defaultMaxedStats },
   ];
+  // 支線與特性共用同一份次數表，輸出仍按規則順序排列。
+  if (!selectedRecords.length) return contributions;
+  let rules = spiritRules.get(document);
+  if (!rules || rules.branchRules !== document.branchBonuses || rules.traitRules !== document.traits) {
+    rules = prepareSpiritRules(document);
+    spiritRules.set(document, rules);
+  }
+  const counts = new Array<number>(rules.size).fill(0);
+  for (let i = 0; i < selectedRecords.length; i++) {
+    const name = selectedRecords[i];
+    if (!name?.trim()) continue;
+    const key = rules.names.get(name) ?? rules.names.get(name.toLocaleLowerCase());
+    if (key !== undefined) counts[key]++;
+  }
+  const normalizedCode = classCode.toLocaleLowerCase();
 
-  for (const bonus of document.branchBonuses) {
-    if (!bonus.eligibleClasses.some((eligible) => eligible.toLocaleLowerCase() === normalizedCode)) continue;
-    const count = countOf(bonus.name);
-    if (count === 0) continue;
+  for (const { bonus, key, members } of rules.branches) {
+    if (!members.has(normalizedCode)) continue;
+    const count = counts[key];
+    if (!count) continue;
     const threshold = bonus.thresholds.find((candidate) => count >= candidate.minimumCount);
     const value = threshold?.value ?? (bonus.otherwiseValue === "count" ? count : bonus.otherwiseValue);
     contributions.push({ sourceId: "spirit-record:branch:" + bonus.name, stats: { [bonus.statKey]: value } });
   }
 
-  for (const trait of document.traits) {
+  for (const { trait, key } of rules.traits) {
     if (trait.attackType && trait.attackType !== attackType) continue;
-    const count = countOf(trait.name);
-    if (count === 0) continue;
+    const count = counts[key];
+    if (!count) continue;
     const match = trait.countValues.find((candidate) =>
       candidate.count !== undefined ? count === candidate.count : count >= (candidate.minimumCount ?? Infinity),
     );
@@ -680,23 +790,39 @@ export function resolveCircuitBoardEffects(
   });
 }
 
+// 同一件裝備可能選到多次相同的鑑定。查找只限本部位的選項，每個欄位仍各有來源。
+function appraisalOption<T extends { id: string }>(options: readonly T[], id: string) {
+  for (let i = 0; i < options.length; i++) {
+    if (options[i].id === id) return options[i];
+  }
+}
+
+/** 配裝直接讀欄位，獨立試算讀已選代碼，兩者共用相同的條數檢查與來源順序。 */
+export function appendArmorAppraisals<T>(
+  target: StatContribution[], document: ArmorAppraisalDocument, slotId: string,
+  inputs: readonly T[], read: (input: T) => string | null | undefined,
+) {
+  if (inputs.length > 3) throw new RangeError(slotId + " supports at most three appraisal options.");
+  let option: ArmorAppraisalOption | undefined;
+  for (let i = 0; i < inputs.length; i++) {
+    const id = read(inputs[i]);
+    if (!id?.trim()) continue;
+    if (option?.id !== id) option = appraisalOption(document.options, id);
+    if (!option) throw new RangeError("Unknown armor appraisal option: " + id);
+    target.push({ sourceId: "armor-appraisal:" + slotId + ":" + (i + 1), stats: option.stats });
+  }
+}
+
 /** Resolve up to three independent appraisal options on each armor slot. */
 export function resolveArmorAppraisals(
   document: ArmorAppraisalDocument,
   input: ArmorAppraisalInput,
 ): ArmorAppraisalContribution[] {
   return document.slots.map((slot) => {
-    if (slot.enabledBy && !input.enabledInputs?.[slot.enabledBy]) {
-      return { slot: slot.id, wearSet: slot.wearSet, contributions: [] };
+    const contributions: StatContribution[] = [];
+    if (!slot.enabledBy || input.enabledInputs?.[slot.enabledBy]) {
+      appendArmorAppraisals(contributions, document, slot.id, input.optionsBySlot[slot.id] ?? [], id => id);
     }
-    const selected = input.optionsBySlot[slot.id] ?? [];
-    if (selected.length > 3) throw new RangeError(slot.id + " supports at most three appraisal options.");
-    const contributions = selected.flatMap((name, index) => {
-      if (name == null || name.trim() === "") return [];
-      const option = document.options.find((candidate) => candidate.id === name);
-      if (!option) throw new RangeError("Unknown armor appraisal option: " + name);
-      return [{ sourceId: "armor-appraisal:" + slot.id + ":" + (index + 1), stats: option.stats }];
-    });
     return { slot: slot.id, wearSet: slot.wearSet, contributions };
   });
 }
@@ -718,6 +844,23 @@ export function resolveNamedStatOption(
   return checkedContribution(option, sourceId);
 }
 
+/** 只讀本件飾品可用的鑑定欄，專屬選項優先於部位通用選項。 */
+export function appendAccessoryAppraisals(
+  target: StatContribution[], group: AccessoryEffectGroup, equipmentId: string | null | undefined,
+  read: (field: string) => string | null | undefined, count = group.inputFields.length,
+) {
+  const options = equipmentId ? group.optionsByEquipmentId?.[equipmentId] ?? group.options : group.options;
+  let option: AccessoryEffectOption | undefined;
+  for (let i = 0; i < count; i++) {
+    const fieldId = group.inputFields[i];
+    const selectedId = read(fieldId);
+    if (!selectedId?.trim()) continue;
+    if (option?.id !== selectedId) option = appraisalOption(options, selectedId);
+    if (!option) throw new RangeError(`${group.label}「${selectedId}」沒有對應的計算資料。`);
+    target.push({ sourceId: `accessory-effect:${group.id}:${fieldId}`, stats: option.stats });
+  }
+}
+
 /** Resolve accessory special-effect options using each group's configured multiplier. */
 export function resolveAccessoryEffectOptions(
   document: AccessoryEffectDocument,
@@ -725,16 +868,9 @@ export function resolveAccessoryEffectOptions(
   equipmentIds: Readonly<Record<string, string | null | undefined>> = {},
 ): StatContribution[] {
   const result: StatContribution[] = [];
+  const read = (field: string) => selections[field];
   for (const group of document.groups) {
-    for (const fieldId of group.inputFields) {
-      const selectedId = selections[fieldId];
-      if (selectedId == null || selectedId.trim() === "") continue;
-      const equipmentId = equipmentIds[group.selectionField];
-      const options = equipmentId ? group.optionsByEquipmentId?.[equipmentId] ?? group.options : group.options;
-      const option = options.find((candidate) => candidate.id === selectedId);
-      if (!option) throw new RangeError(`${group.label}「${selectedId}」沒有對應的計算資料。`);
-      result.push({ sourceId: `accessory-effect:${group.id}:${fieldId}`, stats: option.stats });
-    }
+    appendAccessoryAppraisals(result, group, equipmentIds[group.selectionField], read);
   }
   return result;
 }

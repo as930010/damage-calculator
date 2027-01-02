@@ -123,10 +123,11 @@ export function resolveClassId(
   document: ClassCombatEffectsDocument,
   requestedClassId: string,
 ): string {
-  const visited = new Set<string>();
+  let visited: Set<string> | undefined;
   let current = requestedClassId;
 
   while (document.classCodeAliases?.[current]) {
+    visited ??= new Set<string>();
     if (visited.has(current)) {
       throw new Error(`Class code alias cycle detected at ${current}.`);
     }
@@ -150,8 +151,21 @@ export function getClassEffects(
   attribute: CombatAttribute,
 ): readonly ResolvedPercentEffect[] {
   const classId = resolveClassId(document, requestedClassId);
-  return document.classes[classId][attribute].map((effect) => ({
-    ...effect,
-    sourceId: `${classId}:${attribute}:${effect.id}`,
-  }));
+  return profileEffects(document.classes[classId], classId, attribute);
+}
+
+/** 同一職業的致命與極大化共用已確認的代碼及被動資料。 */
+export function profileEffects(profile: ClassCombatEffectProfile, classId: string, attribute: CombatAttribute,
+  other?: readonly ResolvedPercentEffect[]): ResolvedPercentEffect[] {
+  const effects = profile[attribute];
+  const result = new Array<ResolvedPercentEffect>(effects.length + (other?.length ?? 0));
+  for (let i = 0; i < effects.length; i++) {
+    const effect = effects[i];
+    result[i] = { ...effect, sourceId: `${classId}:${attribute}:${effect.id}` };
+  }
+  // 職業效果在前，裝備和額外效果在後。只寫入本次計算的清單。
+  if (other) {
+    for (let i = 0; i < other.length; i++) result[effects.length + i] = other[i];
+  }
+  return result;
 }

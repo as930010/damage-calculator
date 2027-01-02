@@ -99,6 +99,7 @@ function openSlot(doc, slot) {
   assert.ok(button, slot);
   button.click();
   if (slot === gameData.layout.slots.find(s => s.weapon).id) openInspectorSection(doc, '武器鑑定');
+  if (doc.querySelector('#inspector [data-innerwear-type="百億"][aria-pressed="true"]')) openInspectorSection(doc, '鑑定');
   for (const node of doc.querySelectorAll('#inspector [data-field-id]')) assert.ok(isFieldId(node.dataset.fieldId),slot + ': unregistered Picker ' + node.dataset.fieldId);
 }
 function inputFor(doc,field,data) {
