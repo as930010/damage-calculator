@@ -1,6 +1,6 @@
 import { headCooldownStoneAttribute, headCooldownStoneRolls } from '../calculation/equipment-effects.ts';
 import { RESONANCE_INPUT_MAX_POINTS } from '../calculation/resonance-input.ts';
-import { cooldownDescription } from './right-ice-cooldown.ts';
+import { cooldownDescription, createRightIceReader } from './right-ice-cooldown.ts';
 import { catalogIdentity, catalogLabel, assertCatalogSelections, rightIceDisplayGroup } from './catalog-identity.ts';
 import { ProfileDraft } from './profile-draft.ts';
 import { mountProfileManager } from './loadout-profiles-ui.ts';
@@ -62,7 +62,7 @@ async function start() {
   const battleDefense = createBattleDefenseStore(window);
   const evaluateLoadout = (game: typeof data, loadout: LoadoutState, rates = true, input = false, reuseEquipment = false) =>
     evaluateLoadoutBase(game, loadout, rates, input, battleDefense.rate, battleDefense.defenseIgnoreAdditive,
-      reuseEquipment ? battleSource : undefined);
+      reuseEquipment ? battleSource : undefined, input ? readIce : undefined);
   const projectDamage = (game: typeof data, loadout: LoadoutState) => projectDamageBase(game, loadout, battleDefense.rate, battleDefense.defenseIgnoreAdditive);
   // This page loads GameData once. Controls/import/history change state, never this data.
   // A future in-session data/parameter refresh must replace this revision token.
@@ -79,6 +79,7 @@ async function start() {
   if (!initialState) throw Error('範例配裝格式無效。');
   const state = sampleMode ? upgradeCatalogState(initialState, 'in-place') : initialState;
   const identity = catalogIdentity(data);
+  const readIce = createRightIceReader(data);
   const skillPreferencesKey = 'damage-calculator.class-skill-version-preferences.v1';
   const skillPreferences = (() => {
     if (!sampleMode) {
@@ -187,7 +188,6 @@ async function start() {
   let selectedBeastSlotId: typeof beastAccessorySlots[number]['id'] | null = null;
   const app = document.querySelector<HTMLElement>('#app')!;
   const workbench = document.querySelector<HTMLTemplateElement>('#workbench-template')!.content;
-  workbench.getElementById('right-ice-limit')!.textContent = `最多選擇 ${data.rightIceSets.maxSelectedSets} 套`;
   app.replaceChildren(workbench);
   const disclosurePreferences = createDisclosurePreferences(document);
   const comparisonLabel = document.getElementById('comparison-label')!;
@@ -564,11 +564,11 @@ async function start() {
   const syncGlobalInputs = deferredEditor(globalFields.closest('details')!, renderGlobalInputs, clearGlobalInputs);
   const syncWeaponStones = deferredEditor(stoneFields.closest('details')!, renderWeaponMagicStones,
     () => releaseFields(stoneFields, stoneBindings));
-  const rightIceInputs = [...rightIceFields, ...data.rightIceSets.selectionFields];
-  const displayedIceInputs: string[] = [];
-  const refreshRightIceSelectors = () => {
-    if (rightIceInputs.some((id, i) => displayedIceInputs[i] !== val(id))) renderRightIceSetSelectors();
-  };
+  let displayedIce: ReturnType<typeof readIce> | undefined;
+  function refreshRightIceSelectors() {
+    const ice = readIce(state.values);
+    if (displayedIce !== ice) renderRightIceSetSelectors(ice);
+  }
   // Imports are already persisted. Preserve the first edit's normalization even
   // if the user edits a stage field before opening any equipment controls.
   let importedEquipment = false;
@@ -689,14 +689,6 @@ async function start() {
     if (isUnrelatedEffectValue(fieldId, state.values, catalogIndex)) updatePicker(picker, '0', true);
     return picker;
   };
-  function getEquippedRightIceSetCounts() {
-    const counts = new Map<string, number>();
-    for (const { selectionField } of identity.rightIceSelections) {
-      const seriesId = identity.itemForField(selectionField, val(selectionField))?.seriesId;
-      if (seriesId) counts.set(seriesId, (counts.get(seriesId) ?? 0) + 1);
-    }
-    return counts;
-  }
   const rightIcePickers: HTMLElement[] = [];
   function buildRightIceOptions() {
     const bySeries = new Map<string, Map<string, number>>();
@@ -717,19 +709,19 @@ async function start() {
       });
   }
   const rightIceOptions = buildRightIceOptions();
-  function renderRightIceSetSelectors() {
+  function renderRightIceSetSelectors(ice: ReturnType<typeof readIce>) {
     const root = document.getElementById('right-ice-set-selectors');
     if (!root) return;
-    rightIceInputs.forEach((id, i) => { displayedIceInputs[i] = val(id); });
+    displayedIce = ice;
     const fields = data.rightIceSets.selectionFields;
-    const equippedCounts = getEquippedRightIceSetCounts();
+    const equippedCounts = ice.gear.counts;
     const options = rightIceOptions.map(option => {
       const count = equippedCounts.get(option.value);
       if (!count) return option;
       const detail = `目前選擇 ${count} 件` + (option.detail ? ' · ' + option.detail : '');
       return { ...option, detail };
     }).sort((a, b) => (equippedCounts.get(b.value) ?? 0) - (equippedCounts.get(a.value) ?? 0));
-    const selectedNames = fields.map(val);
+    const selectedNames = ice.selected;
     const selections = selectedNames.filter(Boolean);
     const used = new Set(selections);
     fields.forEach((fieldId, index) => {
@@ -741,7 +733,7 @@ async function start() {
           if (val(fieldId) === value) return;
           state.values[fieldId] = value;
           update({ fieldId });
-          renderRightIceSetSelectors();
+          refreshRightIceSelectors();
         });
         picker.dataset.fieldId = fieldId;
         picker.classList.add('right-ice-set-picker', `right-ice-effect-${index + 1}`);
@@ -1125,7 +1117,6 @@ async function start() {
     }
     portraitSection.append(portraitHeading, portraitNote, portraitGrid);
     general.append(portraitSection);
-    field(general, '百億/內布隆套效', data.colorSetEffects.settingKey, options(catalogIndex.resolveFieldChoices(data.colorSetEffects.settingKey, state.values) as readonly string[]));
     const atma = group('亞特瑪');
     field(atma, '亞特瑪屬性', 'Atma.Element', options(catalogIndex.resolveFieldChoices('Atma.Element', state.values) as readonly string[]));
     field(atma, '亞特瑪顏色', 'Atma.Color', options(catalogIndex.resolveFieldChoices('Atma.Color', state.values) as readonly string[]));
@@ -1218,6 +1209,7 @@ async function start() {
   }
   let masterColorPicker: HTMLElement | undefined;
   let masterPotentialPicker: HTMLElement | undefined;
+  let armorSetPicker: HTMLElement;
   function renderMasterBeastColorSelector() {
     const root = document.querySelector<HTMLElement>('#master-beast-controls')!;
     displayedColor = state.masterBeastSpiritStoneColor;
@@ -1236,8 +1228,9 @@ async function start() {
       value => { state.masterBeastSpiritStoneColor = value as LoadoutState['masterBeastSpiritStoneColor']; update(); },
     );
     inputs.append(masterColorPicker);
-    field(inputs, '聖獸潛力', 'MasterBeast.OverallPotential', options(catalogIndex.resolveFieldChoices('MasterBeast.OverallPotential', state.values) as readonly string[]));
-    masterPotentialPicker = inputs.lastElementChild as HTMLElement;
+    masterPotentialPicker = field(inputs, '聖獸潛力', 'MasterBeast.OverallPotential', options(catalogIndex.resolveFieldChoices('MasterBeast.OverallPotential', state.values) as readonly string[]));
+    const setKey = data.colorSetEffects.settingKey;
+    armorSetPicker = field(inputs, '百億/內布隆套效', setKey, options(catalogIndex.resolveFieldChoices(setKey, state.values) as readonly string[]));
   }
   function renderTitleInput() {
     const root = document.querySelector<HTMLElement>('#title-input')!;
@@ -1900,7 +1893,7 @@ async function start() {
     renderedHtml.delete(statsTarget);
   }
   function showCards(current: Evaluation) {
-    renderResultCards ??= createResultCardsView(data, visibleNumberFormatter, catalogIndex.classById, calculationIssue);
+    renderResultCards ??= createResultCardsView(data, visibleNumberFormatter, catalogIndex.classById, calculationIssue, readIce);
     cardContents.clear();
     syncCards(renderResultCards(state, baseline, current, cardReference, cardContents, cardList));
   }
@@ -2213,7 +2206,8 @@ async function start() {
     let refreshInspector = false;
     const restore = (id: string) => {
       if (id.startsWith('Stage.')) return;
-      if (globalBindings.has(id)) globalBindings.get(id)?.();
+      if (id === data.colorSetEffects.settingKey) updatePicker(armorSetPicker, val(id), true);
+      else if (globalBindings.has(id)) globalBindings.get(id)?.();
       else if (stoneBindings.has(id)) stoneBindings.get(id)?.();
       else if (inspectorPickers.has(id)) updatePicker(inspectorPickers.get(id)!, val(id), true);
       else refreshInspector = true;
@@ -2373,7 +2367,7 @@ async function start() {
   });
   refreshHistoryControls();
   refreshSlots(); renderInspector(); renderTitleInput(); renderBeastAccessories(); renderMasterBeastColorSelector();
-  syncGlobalInputs(); syncWeaponStones(); renderRightIceSetSelectors();
+  syncGlobalInputs(); syncWeaponStones(); refreshRightIceSelectors();
   // 先恢復整區偏好，屬性卡片由首次繪製時自行套用，收合時不建立。
   disclosurePreferences.restore(document);
   renderResults(); refreshHistoryControls();

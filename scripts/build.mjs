@@ -141,11 +141,15 @@ const scoreHtml = Buffer.from(preloadStartup(scoreTemplate
 optimized.files.set('transformation-score/index.html', scoreHtml);
 
 const beneficiaryScript = entries['beneficiary-defense'];
-const beneficiaryLinks = preloadLinks(optimized.manifest.js, beneficiaryScript, [gameDataPath], '../');
+const { js, transfer } = optimized.manifest;
+const beneficiaryLinks = preloadLinks(js, beneficiaryScript, [gameDataPath], '../');
+const validationLinks = preloadLinks(js, transfer, [], '../').hints.filter(link => !beneficiaryLinks.hints.includes(link));
 const buffPage = 'buff-simulator/index.html';
 optimized.files.set(buffPage, Buffer.from(optimized.files.get(buffPage).toString().replace('</head>',
   `<meta name="beneficiary-defense-url" content="../${beneficiaryScript}"><meta name="beneficiary-data-url" content="../${gameDataPath}">`
-  + `<template id="beneficiary-preloads">${beneficiaryLinks.hints.join('')}${beneficiaryLinks.dataHints.join('')}</template></head>`)));
+  + `<meta name="loadout-transfer-url" content="../${transfer}">`
+  + `<template id="beneficiary-preloads">${beneficiaryLinks.hints.join('')}${beneficiaryLinks.dataHints.join('')}</template>`
+  + `<template id="beneficiary-validation-preloads">${validationLinks.join('')}</template></head>`)));
 
 shareSimulatorCss(optimized);
 preparePageResources(optimized);

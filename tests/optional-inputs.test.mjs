@@ -5,6 +5,44 @@ import { createRuntime } from './loadout-evaluation-harness.mjs';
 import { openInspectorSection, openStatCards, publishedData as gameData, publishedPage as uiPage, stateA, workloadActions } from './ui-update-harness.mjs';
 import { upgradeCatalogState } from '../dist/frontend/legacy-catalog.js';
 
+test('首頁共用右冰套效，改武器不重算，換裝、清除及重載型錄後更新冷卻', async t => {
+  const page = await uiPage(stateA, null, {
+    transformSource(file, source) {
+      return file === 'calculation/equipment-effects.ts'
+        ? source.replace(/(function resolveRightIceSetCounts\([^{]+\{)/, "$1\n__count('iceEffects');")
+        : source;
+    },
+  });
+  t.after(() => page.close());
+  const { runtime } = page;
+  openStatCards(page, 'stat:cooldownReductionPct');
+  assert.equal(runtime.counts.iceEffects, 1);
+  await workloadActions.equipment(page);
+  assert.equal(runtime.counts.iceEffects, 1);
+  page.dom.window.document.querySelector('#right-ice-set-selectors .picker-clear').click();
+  assert.equal(runtime.counts.iceEffects, 2);
+
+  const { createRightIceReader, rightIceCooldown } = await runtime.load('frontend/right-ice-cooldown.ts');
+  const { resetCatalogIdentity } = await runtime.load('frontend/catalog-identity.ts');
+  const data = structuredClone(gameData);
+  const read = createRightIceReader(data);
+  const values = upgradeCatalogState(structuredClone(stateA)).values;
+  const [first, second] = data.rightIceSets.selectionFields;
+  const original = read(values);
+  values[first] = values[second];
+  assert.throws(() => read(values).resolved, /不可重複/);
+  values[first] = '';
+  assert.equal(read(values).gear, original.gear);
+  values['Right.Ice.Arm'] = 'right-ice-67c0ec54a812';
+  const changed = read(values);
+  assert.notEqual(changed.gear, original.gear);
+  assert.equal(changed.cooldown.total, rightIceCooldown(data, values));
+  const arm = data.catalogs['equipment/right-ice.json'].items.find(item => item.id === values['Right.Ice.Arm']);
+  arm.cooldownReductionPct += 1;
+  resetCatalogIdentity(data);
+  assert.equal(read(values).cooldown.total, changed.cooldown.total + 1);
+});
+
 test('屬性卡依閱讀順序排列，冷卻減少可在武器待補時獨立比較', async () => {
   const baseline = upgradeCatalogState(structuredClone(stateA));
   const state = structuredClone(baseline);

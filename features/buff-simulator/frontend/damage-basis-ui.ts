@@ -9,14 +9,18 @@ interface CalculatorBridge {
 }
 
 let bridgeRequest: Promise<{ bridge: CalculatorBridge; dataUrl: string }> | undefined;
+function preloadCalculator(id: string) {
+  const links = document.querySelector<HTMLTemplateElement>('#' + id)?.content;
+  if (links?.childElementCount) document.head.append(links);
+}
+
 export async function loadCalculatorBridge() {
   if (bridgeRequest) return bridgeRequest;
   const moduleUrl = document.querySelector<HTMLMetaElement>('meta[name="beneficiary-defense-url"]')?.content;
   const dataUrl = document.querySelector<HTMLMetaElement>('meta[name="beneficiary-data-url"]')?.content;
   if (!moduleUrl || !dataUrl) return;
   // Moving the fragment consumes it once, even if both callers start together.
-  const links = document.querySelector<HTMLTemplateElement>('#beneficiary-preloads')?.content;
-  if (links?.childElementCount) document.head.append(links);
+  preloadCalculator('beneficiary-preloads');
   const url = new URL(dataUrl, document.baseURI).href;
   bridgeRequest = import(new URL(moduleUrl, document.baseURI).href)
     .then((bridge: CalculatorBridge) => ({ bridge, dataUrl: url }));
@@ -120,6 +124,8 @@ export function mountDamageBasis(root: HTMLElement, initial: DamageBase, save: (
       const raw = readCommittedDraft(storage);
       if (raw === undefined) throw Error('首頁正在切換配置，請稍後再引用。');
       if (!raw) throw Error('找不到已保存的工作草稿。');
+      // 手動引用時並行下載驗證程式，不必等自動破防引用完成。
+      preloadCalculator('beneficiary-validation-preloads');
       const calculator = await loadCalculatorBridge();
       if (revision !== modeRevision || !root.isConnected) return;
       if (!calculator) throw Error('此建置無法引用傷害計算機配裝。');

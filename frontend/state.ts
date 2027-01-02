@@ -3,7 +3,7 @@ import { headCooldownStoneAttribute, headCooldownStoneRolls, type CircuitBoardRu
 import { legacyCatalogId, upgradeCatalogState } from './legacy-catalog.ts';
 import { beastSkills, invalidBeastSkillFields } from '../calculation/beast-armor-skill.ts';
 import { beastFields } from './beast-accessory-fields.ts';
-import { isFieldId } from "./field-lookup.ts";
+import { codeForFieldId, isFieldId } from "./field-lookup.ts";
 import type { CatalogIndex } from './catalog-index.ts';
 import { normalizeClassSkillVersions } from '../calculation/class-skill-versions.ts';
 import { circuitBoardRowsField, normalizedCircuitBoard, normalizeCircuitPercentage } from './circuit-board-rows.ts';
@@ -343,6 +343,14 @@ export function parseRegisteredFieldValue(key: string, item: unknown, keepBlank 
   return isResonanceInputField(key) ? parseResonancePoints(key, item) : item;
 }
 
+// 舊草稿只查一次欄位代碼，選項錯誤仍顯示原始欄位名稱。
+function parseLegacyFieldValue(key: string, item: unknown) {
+  const code = codeForFieldId(key);
+  if (code === undefined) return null;
+  const value = parseRegisteredFieldValue(key, item);
+  return value === null ? null : legacyCatalogId(code, value, key);
+}
+
 // 外部傳入的資料一律複製。剛解析的 JSON 可以直接整理，只有工作配裝才升級舊版名稱。
 function parseStateRecord(value: unknown, mode: 'copy' | 'document' | 'current'): LoadoutState | null {
   if (!value || typeof value !== "object") return null;
@@ -355,13 +363,12 @@ function parseStateRecord(value: unknown, mode: 'copy' | 'document' | 'current')
   if (entries && typeof entries === "object") {
     for (const key of Object.keys(entries)) {
       const item = (entries as Record<string, unknown>)[key];
-      const parsed = parseFieldValue(key, item);
+      const parsed = migrate ? parseLegacyFieldValue(key, item) : parseFieldValue(key, item);
       if (parsed === null) {
         if (values === entries) delete values[key];
         continue;
       }
-      const next = migrate ? legacyCatalogId(key, parsed) : parsed;
-      if (values !== entries || next !== item) values[key] = next;
+      if (values !== entries || parsed !== item) values[key] = parsed;
     }
   }
   clearInvalidHeadCooldown(values);

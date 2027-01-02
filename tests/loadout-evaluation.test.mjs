@@ -89,6 +89,30 @@ test('Beneficiary reads share one projection per data URL and draft without shar
   await assert.rejects(readBeneficiaryDamage('two', '{'), /格式無效/);
 });
 
+test('隊伍破防不載入配裝驗證，手動引用失敗可重試且不重算破防', async () => {
+  let attempts = 0;
+  const bridge = await createRuntime({
+    globals: { fetch: async () => ({ ok: true, json: async () => gameData }) },
+    transformSource(file, source) {
+      if (file === 'frontend/loadout-transfer.ts' && ++attempts === 1) throw Error('offline');
+      return source;
+    },
+  });
+  const { readBeneficiaryDefense, readBeneficiaryDamage } = await bridge.load('frontend/beneficiary-bridge.ts');
+  const raw = JSON.stringify({ ...sample, lowerwearAlternativeEnabled: false });
+  const defense = await readBeneficiaryDefense('draft', raw);
+  assert.equal(attempts, 0);
+  assert.ok(!bridge.loadedFiles().includes('frontend/loadout-field-transfer.ts'));
+  await assert.rejects(readBeneficiaryDamage('draft', raw), /配裝功能載入失敗/);
+  assert.deepEqual(await readBeneficiaryDefense('draft', raw), defense);
+  const [first, second] = await Promise.all([readBeneficiaryDamage('draft', raw), readBeneficiaryDamage('draft', raw)]);
+  assert.ok(first.critDamagePct > 0);
+  assert.deepEqual(first, second);
+  assert.equal(attempts, 2);
+  assert.equal(bridge.counts.invalidLoadoutFields, 1);
+  assert.equal(bridge.counts.evaluateLoadout, 1);
+});
+
 test('現有配裝只檢查一次選項，仍會驗證缺少父選項的調校等級', async () => {
   const { parseState } = await runtime.load('frontend/state.ts');
   const { createCatalogIndex } = await runtime.load('frontend/catalog-index.ts');
@@ -110,11 +134,40 @@ test('現有配裝只檢查一次選項，仍會驗證缺少父選項的調校�
   assert.deepEqual([...invalidLoadoutFields(blank, gameData, index)], []);
   assert.equal(checks, 1, '未選稱號不必重查其他欄位');
   assert.equal(blank.values['Effect.Title'], '');
+  const roll = catalog.transformationDocument.slots[0].valueField;
+  const invalidRoll = { ...state, values: Object.freeze({ ...state.values, [roll]: -1 }) };
+  checks = 0;
+  assert.deepEqual([...invalidLoadoutFields(invalidRoll, gameData, index)], [roll]);
+  assert.equal(checks, 1, '已移除的無效變換數值不必重查晶片調校');
   const broken = { ...blank, values: { ...blank.values, 'Left.Armor.Gloves.Circuit.Rows': '{' } };
   assert.throws(() => invalidLoadoutFields(broken, gameData, index), /電路板列資料無法讀取/);
   const invalid = { ...state, values: { ...state.values, [attributeField]: 'removed-chip' } };
   const bad = invalidLoadoutFields(invalid, gameData, index);
   assert.ok(bad.includes(attributeField) && bad.includes(tuningField));
+});
+
+test('移除兩個晶片選項時，僅複查對應調校並保持錯誤順序', async () => {
+  const { parseState } = await runtime.load('frontend/state.ts');
+  const { createCatalogIndex } = await runtime.load('frontend/catalog-index.ts');
+  const { invalidLoadoutFields } = await runtime.load('frontend/loadout-transfer.ts');
+  const { codeForFieldId } = await runtime.load('frontend/field-lookup.ts');
+  const state = parseState(JSON.stringify(sample));
+  const catalog = createCatalogIndex(gameData);
+  const [a, b, kept] = gameData.chipSlots.slots.filter(slot => state.values[slot.tuningField]);
+  const removed = [a, b].sort((x, y) => codeForFieldId(y.tuningField) - codeForFieldId(x.tuningField));
+  const parents = removed.map(slot => slot.attributeField);
+  // 調校仍能依舊的晶片 ID 查到，但晶片已不在可選清單中。
+  const reads = new Map();
+  const index = { ...catalog, resolveFieldChoices(field, values) {
+    reads.set(field, (reads.get(field) ?? 0) + 1);
+    return parents.includes(field) ? [] : catalog.resolveFieldChoices(field, values);
+  } };
+  const values = Object.fromEntries(removed.flatMap(slot => [slot.tuningField, slot.attributeField])
+    .map(field => [field, state.values[field]]));
+  const draft = { ...state, values: Object.freeze({ ...values, ...state.values }) };
+  assert.deepEqual([...invalidLoadoutFields(draft, gameData, index)],
+    [...parents, removed[1].tuningField, removed[0].tuningField]);
+  assert.equal(reads.get(kept.tuningField), 1);
 });
 
 test('驗證與匯出配裝不會回寫變換數值、肖像分配或內布隆彈匣', async () => {
@@ -343,6 +396,27 @@ test('屬性分組只讀自身欄位，保留基礎值、裝備順序與條件�
   }
 });
 
+test('連續孔位共用屬性只讀一次，仍逐件計入普通、條件與乘算效果', async () => {
+  const { prepareCharacterAttributeInput, aggregateCharacterAttributes } = await runtime.load('calculation/attribute-aggregation.ts');
+  let reads = 0, value = 2;
+  const stone = { get bonus() { reads++; return value; } };
+  const mixed = { bonus: 1, strongerPct: 3, multiplicativeDamagePct: 4 };
+  const shared = [stone, stone, mixed, mixed, stone].map((stats, i) => ({ sourceId: String(i), stats }));
+  const prepare = () => prepareCharacterAttributeInput([{ key: 'bonus', aggregation: 'sum' }],
+    { shared, lowerwearA: [], lowerwearB: [] });
+  const { attributeInput, generalMultiplicativeEffects } = prepare();
+  const result = aggregateCharacterAttributes(attributeInput);
+  assert.equal(reads, 2);
+  assert.equal(result.stats.bonus.finalTotal, 8);
+  assert.deepEqual(Array.from(result.stats.bonus.sharedSources, row => row.sourceId), ['0', '1', '2', '3', '4']);
+  assert.equal(result.conditionalDamage.strongerPct, 6);
+  assert.deepEqual(Array.from(generalMultiplicativeEffects, row => row.sourceId), ['2', '3']);
+  shared[1].sourceId = ' ';
+  assert.throws(() => aggregateCharacterAttributes(prepare().attributeInput), /sharedSources sourceId/);
+  value = NaN;
+  assert.throws(() => aggregateCharacterAttributes(prepare().attributeInput), /sharedSources\.0\.bonus must be a finite number/);
+});
+
 test('public calculation API retains its complete output and original invalid-input errors', async () => {
   const { calculateLoadout } = await runtime.load('calculation/loadout-engine.ts');
   const input = engineInput(historicalData, projection.projectAttributes(historicalData, stateFor('minimal-complete')).calculationSources);
@@ -370,6 +444,7 @@ for (const { id, state } of scenarios) {
     const { attributeProjectionHash, combatProjectionHash, ...expected } = fixture.evaluations[id];
     assert.deepEqual(evaluationSnapshot(value), expected);
     assert.equal(runtime.counts.resolveLoadoutSources, 1);
+    if (value.damage) assert.equal(runtime.counts.calculateWeaponBaseAttack, 1, '屬性與傷害共用同一次武器雙攻計算');
     assert.deepEqual([aggregations(), runtime.counts.calculateLoadoutCombatRates ?? 0], expectedWork[id]);
     assert.ok(aggregations() <= (fixture.workload[id].aggregateCharacterAttributes ?? 0));
     assert.ok(runtime.counts.resolveLoadoutSources <= fixture.workload[id].projectAttributes);
@@ -698,6 +773,20 @@ test('magic stone source labels identify combined ice equipment and guild skills
   state.values[weapons[1].stoneFields[0]] = stones[1].id;
   assert.equal((renderSourceRows(sources, true, label).match(/stat-source-row/g) ?? []).length, 2);
   assert.equal(label('hunter-instinct'), '獵人的本能(公會技能)');
+});
+
+test('部位名稱隨型錄重載更新，明細保留名稱中的所有特殊字元', async () => {
+  const { sourceLabel, renderSourceRows } = await runtime.load('frontend/source-labels.ts');
+  const { resetCatalogIdentity } = await runtime.load('frontend/catalog-identity.ts');
+  const data = structuredClone(gameData);
+  const slot = data.layout.slots.find(entry => entry.selectionField === 'Costume.OnePiece');
+  const sourceId = 'simulator:' + slot.selectionField;
+  const label = id => sourceLabel(id, data, { values: {} });
+  assert.equal(label(sourceId), slot.label + '：');
+  slot.label = `雙攻<&>"'`;
+  resetCatalogIdentity(data);
+  assert.ok(renderSourceRows([{ sourceId, valuePct: 1 }], false, label)
+    .includes('<span>攻擊力&lt;&amp;&gt;&quot;&#39;：</span>'));
 });
 
 test('skill share input preserves draft, input/blur/Enter submission, rejection and focus contracts', async () => {

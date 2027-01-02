@@ -1,6 +1,7 @@
 import { profilesKey } from '../features/buff-simulator/frontend/storage-keys.ts';
 import { headCooldownStoneAttribute } from '../calculation/equipment-effects.ts';
 import { archiveLimit, encodeLibrary, validNumber } from './loadout-archive-format.ts';
+import { FIELD_ID_TO_CODE } from './field-transfer-codes.ts';
 import { upgradeCatalogState } from './legacy-catalog.ts';
 import { clearInvalidHeadCooldown, parseFieldValue, parseRegisteredFieldValue, parseStateValue, type LoadoutState } from './state.ts';
 import { invalidBeastSkillFields } from '../calculation/beast-armor-skill.ts';
@@ -43,8 +44,20 @@ function sameSettings(left: unknown, right: unknown): boolean {
   return true;
 }
 // 只快取欄位順序。需要建立副本時才產生空白欄位表。
-type FieldOrder = { keys: string[]; inputOrder?: string[]; empty?: LoadoutState['values'] };
+type FieldOrder = { keys: string[]; inputOrder?: string[]; repeated?: boolean; empty?: LoadoutState['values'] };
 let lastFields: FieldOrder = { keys: [] };
+let orderedFieldIds: string[] | undefined;
+
+// 大型配裝的欄位組合不同時，共用永久 ID 的排序。小配裝直接排序比掃描整份清單快。
+function registeredOrder(values: LoadoutState['values'], count: number) {
+  if (count < 64) return;
+  orderedFieldIds ??= Object.keys(FIELD_ID_TO_CODE).sort((a, b) => a.localeCompare(b));
+  const enumerable = Object.prototype.propertyIsEnumerable;
+  const keys = orderedFieldIds.filter(key => enumerable.call(values, key));
+  // 含未知欄位時改用完整輸入，保留原本的錯誤欄位及回報順序。
+  if (keys.length === count) return keys;
+}
+
 type StorageRead = { alternate?: FieldOrder; previousValues?: LoadoutState['values'] };
 type SnapshotOptions = { readPreviousHeadCooldown?: boolean; clearedFields?: string[] };
 export function snapshot(value: unknown, options: SnapshotOptions = {}): LoadoutState {
@@ -78,16 +91,20 @@ function checkedSnapshot(value: unknown, options: SnapshotOptions, storageRead?:
   const sameInput = !ordered && fields.inputOrder && matches(fields.inputOrder);
   const sameFields = ordered || sameInput || (names.length === fields.keys.length
     && fields.keys.every(key => Object.prototype.propertyIsEnumerable.call(input.values, key)));
+  let registered = sameFields;
   if (!sameFields) {
-    ordered = !!storageRead && names.every((name, i) => !i || names[i - 1].localeCompare(name) <= 0);
-    fields = { keys: ordered ? names : [...names].sort((a, b) => a.localeCompare(b)) };
+    ordered = names.every((name, i) => !i || names[i - 1].localeCompare(name) <= 0);
+    const known = !ordered && fields.keys.length ? registeredOrder(input.values, names.length) : undefined;
+    registered = known !== undefined;
+    fields = { keys: ordered ? names : known ?? [...names].sort((a, b) => a.localeCompare(b)) };
   }
   // 只有剛從本機 JSON 解析、順序正確的欄位表可直接使用。外部輸入一律複製。
-  const values = storageRead && ordered ? input.values
-    : { ...(fields.empty ??= Object.fromEntries(fields.keys.map(key => [key, '']))) };
+  // 不同配置可能只有配裝與其基準共用欄位。再次使用這組欄位時才值得建立空白範本。
+  const values = storageRead && ordered ? input.values : fields.repeated
+    ? { ...(fields.empty ??= Object.fromEntries(fields.keys.map(key => [key, '']))) } : {};
   parsed.values = values;
   // 欄位排列只在整份快照通過驗證後才會保留。欄位名稱相同仍須檢查本次數值。
-  const parse = sameFields ? parseRegisteredFieldValue : parseFieldValue;
+  const parse = registered ? parseRegisteredFieldValue : parseFieldValue;
   const previousValues = storageRead?.previousValues;
   for (const key of fields.keys) {
     const item = input.values[key];
@@ -122,6 +139,7 @@ function checkedSnapshot(value: unknown, options: SnapshotOptions, storageRead?:
     throw new ProfileError('invalid-data', '聖獸技能含無效欄位（' + invalidBeastSkill.join('、') + '）。');
   }
   const result = upgradeCatalogState(parsed, 'in-place');
+  fields.repeated = sameFields;
   if (!ordered && !sameInput) fields.inputOrder = names;
   // 配裝和比較基準常有兩種欄位排列。第二種只保留到本批讀取結束。
   if (storageRead) {

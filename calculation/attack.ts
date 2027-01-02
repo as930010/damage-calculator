@@ -75,9 +75,9 @@ export function resolveAttackParameters(
 }
 
 function requireFiniteInputs(input: AttackCalculationInput): void {
-  for (const key of Object.keys(input) as (keyof AttackCalculationInput)[]) {
-    if (key === "attackType") continue;
-    if (!Number.isFinite(input[key])) {
+  for (const key in input) {
+    if (key === "attackType" || !Object.hasOwn(input, key)) continue;
+    if (!Number.isFinite(input[key as keyof AttackCalculationInput])) {
       throw new TypeError(`Attack calculation input ${key} must be a finite number.`);
     }
   }
@@ -105,8 +105,10 @@ export function calculateWeaponBaseAttack(input: WeaponBaseAttackInput): {
   physicalAttack: number;
   magicalAttack: number;
 } {
-  for (const key of Object.keys(input) as (keyof WeaponBaseAttackInput)[]) {
-    if (!Number.isFinite(input[key])) throw new TypeError(`Weapon base ${key} must be finite.`);
+  for (const key in input) {
+    if (Object.hasOwn(input, key) && !Number.isFinite(input[key as keyof WeaponBaseAttackInput])) {
+      throw new TypeError(`Weapon base ${key} must be finite.`);
+    }
   }
   const calculate = (classCoefficient: number): number => {
     const classBase = unroundedWeaponAttack(classCoefficient, input.attackLevel, input.weaponAttackLevelOffset);
@@ -124,10 +126,18 @@ export function calculateWeaponBaseAttack(input: WeaponBaseAttackInput): {
 export function calculateAttack(
   input: AttackCalculationInput,
 ): AttackCalculationResult {
+  return calculateAttackWithWeapon(input);
+}
+
+/** 配裝彙總已算過武器雙攻時，沿用同一次計算的結果。 */
+export function calculateAttackWithWeapon(
+  input: AttackCalculationInput,
+  preparedWeapon?: ReturnType<typeof calculateWeaponBaseAttack>,
+): AttackCalculationResult {
   requireFiniteInputs(input);
 
   // Apply weapon enhancement after rounding down each class base attack.
-  const weaponBase = calculateWeaponBaseAttack({
+  const weaponBase = preparedWeapon ?? calculateWeaponBaseAttack({
     attackLevel: input.attackLevel,
     physicalClassCoefficient: input.physicalClassCoefficient,
     magicalClassCoefficient: input.magicalClassCoefficient,
@@ -165,8 +175,8 @@ export function applyAttackBonuses(
   );
 
   const result = { attackType, selectedAttack, attackPower, weaponPhysicalAttack, weaponMagicalAttack, lowerDamage, upperDamage };
-  for (const key of Object.keys(result) as (keyof AttackCalculationResult)[]) {
-    if (key !== "attackType" && !Number.isFinite(result[key])) {
+  for (const key in result) {
+    if (key !== "attackType" && Object.hasOwn(result, key) && !Number.isFinite(result[key as keyof AttackCalculationResult])) {
       throw new RangeError(`Attack calculation produced non-finite ${key}.`);
     }
   }

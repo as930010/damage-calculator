@@ -221,6 +221,16 @@ test('配置庫查重須區分同值不同欄、不同型別，並保留重複�
   assert.deepEqual(parseProfileBackup(json), store);
 });
 
+async function archiveWithLimit(limit) {
+  const runtime = await createRuntime({ instrument: false, transformSource(file, source) {
+    return file === 'frontend/loadout-archive-format.ts'
+      ? source.replace(/export const expandedLimit = [^;]+;/, 'export const expandedLimit = ' + limit + ';') : source;
+  } });
+  const archive = await runtime.load('frontend/loadout-archive-format.ts');
+  assert.equal(archive.expandedLimit, limit);
+  return runtime.load('frontend/loadout-archive.ts');
+}
+
 test('配置庫展開容量按每次引用計算 UTF-8 大小，欄位用量只計一次', async () => {
   const text = '中文😀';
   const loadout = { ...instance, values: { 'Stage.Adapt': text } };
@@ -229,13 +239,8 @@ test('配置庫展開容量按每次引用計算 UTF-8 大小，欄位用量只�
   const file = JSON.parse(encodeLibrary(store));
   // 縮小測試用上限，避免在每次測試產生數十 MB 的資料。
   for (const limit of [exact, exact - 1]) {
-    const runtime = await createRuntime({ instrument: false, transformSource(file, source) {
-      return file === 'frontend/loadout-archive-format.ts'
-        ? source.replace(/export const expandedLimit = [^;]+;/, 'export const expandedLimit = ' + limit + ';') : source;
-    } });
-    const archive = await runtime.load('frontend/loadout-archive-format.ts');
-    const { decodeLibrary } = await runtime.load('frontend/loadout-archive.ts');
-    assert.equal(archive.expandedLimit, limit);
+    const archive = await archiveWithLimit(limit);
+    const { decodeLibrary } = archive;
     for (const mode of ['copy', 'for-validation']) {
       const decode = () => decodeLibrary(file, mode);
       if (limit === exact) assert.deepEqual(structuredClone(decode()), store);
@@ -246,6 +251,26 @@ test('配置庫展開容量按每次引用計算 UTF-8 大小，欄位用量只�
       if (limit === exact) assert.equal(JSON.parse(encode()).snapshots.length, 1);
       else assert.throws(encode, /配置庫過大/);
     }
+  }
+});
+
+test('差異快照替換、移除與新增欄位後，依還原值計算用量並保留原配置', async () => {
+  const text = '中文😀';
+  const removed = '71.92';
+  const loadout = { ...instance, values: { 'Stage.Adapt': text, 'Stage.BossDEF': removed } };
+  const baseline = { ...instance, values: { 'Stage.Adapt': 95, 'Stage.CritRatePenalty': text } };
+  const store = { ...library, activeProfileId: null, profiles: [
+    { ...library.profiles[0], loadout, baseline },
+    { ...library.profiles[0], id: 'second', name: '第二組', loadout: baseline, baseline: null },
+  ] };
+  const file = JSON.parse(encodeLibrary(store));
+  assert.equal(file.snapshots[1].base, 0);
+  const exact = Buffer.byteLength(JSON.stringify(loadout)) + 2 * Buffer.byteLength(JSON.stringify(baseline))
+    + text.length + removed.length + 1 + text.length;
+  for (const limit of [exact, exact - 1]) {
+    const { decodeLibrary } = await archiveWithLimit(limit);
+    if (limit === exact) assert.deepEqual(structuredClone(decodeLibrary(file)), store);
+    else assert.throws(() => decodeLibrary(file), /還原後的配置資料過大/);
   }
 });
 

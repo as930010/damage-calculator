@@ -107,6 +107,7 @@ export async function createRuntime({ dom, data = gameData, sourceReader, transf
     if (transformSource) source = transformSource(file, source);
     if (instrument) {
       const names = file === 'calculation/attribute-aggregation.ts' ? ['aggregateCharacterAttributes', 'aggregateStat', 'prepareCharacterAttributeInput']
+        : file === 'calculation/attack.ts' ? ['calculateWeaponBaseAttack']
         : file === 'calculation/final-damage.ts' ? ['calculateFinalDamage']
         : file === 'frontend/projection.ts' ? ['projectAttributes', 'resolveLoadoutSources', 'projectDamage', 'projectCombatRates', 'evaluateLoadout']
         : file === 'calculation/loadout-engine.ts' ? ['calculateLoadout', 'calculateLoadoutCombatRates', 'prepareLoadoutAttributes', 'evaluatePreparedLoadout']

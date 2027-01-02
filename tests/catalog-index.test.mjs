@@ -273,6 +273,14 @@ for (const [id, state] of [['complete', complete], ['legacy-startup', legacyStar
             ? { ...option, value: historical, label: historical } : option;
         }) };
       });
+      // 套效已移到聖獸潛力旁。先確認新位置，只在比對歷史快照時還原舊順序。
+      const setIndex = historicNames.findIndex(choice => choice.label === '百億/內布隆套效');
+      assert.ok(setIndex > 0);
+      assert.equal(historicNames[setIndex - 1].label, '聖獸潛力');
+      const [armorSet] = historicNames.splice(setIndex, 1);
+      const atmaIndex = historicNames.findIndex(choice => choice.label === '亞特瑪屬性');
+      assert.ok(atmaIndex >= 0);
+      historicNames.splice(atmaIndex, 0, armorSet);
       assert.equal(digest(historicNames), fixture.pages[id].choicesHash);
       assert.deepEqual(choiceIdentities(choices), choiceIdentities(historicalChoices));
       assert.equal(choices.filter(({ label }) => label === '效果').length, 3);

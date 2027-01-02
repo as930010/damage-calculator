@@ -18,8 +18,9 @@ const catalog = catalogSource(groups);
 let domains: LegacyCatalog['groups'] | undefined;
 
 // 新版配裝只需相容預覽版的徽章名稱。讀寫舊版時才建立其他欄位的對照表。
-function namesFor(field: string) {
-  const code = codeForFieldId(field);
+// 工作配裝使用欄位 ID，舊檔匯入、匯出則可直接沿用核對過的數字代碼。
+function namesFor(field: string | number) {
+  const code = typeof field === 'number' ? field : codeForFieldId(field);
   if (code === undefined) return;
   domains ??= catalog.groups;
   return Object.hasOwn(domains, code) ? domains[code] : undefined;
@@ -29,7 +30,7 @@ function lookup(names: LegacyNames | undefined, label: unknown) {
   return names && typeof label === 'string' && Object.hasOwn(names, label) ? names[label] : undefined;
 }
 
-export function legacyCatalogName(field: string, id: string | number) {
+export function legacyCatalogName(field: string | number, id: string | number) {
   if (id === '') return id;
   const names = namesFor(field);
   if (!names) return id;
@@ -37,12 +38,12 @@ export function legacyCatalogName(field: string, id: string | number) {
   throw new RangeError('此欄位無法以舊版名稱匯出：' + field);
 }
 
-export function legacyCatalogId(field: string, name: string | number): string | number {
+export function legacyCatalogId(field: string | number, name: string | number, errorField = field): string | number {
   if (name === '') return name;
   const names = namesFor(field);
   if (!names) return name;
   const id = lookup(names, name);
-  if (!id) throw new RangeError('無法辨識舊配裝欄位 ' + field + ' 的選項：' + name);
+  if (!id) throw new RangeError('無法辨識舊配裝欄位 ' + errorField + ' 的選項：' + name);
   return id;
 }
 

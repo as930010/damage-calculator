@@ -1708,6 +1708,28 @@ test('裝備局部刷新與重新載入一致，涵蓋共用左冰、雙下衣�
   assert.deepEqual(readSlots(page), expected);
 });
 
+test('百億套效常駐聖獸設定第三欄，收合其他效果後仍可選取與復原', async t => {
+  const initial = structuredClone(stateA);
+  const key = gameData.colorSetEffects.settingKey;
+  initial.values[key] = '紅';
+  const page = await uiPage(initial);
+  t.after(() => page.close());
+  const { document, Event } = page.dom.window;
+  const inputs = [...document.querySelectorAll('#master-beast-controls input[role="combobox"]')];
+  assert.deepEqual(inputs.map(input => input.getAttribute('aria-label')), ['聖獸精靈石顏色', '聖獸潛力', '百億/內布隆套效']);
+  const panel = openEditor(page);
+  assert.equal(document.querySelectorAll('input[aria-label="百億/內布隆套效"]').length, 1);
+  panel.open = false;
+  panel.dispatchEvent(new Event('toggle'));
+  selectPicker(page, '百億/內布隆套效', '藍');
+  assert.equal(page.readState().values[key], '藍');
+  document.querySelector('#undo').click();
+  assert.equal(inputs[2].value, '紅');
+  document.querySelector('#redo').click();
+  assert.equal(inputs[2].value, '藍');
+  assert.ok(inputs.every(input => input.isConnected));
+});
+
 test('beast color updates its committed control and results without replacing other pickers', async () => {
   const page = await uiPage();
   try {
@@ -2146,7 +2168,7 @@ for (const restoration of ['baseline', 'import']) test(`${restoration} restores 
   try {
     const { document, Event } = page.dom.window;
     openEditor(page);
-    const controls = target => [...target.dom.window.document.querySelectorAll('#global-source-fields input')]
+    const controls = target => [...target.dom.window.document.querySelectorAll('#global-source-fields input, #master-beast-controls input')]
       .map(input => [input.getAttribute('aria-label'), input.type, input.value, input.checked, input.disabled]);
     const damage = target => target.dom.window.document.querySelector('#damage-result').textContent;
     document.querySelector('#baseline').click();

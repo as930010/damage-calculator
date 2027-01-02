@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { LoadoutProfiles, profilesKey, parseProfileStore, isProfileDirty } from '../dist/frontend/loadout-profiles.js';
+import { LoadoutProfiles, profilesKey, parseProfileStore, isProfileDirty, snapshot } from '../dist/frontend/loadout-profiles.js';
 import { parseState } from '../dist/frontend/state.js';
 import { LoadoutHistory } from '../dist/frontend/history.js';
 const original = parseState(await readFile(new URL('../data/examples/public-example-2026-09-28.json', import.meta.url),'utf8'));
@@ -73,6 +73,21 @@ test('交替讀取兩種欄位排列時保留固定順序，錯誤值仍被拒�
   library.profiles[2].loadout.values[field] = '101';
   assert.throws(() => parseProfileStore(JSON.stringify(library)), /無效欄位/);
   assert.equal(storage.getItem(profilesKey), raw);
+});
+
+test('大型配置更換欄位時只保留自身欄位、依名稱排序並拒絕未知欄位', () => {
+  snapshot(original);
+  const values = Object.fromEntries(Object.entries(original.values).reverse());
+  delete values['Stage.Adapt'];
+  Object.setPrototypeOf(values, { 'Stage.Adapt': 77 });
+  Object.defineProperty(values, 'Stage.BossDEF', { enumerable: false, value: 98 });
+  const restored = snapshot({ ...original, values });
+  assert.deepEqual(Object.keys(restored.values), Object.keys(values).sort((a, b) => a.localeCompare(b)));
+  assert.notEqual(restored.values, values);
+  const invalid = { ...values, 'unknown.z': 1, 'unknown.a': 2 };
+  assert.throws(() => snapshot({ ...original, values: invalid }), /unknown\.a/);
+  assert.throws(() => snapshot({ ...original, values: { ...values, 'Stage.Adapt': 95, 'Resonance.Adapt.Points': 101 } }),
+    /Resonance\.Adapt\.Points/);
 });
 
 test('相鄰配置共用文字時不混用欄位、型別與負零', () => {

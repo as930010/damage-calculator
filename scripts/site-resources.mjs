@@ -51,20 +51,21 @@ function prefetchTabs(tabs, prefix, shouldLoad) {
     const url = link.href;
     if (url.startsWith(origin + rootPath) && !ready.has(url.slice(origin.length))) unconfirmed.add(url);
   }
-  // 隊伍頁引用配裝時才把預載連結從範本移到 head 末尾。只在移出後補登記一次。
-  let bridgeTracked = false;
+  // 破防與手動引用可能分兩次啟動。範本移出後才登記已使用的預載連結。
+  let nextBridge = 'beneficiary-preloads';
   function trackBridge() {
-    if (bridgeTracked) return;
-    const template = document.getElementById('beneficiary-preloads');
+    if (!nextBridge) return;
+    const template = document.getElementById(nextBridge);
     if (!template) {
-      bridgeTracked = document.readyState !== 'loading';
+      if (document.readyState !== 'loading') nextBridge = '';
       return;
     }
     if (template.content.childElementCount) return;
     for (let link = template.nextElementSibling; link; link = link.nextElementSibling) {
       if (link.rel === 'modulepreload' || link.rel === 'preload') trackPreload(link);
     }
-    bridgeTracked = true;
+    const validation = document.getElementById('beneficiary-validation-preloads');
+    nextBridge = validation?.content.childElementCount ? validation.id : '';
   }
   function bindTabs() {
     const nav = intentRoot === document ? document.getElementsByClassName('site-tabs')[0] : intentRoot;
@@ -123,7 +124,7 @@ function prefetchTabs(tabs, prefix, shouldLoad) {
       confirmPreloads(performance.getEntriesByType?.('resource') ?? []);
     }
     // 背景預取可能比本頁的預載先完成，切頁時再確認尚未收到成功回應的檔案。
-    if (bridgeTracked && !pendingStartup && !pendingLinks && !unconfirmed.size
+    if (!nextBridge && !pendingStartup && !pendingLinks && !unconfirmed.size
       && !routes.some(route => tabs[route].assets || tabs[route].optional.length)) {
       removeEventListener('pagehide', saveReady);
     } else if (event?.persisted) {

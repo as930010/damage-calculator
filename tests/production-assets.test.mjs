@@ -24,12 +24,15 @@ test('舊版名稱對照只在舊檔首次使用時展開，保留每個欄位�
     stdin: { resolveDir: root, loader: 'ts', contents: `
       import table from './frontend/legacy-catalog-v3.json' with { type: 'json' };
       export { table };
+      export { FIELD_ID_TO_CODE as codes } from './frontend/field-transfer-codes.ts';
       export { legacyCatalogId, legacyCatalogName, upgradeCatalogState } from './frontend/legacy-catalog.ts';
     ` },
     plugins: [legacyCatalogPlugin], bundle: true, format: 'esm', target: 'es2022', minify: true, write: false,
   });
-  const { table, legacyCatalogId, legacyCatalogName, upgradeCatalogState } =
+  const { table, codes, legacyCatalogId, legacyCatalogName, upgradeCatalogState } =
     await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
+  assert.deepEqual(Object.entries(codes), Object.entries(FIELD_ID_TO_CODE), '正式包保留每個永久代碼與原始順序');
+  assert.ok(Object.isFrozen(codes));
   const readGroups = Object.getOwnPropertyDescriptor(table, 'groups').get;
   let reads = 0;
   Object.defineProperty(table, 'groups', { get() { reads++; return readGroups.call(this); } });
@@ -95,8 +98,13 @@ test('repeat builds are byte-identical; linked CSS, JS and JSON have content ver
   const teamReference = lazy.find(item => /\/team-defense-reference-/.test(item.path)).path;
   assert.ok(!eagerlyLoaded.has(transfer));
   assert.ok(!eagerlyLoaded.has(teamReference));
-  assert.deepEqual([...staticScripts(first.manifest.js, transfer)].filter(path => !eagerlyLoaded.has(path)),
-    [transfer], 'a failed transfer download can be retried by changing just its own URL');
+  const extraScripts = entry => [...staticScripts(first.manifest.js, entry)].filter(path => !eagerlyLoaded.has(path));
+  assert.deepEqual(extraScripts(transfer), [transfer], 'a failed transfer download can be retried by changing just its own URL');
+  assert.deepEqual(extraScripts(teamReference), [teamReference], '首頁引用隊伍只需一個額外模組');
+  const beneficiary = first.entries['beneficiary-defense'];
+  assert.deepEqual(extraScripts(beneficiary), [beneficiary], '首頁切到隊伍頁後，讀取草稿只需一個額外模組');
+  assert.ok(first.manifest.js[beneficiary].imports.some(dep => dep.kind === 'dynamic-import' && dep.path === transfer),
+    '手動引用傷害時才載入首頁共用的驗證模組');
   // Checking a team snapshot needs its storage key, not the full roster parser.
   const teamParser = 'dist/features/buff-simulator/frontend/saved-state.js';
   const parserOutputs = Object.entries(first.metafile.outputs)
@@ -154,8 +162,13 @@ test('pages share one projection engine while search runs the engine only inside
     const scripts = staticScripts(manifest.js, entry);
     assert.equal(scripts.has(engine[0]), name !== 'transformation-score' && name !== 'ice-optimizer', name);
     assert.equal(scripts.has(search[0]), name === 'ice-worker', name);
-    if (name === 'ice-worker' || name === 'ice-optimizer' || name === 'ice-loadout') {
+    if (name === 'ice-worker' || name === 'ice-optimizer' || name === 'ice-loadout' || name === 'beneficiary-defense') {
       for (const path of profiles) assert.ok(!scripts.has(path), name);
+    }
+    if (name === 'beneficiary-defense') {
+      for (const path of [...archive, ...scriptsFor('catalog-index'), ...scriptsFor('loadout-field-transfer')]) {
+        assert.ok(!scripts.has(path), '自動破防不需存檔與選項驗證程式 ' + path);
+      }
     }
   }
 });
@@ -433,7 +446,10 @@ test('隊伍頁引用首頁配裝後，切頁預取不重複排程共用模組�
       const bridge = doc.createElement('template');
       bridge.id = 'beneficiary-preloads';
       bridge.innerHTML = '<link rel="modulepreload" href="../main.js"><link rel="preload" as="fetch" crossorigin href="../catalog.json">';
-      doc.head.append(bridge);
+      const validation = doc.createElement('template');
+      validation.id = 'beneficiary-validation-preloads';
+      validation.innerHTML = '<link rel="modulepreload" href="../validation.js">';
+      doc.head.append(bridge, validation);
       window.performance.getEntriesByName = () => [];
       bridge.content.querySelector('link[as=fetch]').relList.supports = rel => rel === 'preload';
       window.eval(doc.getElementById('tab-prefetch').textContent);
@@ -445,13 +461,16 @@ test('隊伍頁引用首頁配裝後，切頁預取不重複排程共用模組�
       assert.ok(hints.includes(base + 'sample.json'));
       assert.ok(!hints.includes(base + 'main.js'));
       assert.ok(!hints.includes(base + 'catalog.json'));
+      if (earlyIdle) doc.head.append(validation.content);
       window.performance.getEntriesByType = () => [
         { name: base + 'main.js', responseStatus: 200 },
         { name: base + 'catalog.json', responseStatus: 503 },
+        { name: base + 'validation.js', responseStatus: 200 },
       ];
       window.dispatchEvent(new window.Event('pagehide'));
       const { paths } = JSON.parse(window.sessionStorage.getItem('damage-calculator.tab-prefetch.v1'));
       assert.ok(paths.includes('/damage-calculator/main.js'));
+      assert.equal(paths.includes('/damage-calculator/validation.js'), earlyIdle, '只登記已啟用的驗證預載');
       assert.ok(!paths.includes('/damage-calculator/catalog.json'));
     } finally { window.close(); }
   }
@@ -1207,6 +1226,10 @@ test('production manifest covers exact emitted files, both pages, and GitHub Pag
       const required = staticPaths(main.js, calculator.pathname.slice(1), '/');
       doc.head.append(template.content);
       assert.deepEqual(paths('link[rel="modulepreload"]'), [...expected, ...required].sort());
+      assert.equal(doc.querySelector('meta[name="loadout-transfer-url"]').content, '../' + main.transfer);
+      doc.head.append(doc.getElementById('beneficiary-validation-preloads').content);
+      const validation = staticPaths(main.js, main.transfer, '/');
+      assert.deepEqual(paths('link[rel="modulepreload"]'), [...new Set([...expected, ...required, ...validation])].sort());
       assert.deepEqual(paths('link[rel="preload"][as="fetch"][crossorigin]'),
         [base + teamPath, '/' + main.data['data/game-data.json']].sort());
     }

@@ -13,14 +13,79 @@ export interface SourceLabelSelection {
   readonly bossHealthCondition?: Readonly<BossHealthCondition>;
 }
 
+const configuredSourceLabels: Readonly<Record<string, string>> = {
+  'fixed-effect:master-beast': '大師聖獸固定效果',
+  'fixed-effect:pet-skill': '寵物被動',
+  'fixed-effect:raid-set': '百億／內布隆套效',
+  'fixed-effect:weapon': '武器',
+  'fixed-effect:title-adaptability': '稱號',
+  'fixed-effect:title-defense-ignore': '稱號',
+  'class-passive:RM:multiplicative-crit-damage:1': 'RM [轉換]暴擊劍',
+  'fixed-effect:red-upper-crit-damage': '百億套效',
+  'fixed-effect:maestro-aura': 'MAESTRO光環',
+  'special-potion:nut-protection': '努特的庇護',
+  'nephron-raid:grett-medal': '內布隆襲擊戰',
+  'stage-title:suppression': '制壓稱號',
+  'grett-medal:super-magazines': '格雷特的勳章：超級彈匣加成',
+  'grett-medal:support-magazines': '格雷特的勳章：支援彈匣加成',
+  'grett-medal:classic-combat-magazines': '格雷特的勳章：經典／戰鬥彈匣加成',
+  'combat-rate:yellow-beast-stone': '黃色聖獸精靈石效果',
+  'combat-rate:shoes-enhancement': '鞋子強化極大效果',
+};
+
+const slotNames: Readonly<Record<string, string>> = {
+  upper: '上衣', lowerwear: '下衣', lowerwearAlternative: '強/排褲', gloves: '手套', shoes: '鞋子',
+};
+
+// 每個型錄只保留已查看的部位名稱。裝備選擇與顯示名稱仍讀取目前配裝。
+const equipmentPrefixes = new WeakMap<ReturnType<typeof catalogIdentity>, Map<string, string>>();
+
+function equipmentPrefix(data: GameData, fieldId: string) {
+  const identity = catalogIdentity(data);
+  let prefixes = equipmentPrefixes.get(identity);
+  if (!prefixes) {
+    prefixes = new Map();
+    equipmentPrefixes.set(identity, prefixes);
+  }
+  const cached = prefixes.get(fieldId);
+  if (cached !== undefined) return cached;
+
+  let first: GameData['layout']['slots'][number] | undefined;
+  let multiple = false;
+  for (const slot of data.layout.slots) {
+    if (slot.stoneFields?.includes(fieldId)) {
+      const weapon = slot.group === 'weapon' || slot.group === 'iceWeapon';
+      const includesIce = ['上衣', '下衣', '手套', '鞋子'].includes(slot.label);
+      const label = weapon ? '武器魔法石(含冰武)' : slot.label + '魔法石' + (includesIce ? '(含冰裝)' : '');
+      prefixes.set(fieldId, label);
+      return label;
+    }
+    if (slot.selectionField === fieldId) {
+      if (first) multiple = true;
+      else first = slot;
+    }
+  }
+  if (!first) return;
+  const group = first.group;
+  const label = multiple ? (data.layout.groups.find(entry => entry.id === group)?.name ?? group) + '套裝' : first.label;
+  prefixes.set(fieldId, label);
+  return label;
+}
+
 export function sourceLabel(sourceId: string, data: GameData, state: SourceLabelSelection): string {
   return attributeLabel(resolveSourceLabel(sourceId, data, state));
 }
 
 function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabelSelection): string {
+  if (sourceId.startsWith('simulator:')) {
+    const fieldId = sourceId.slice('simulator:'.length);
+    const prefix = equipmentPrefix(data, fieldId);
+    const selected = catalogLabel(data, fieldId, String(state.values[fieldId] ?? '').trim());
+    if (prefix !== undefined) return `${prefix}：${selected}`;
+    return `裝備選擇（${fieldId}）${selected ? `：${selected}` : ''}`;
+  }
   const skillVersionLabel = classSkillVersionSourceLabel(sourceId);
   if (skillVersionLabel) return skillVersionLabel;
-  const bossHealthCondition = () => state.bossHealthCondition ?? DEFAULT_BOSS_HEALTH_CONDITION;
   if (sourceId === beastArmorSkillSourceId) {
     const skill = beastArmorSkillEffect(state.values[beastArmorSkillFields.effect]);
     return skill ? `聖獸技能：${skill.label}` : '聖獸技能';
@@ -34,26 +99,10 @@ function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabel
   if (sourceId === 'weapon-base-attack') return '武器基礎攻擊力';
   if (sourceId === 'hunter-instinct') return '獵人的本能(公會技能)';
   if (sourceId.startsWith('master-beast-potential:')) return '聖獸潛力';
-  const configuredSourceLabels: Readonly<Record<string, string>> = {
-    'fixed-effect:master-beast': '大師聖獸固定效果',
-    'fixed-effect:pet-skill': '寵物被動',
-    'fixed-effect:raid-set': '百億／內布隆套效',
-    'fixed-effect:weapon': '武器',
-    'fixed-effect:title-adaptability': '稱號',
-    'fixed-effect:title-defense-ignore': '稱號',
-    'class-passive:RM:multiplicative-crit-damage:1': 'RM [轉換]暴擊劍',
-    'fixed-effect:red-upper-crit-damage': '百億套效',
-    'fixed-effect:maestro-aura': 'MAESTRO光環',
-    'special-potion:nut-protection': '努特的庇護',
-    'nephron-raid:grett-medal': '內布隆襲擊戰',
-    'stage-title:suppression': '制壓稱號',
-    'grett-medal:super-magazines': '格雷特的勳章：超級彈匣加成',
-    'grett-medal:support-magazines': '格雷特的勳章：支援彈匣加成',
-    'grett-medal:classic-combat-magazines': '格雷特的勳章：經典／戰鬥彈匣加成',
-    'combat-rate:yellow-beast-stone': '黃色聖獸精靈石效果',
-    'combat-rate:lowerwear-enhancement': bossHealthCondition().enabled && bossHealthCondition().lowerwear === 'lowerwearB' ? '強/排褲強化爆擊效果' : '下衣強化爆擊效果',
-    'combat-rate:shoes-enhancement': '鞋子強化極大效果',
-  };
+  if (sourceId === 'combat-rate:lowerwear-enhancement') {
+    const condition = state.bossHealthCondition ?? DEFAULT_BOSS_HEALTH_CONDITION;
+    return condition.enabled && condition.lowerwear === 'lowerwearB' ? '強/排褲強化爆擊效果' : '下衣強化爆擊效果';
+  }
   if (configuredSourceLabels[sourceId]) return configuredSourceLabels[sourceId];
   if (sourceId.startsWith('class-passive:')) {
     const [, classId, kind] = sourceId.split(':');
@@ -68,42 +117,23 @@ function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabel
       return classId + '自身技能（乘算爆傷）';
     }
   }
-  if (sourceId.startsWith('simulator:')) {
-    const fieldId = sourceId.slice('simulator:'.length);
-    const stoneSlot = data.layout.slots.find(entry => entry.stoneFields?.includes(fieldId));
-    const selectedSlots = data.layout.slots.filter(entry => entry.selectionField === fieldId);
-    const slot = stoneSlot ?? selectedSlots[0];
-    const selected = catalogLabel(data, fieldId, String(state.values[fieldId] ?? '').trim());
-    if (stoneSlot) {
-      if (stoneSlot.group === 'weapon' || stoneSlot.group === 'iceWeapon') return `武器魔法石(含冰武)：${selected}`;
-      const includesIce = ['上衣', '下衣', '手套', '鞋子'].includes(stoneSlot.label);
-      return `${stoneSlot.label}魔法石${includesIce ? '(含冰裝)' : ''}：${selected}`;
-    }
-    if (selectedSlots.length > 1) {
-      const group = data.layout.groups.find(entry => entry.id === selectedSlots[0].group);
-      return `${group?.name ?? selectedSlots[0].group}套裝：${selected}`;
-    }
-    if (slot) return `${slot.label}：${selected}`;
-    return `裝備選擇（${fieldId}）${selected ? `：${selected}` : ''}`;
-  }
   if (sourceId.startsWith('nephron-transform:')) {
     const [, slotId, line] = sourceId.split(':');
     const field = data.nephronArmor.fields.find(entry => entry.slotId === slotId);
     const index = Number(line) - 1;
     const attributeField = field && index >= 0 ? field.transformFields[index]?.attributeField : undefined;
     const attribute = attributeField ? String(state.values[attributeField] ?? '') : '';
-    const partNames: Record<string, string> = { Upper: '上衣', Lowerwear: '下衣', LowerwearAlternative: '強/排褲', Gloves: '手套', Shoes: '鞋子' };
-    return '內布隆' + (partNames[field?.part ?? ''] ?? field?.part ?? '') + '變換：' + attribute;
+    return '內布隆' + (field ? slotNames[field.slotId] ?? field.part : '') + '變換：' + attribute;
   }
   if (sourceId.startsWith('nephron-magazine:')) {
     const [, slotId, magazineId, level] = sourceId.split(':');
     const field = data.nephronArmor.fields.find(entry => entry.slotId === slotId);
     const magazine = data.nephronArmor.magazines.find(entry => entry.id === magazineId);
-    const partNames: Record<string, string> = { Upper: '上衣', Lowerwear: '下衣', LowerwearAlternative: '強/排褲', Gloves: '手套', Shoes: '鞋子' };
-    return '內布隆' + (partNames[field?.part ?? ''] ?? field?.part ?? '') + '彈匣：' + (magazine?.name ?? magazineId) + ' ' + level;
+    return '內布隆' + (field ? slotNames[field.slotId] ?? field.part : '') + '彈匣：' + (magazine?.name ?? magazineId) + ' ' + level;
   }
   if (sourceId.startsWith('innerwear:')) {
-    const slot = data.innerwear.slots.find(entry => entry.id === sourceId.slice('innerwear:'.length));
+    const slotId = sourceId.slice('innerwear:'.length);
+    const slot = data.innerwear.slots.find(entry => entry.id === slotId);
     return slot ? `內裝${slot.name}（強化／鍛造）` : `內裝來源待確認（${sourceId}）`;
   }
   if (sourceId === 'spirit-record:default-maxed') return '賦靈錄';
@@ -112,7 +142,6 @@ function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabel
   if (sourceId.startsWith('chip:')) {
     const slotId = sourceId.slice('chip:'.length);
     const slot = data.chipSlots.slots.find(entry => entry.id === slotId);
-    const slotNames: Record<string, string> = { upper: '上衣', lowerwear: '下衣', lowerwearAlternative: '強/排褲', gloves: '手套', shoes: '鞋子' };
     return slot ? `${slotNames[slot.id] ?? slot.id}芯片：${catalogLabel(data, slot.attributeField, String(state.values[slot.attributeField] ?? ''))}（調校 ${String(state.values[slot.tuningField] ?? '')}）` : `芯片調校來源待確認（${sourceId}）`;
   }
   if (sourceId.startsWith('circuit-board:')) {
@@ -120,11 +149,9 @@ function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabel
     const slot = data.circuits.inputs.find(entry => entry.slot === slotId);
     if (rowNumber && slot) {
       const row = circuitBoardView(state.values, slot)[Number(rowNumber) - 1];
-      const slotNames: Record<string, string> = { upper: '上衣', lowerwear: '下衣', lowerwearAlternative: '強/排褲', gloves: '手套', shoes: '鞋子' };
       if (row) return (slotNames[slotId] ?? slotId) + '電路板第 ' + rowNumber + ' 列：' + row.attribute + ' ' + fmt((row.percentageValue ?? 0) * 100) + '%';
     }
-    const slotNames: Record<string, string> = { upper: '上衣電路板', lowerwear: '下衣電路板', lowerwearAlternative: '強/排褲電路板', gloves: '手套電路板', shoes: '鞋子電路板' };
-    if (slotNames[slotId] && !rowNumber) return slotNames[slotId];
+    if (slotNames[slotId] && !rowNumber) return slotNames[slotId] + '電路板';
     return slot ? `電路板 ${slotId}：${String(state.values[slot.attributeField] ?? '')} ${fmt(Number(state.values[slot.valueField] ?? 0) * 100)}%` : `電路板來源待確認（${sourceId}）`;
   }
   if (sourceId === '立繪、覺醒:Effect.PortraitAwakening') return '立繪、覺醒';
@@ -187,7 +214,6 @@ function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabel
   if (sourceId.startsWith('armor-appraisal:')) {
     const slotId = sourceId.split(':')[1];
     const slot = data.appraisals.slots.find(entry => entry.id === slotId);
-    const slotNames: Record<string, string> = { upper: '上衣', lowerwear: '下衣', lowerwearAlternative: '強/排褲', gloves: '手套', shoes: '鞋子' };
     return slot ? `內裝${slotNames[slot.id] ?? slot.id}鑑定` : `防具鑑定來源待確認（${sourceId}）`;
   }
   if (sourceId.startsWith('accessory-effect:')) {
@@ -215,12 +241,15 @@ function resolveSourceLabel(sourceId: string, data: GameData, state: SourceLabel
 }
 
 export function renderSourceRows(sources: readonly { sourceId: string; valuePct: number }[], isPercent: boolean, sourceLabel: (sourceId: string) => string): string {
+  if (!sources.length) return '';
   const totals = new Map<string, number>();
   for (const source of sources) {
     const label = sourceLabel(source.sourceId);
     totals.set(label, (totals.get(label) ?? 0) + source.valuePct);
   }
-  return [...totals].map(([label, total]) =>
-    `<p class="stat-source-row"><span>${h(label)}</span><strong>${fmt(total)}${isPercent ? '%' : ''}</strong></p>`,
-  ).join('');
+  let html = '';
+  totals.forEach((total, label) => {
+    html += `<p class="stat-source-row"><span>${h(label)}</span><strong>${fmt(total)}${isPercent ? '%' : ''}</strong></p>`;
+  });
+  return html;
 }

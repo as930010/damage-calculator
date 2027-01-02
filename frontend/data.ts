@@ -147,8 +147,12 @@ export async function readJson<T>(path: string, cache: RequestCache = "no-store"
 export function loadGameData(onHeaders?: (headers: Headers) => void): Promise<GameData> {
   return readJson<GameData>("game-data.json", "force-cache", onHeaders);
 }
-export const escapeHtml = (value: unknown): string => String(value ?? "").replace(/[&<>"']/g, (character) =>
-  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
+const htmlCharacters = /[&<>"']/g;
+const htmlEntities: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+export function escapeHtml(value: unknown): string {
+  const text = String(value ?? "");
+  return text.search(htmlCharacters) < 0 ? text : text.replace(htmlCharacters, character => htmlEntities[character]);
+}
 // 共用資料模組也會載入到不顯示這些數值的頁面。
 let numberFormatter: Intl.NumberFormat | undefined;
 export function formatNumber(value: number): string {

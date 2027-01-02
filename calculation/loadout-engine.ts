@@ -1,5 +1,5 @@
 import { aggregateCharacterAttributes, appendWeaponAttack, prepareCharacterAttributeInput } from "./attribute-aggregation.ts";
-import { calculateAttack, calculateWeaponBaseAttack, resolveAttackParameters } from "./attack.ts";
+import { calculateAttackWithWeapon, calculateWeaponBaseAttack, resolveAttackParameters } from "./attack.ts";
 import { calculateCombatRates } from "./engine.ts";
 import { updateCriticalPenalty } from "./probability.ts";
 import type { CombatRateEngineResult } from "./engine.ts";
@@ -14,6 +14,7 @@ import type {
 } from "./combat-rate-sources.ts";
 import type {
   AttackParametersDocument,
+  AttackCalculationResult,
   AttackType,
   AttributeRule,
   CharacterAttributeResult,
@@ -60,7 +61,7 @@ export interface LoadoutCalculationInput {
 
 export interface LoadoutCalculationResult {
   attributes: CharacterAttributeResult;
-  attack: ReturnType<typeof calculateAttack>;
+  attack: AttackCalculationResult;
   combatRates: CombatRateEngineResult;
   generalMultiplicativeDamage: ProductStatResult;
   multiplicativeCritDamage: ProductStatResult;
@@ -191,8 +192,9 @@ function prepareAttributes(input: LoadoutAttributeInput, requireWeapon: boolean,
     if (!defenseOnly) appendWeaponAttack(attributes.stats[key], input.sources.lowerwearAlternativeEnabled !== false,
       { sourceId: weapon.sourceId, valuePct: weapon.stats[key] });
   }
-  if (!defenseOnly) prepared.attributeInput.sharedSources = prepared.attributeInput.sharedSources.concat(weapon);
-  return { attributes, prepared, resolvedAttack };
+  // 分流時已建立本次專用的來源清單，不會寫入配裝或型錄。
+  if (!defenseOnly) prepared.attributeInput.sharedSources.push(weapon);
+  return { attributes, prepared, resolvedAttack, weaponBase: weapon.stats };
 }
 
 function finishDamage(
@@ -235,7 +237,7 @@ export function evaluatePreparedLoadout(
   let combatRates: CombatRateEngineResult | null = null;
   try {
     if (!resolvedAttack) throw new RangeError('Loadout damage requires a weapon enhancement selection.');
-    const attack = calculateAttack({
+    const attack = calculateAttackWithWeapon({
       attackType: input.attackType,
       physicalAttack: statTotal(attributes, "physicalAttack"),
       magicalAttack: statTotal(attributes, "magicalAttack"),
@@ -243,7 +245,7 @@ export function evaluatePreparedLoadout(
       skillTypeAttackPct: statTotal(attributes, "skillTypeAttackPct"),
       attackLevel: statTotal(attributes, "attackLevel"),
       ...resolvedAttack,
-    });
+    }, preparation.weaponBase);
     combatRates = calculateLoadoutCombatRates({
       classId: input.classId,
       classCombatEffects: input.classCombatEffects,

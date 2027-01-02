@@ -1,4 +1,4 @@
-import { rightIceCooldown, type CooldownSource } from './right-ice-cooldown.ts';
+import { createRightIceReader, rightIceCooldown } from './right-ice-cooldown.ts';
 import { catalogIdentity, catalogLabel } from './catalog-identity.ts';
 import { renderFinalDamageNumber, updateDamageNumber } from './damage-summary-view.ts';
 import type { GameData } from './data.ts';
@@ -22,7 +22,9 @@ export interface StatCardContent {
 }
 
 /** Scope static metadata to the already loaded game data; read selections per render. */
-export function createResultCardsView(data: GameData, visibleNumberFormatter: Intl.NumberFormat, classById: (id: string) => GameData['classes']['classes'][number] | undefined, calculationIssue: (error: unknown) => string) {
+export function createResultCardsView(data: GameData, visibleNumberFormatter: Intl.NumberFormat,
+  classById: (id: string) => GameData['classes']['classes'][number] | undefined,
+  calculationIssue: (error: unknown) => string, readIce = createRightIceReader(data)) {
   const innerwearOrder = new Map(data.innerwear.slots.map((slot, index) => [`innerwear:${slot.id}`, index]));
   const metadata = new Map(data.attributes.attributes.map(entry => [entry.key, entry]));
   // 只保留上次標題使用的數字與文字。總值相同時來源仍可能不同，明細永遠讀本次結果。
@@ -226,16 +228,15 @@ export function createResultCardsView(data: GameData, visibleNumberFormatter: In
           return `${range}${sharedDetails}${critDamageDetails}${lowerwearBDetails}${lowerwearSubtotal}${capBreakdown}${comparison}`;
         });
     };
-    const sources: CooldownSource[] = [];
+    const { total, sources } = readIce(state.values).cooldown;
     const supplemental = (evaluation: Evaluation) => evaluation.attributes ? evaluation.cooldownSources ?? [] : [];
     const cooldownCap = 35;
-    const totalCooldown = (loadout: Readonly<LoadoutState>, evaluation: Evaluation, iceSources?: CooldownSource[]) => snapToBoundary(
-      rightIceCooldown(data, loadout.values, undefined, iceSources)
-      + supplemental(evaluation).reduce((sum, source) => sum + source.valuePct, 0), cooldownCap);
-    const rawReduction = totalCooldown(state, currentEvaluation, sources);
+    const totalCooldown = (ice: number, evaluation: Evaluation) => snapToBoundary(
+      ice + supplemental(evaluation).reduce((sum, source) => sum + source.valuePct, 0), cooldownCap);
+    const rawReduction = totalCooldown(total, currentEvaluation);
     const reduction = Math.min(rawReduction, cooldownCap);
     const previous = baseline && before && baselineEvaluation
-      ? Math.min(totalCooldown(baseline, baselineEvaluation), cooldownCap) : null;
+      ? Math.min(totalCooldown(rightIceCooldown(data, baseline.values), baselineEvaluation), cooldownCap) : null;
     const delta = previous === null ? 0 : reduction - previous;
     const deltaText = signedDelta(delta, percentFormat, '%');
     const badge = deltaText ? `<small class="${delta > 0 ? 'positive' : 'negative'}">${deltaText}</small>` : '';

@@ -46,37 +46,56 @@ function indexRules(rules: readonly AttributeRule[], selected?: ReadonlySet<stri
       }
     }
     // null 代表欄位合法，仍檢查每個來源，但這次不需要它的明細。
-    byKey.set(rule.key, selected && !selected.has(rule.key) ? null : {});
+    byKey.set(rule.key, selected && !selected.has(rule.key) ? null : {
+      sharedSources: undefined, lowerwearA: undefined, lowerwearB: undefined,
+    });
   }
   return byKey;
 }
 
-// Append in source order while validating, so each stat needs only its own entries.
+function appendDetails(list: EffectValueDetail[] | undefined, sources: readonly StatContribution[],
+  start: number, end: number, valuePct: number) {
+  if (!list && end === start + 1) return [{ sourceId: sources[start].sourceId, valuePct }];
+  const details = list ?? new Array<EffectValueDetail>(end - start);
+  let next = list?.length ?? 0;
+  for (let i = start; i < end; i++) details[next++] = { sourceId: sources[i].sourceId, valuePct };
+  return details;
+}
+
+// 驗證時依原順序直接歸入對應的來源清單，保留各組原本的加總順序。
 function collectSources(
   sources: readonly StatContribution[],
   byKey: ReadonlyMap<string, StatSources | null>,
   label: keyof StatSources,
   include = true,
 ): void {
-  for (let i = 0; i < sources.length; i++) {
-    const source = sources[i];
+  for (let start = 0; start < sources.length;) {
+    const source = sources[start];
     if (!source.sourceId.trim()) {
       throw new TypeError(`${label} sourceId must be a non-empty string.`);
     }
-    for (const key in source.stats) {
-      if (!Object.hasOwn(source.stats, key)) continue;
+    // 連續孔位共用同一份屬性時只查一次數值。遇到無效來源就留給下一輪，維持報錯順序。
+    const stats = source.stats;
+    let end = start + 1;
+    while (end < sources.length) {
+      const next = sources[end];
+      if (!next || next.stats !== stats || typeof next.sourceId !== "string" || !next.sourceId.trim()) break;
+      end++;
+    }
+    for (const key in stats) {
+      if (!Object.hasOwn(stats, key)) continue;
       const bucket = byKey.get(key);
       if (bucket === undefined) {
         throw new Error(`${label} source ${source.sourceId} uses unknown stat ${key}.`);
       }
-      const valuePct = source.stats[key];
+      const valuePct = stats[key];
       if (!Number.isFinite(valuePct)) throw new TypeError(`${label}.${source.sourceId}.${key} must be a finite number.`);
       if (!include || bucket === null) continue;
-      const detail = { sourceId: source.sourceId, valuePct };
-      const details = bucket[label];
-      if (details) details.push(detail);
-      else bucket[label] = [detail];
+      if (label === "sharedSources") bucket.sharedSources = appendDetails(bucket.sharedSources, sources, start, end, valuePct);
+      else if (label === "lowerwearA") bucket.lowerwearA = appendDetails(bucket.lowerwearA, sources, start, end, valuePct);
+      else bucket.lowerwearB = appendDetails(bucket.lowerwearB, sources, start, end, valuePct);
     }
+    start = end;
   }
 }
 
@@ -106,7 +125,7 @@ export function prepareCharacterAttributeInput(
   rules: readonly AttributeRule[],
   groups: SimulatorEquipmentContributionGroups,
   characterBase?: StatContribution,
-): PreparedCharacterAttributeInput {
+) {
   const stronger: EffectValueDetail[] = [];
   const heat: EffectValueDetail[] = [];
   const generalMultiplicativeEffects: ProductStatEffect[] = [];
@@ -119,8 +138,12 @@ export function prepareCharacterAttributeInput(
     return ordinary;
 
     function append(source: StatContribution) {
-      // Ordinary gear already has exactly the read-only stats needed by aggregation.
       const values = source.stats;
+      // 只有純一般屬性會保留原物件。含條件或乘算的來源仍逐件拆分。
+      if (ordinary.length && ordinary[ordinary.length - 1].stats === values) {
+        ordinary.push(source);
+        return;
+      }
       if (!('strongerPct' in values || 'heatPct' in values ||
         'multiplicativeDamagePct' in values || 'multiplicativeCritDamagePct' in values)) {
         if (hasStats(values)) ordinary.push(source);
@@ -150,13 +173,13 @@ export function prepareCharacterAttributeInput(
       rules,
       sharedSources: removeConditionalStats(groups.shared, characterBase),
       lowerwearA: removeConditionalStats(groups.lowerwearA),
-      lowerwearB: removeConditionalStats(groups.lowerwearAlternativeEnabled === false ? [] : groups.lowerwearB),
+      lowerwearB: groups.lowerwearAlternativeEnabled === false ? [] : removeConditionalStats(groups.lowerwearB),
       lowerwearAlternativeEnabled: groups.lowerwearAlternativeEnabled,
       conditionalDamage: { stronger, heat },
     },
     generalMultiplicativeEffects,
     multiplicativeCritDamageEffects,
-  };
+  } satisfies PreparedCharacterAttributeInput;
 }
 
 export function aggregateConditionalSources(

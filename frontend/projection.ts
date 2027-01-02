@@ -1,4 +1,5 @@
 import { catalogIdentity, catalogLabel } from './catalog-identity.ts';
+import type { RightIceReader } from './right-ice-cooldown.ts';
 import { upgradeCatalogState } from './legacy-catalog.ts';
 import { beastFields, beastMirrorFields, beastRingOptions } from './beast-accessory-fields.ts';
 import { resolveSimulatorEquipmentContributions } from "../calculation/equipment-catalog.ts";
@@ -27,7 +28,7 @@ export function activePhaseSource(source: StatContribution, comparison?: 'above'
 }
 
 /** UI state to supported stat sources; game arithmetic remains in calculation/. */
-export function resolveLoadoutSources(data: GameData, state: LoadoutState, cooldown?: CooldownContribution[]) {
+export function resolveLoadoutSources(data: GameData, state: LoadoutState, cooldown?: CooldownContribution[], readIce?: RightIceReader) {
   state = upgradeCatalogState(state);
   const identity = catalogIdentity(data);
   const condition = state.bossHealthCondition?.enabled ? state.bossHealthCondition : undefined;
@@ -215,8 +216,11 @@ export function resolveLoadoutSources(data: GameData, state: LoadoutState, coold
     appendAccessoryAppraisals(groups.shared, group, text(group.selectionField), text, appraisalCounts[i]);
   }
   const { accessoryFields, rightIceSelections, itemForField } = identity;
-  const series = rightIceSelections.map(({ selectionField }) => itemForField(selectionField, text(selectionField))?.seriesId);
-  shared.push(...resolveRightIceSetEffects(data.rightIceSets, series, data.rightIceSets.selectionFields.map(text)));
+  if (readIce) shared.push(...readIce(values).resolved);
+  else {
+    const series = rightIceSelections.map(({ selectionField }) => itemForField(selectionField, text(selectionField))?.seriesId);
+    shared.push(...resolveRightIceSetEffects(data.rightIceSets, series, data.rightIceSets.selectionFields.map(text)));
+  }
   appendDamageContributions(shared, resolveResonanceEffects(data.resonance, values), cooldown);
   const accessoryIds = accessoryFields.map(text);
   shared.push(...resolveRaidSetEffects(data.raidSets, accessoryIds, weapon));
@@ -414,7 +418,8 @@ function preparedDamage(data: GameData, state: LoadoutState, sources: ReturnType
 
 /** Only a stage or skill share edit may supply the previous equipment result. */
 export function evaluateLoadout(data: GameData, state: LoadoutState, includeFallbackRates = true, includeComparisonInput = false,
-  externalDefenseBreakRate: number | null = 0, defenseIgnoreAdditive: number | null = 0, equipped?: EquippedBattleSource) {
+  externalDefenseBreakRate: number | null = 0, defenseIgnoreAdditive: number | null = 0, equipped?: EquippedBattleSource,
+  readIce?: RightIceReader) {
   if (equipped?.comparisonInput && equipped.damage && includeComparisonInput
     && externalDefenseBreakRate !== null && defenseIgnoreAdditive !== null) {
     try {
@@ -432,7 +437,7 @@ export function evaluateLoadout(data: GameData, state: LoadoutState, includeFall
   let sources: ReturnType<typeof resolveLoadoutSources>;
   let preparation: ReturnType<typeof prepareLoadoutAttributes>;
   try {
-    sources = resolveLoadoutSources(data, state, cooldownSources);
+    sources = resolveLoadoutSources(data, state, cooldownSources, readIce);
     preparation = prepareLoadoutAttributes(sources);
   } catch (error) {
     return { attributes: null, damage: null, combatRates: null, damageError: error, attributeError: error };

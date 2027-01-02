@@ -97,7 +97,8 @@ test('production result shortcuts address unique focusable destinations', async 
     const document = page.dom.window.document;
     assert.equal(document.querySelector('#app > .workbench'), page.workbench);
     assert.equal(document.querySelector('#workbench-template, .loading-card'), null);
-    assert.match(document.getElementById('right-ice-limit').textContent, /^最多選擇 \d+ 套$/);
+    assert.equal(document.querySelector('.right-ice-set-area .beast-accessories-heading').textContent.trim(), '右冰套效');
+    assert.equal(document.querySelectorAll('#right-ice-set-selectors input[role="combobox"]').length, 3);
     for (const [route, target, label] of [
       ['ice-optimizer', '#optimizer-result-region', '查看搜尋結果'],
       ['transformation-score', '#configuration-rating', '查看評分'],

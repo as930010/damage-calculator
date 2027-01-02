@@ -1,5 +1,6 @@
 import { build, transformSync } from 'esbuild';
 import { indexLegacyFields } from '../frontend/field-lookup.ts';
+import { FIELD_ID_TO_CODE } from '../frontend/field-transfer-codes.ts';
 import { coreCatalogFiles, teamDataFile, teamManifestFile } from '../features/buff-simulator/frontend/catalog-files.ts';
 import { DISCLOSURE_STORAGE_KEY, draftJournalKey } from '../features/buff-simulator/frontend/storage-keys.ts';
 import { createHash } from 'node:crypto';
@@ -144,6 +145,14 @@ function packTeamData(files, data) {
 export const legacyCatalogPlugin = {
   name: 'legacy-catalog',
   setup(builder) {
+    // 大型欄位表交給 JSON 解析器。保留原始代碼與順序，不依欄位位置重新編號。
+    builder.onLoad({ filter: /[\\/]frontend[\\/]field-transfer-codes\.[jt]s$/ }, () => {
+      const json = JSON.stringify(FIELD_ID_TO_CODE);
+      return {
+        loader: 'js',
+        contents: `export const FIELD_ID_TO_CODE = Object.freeze(JSON.parse(${JSON.stringify(json)}));`,
+      };
+    });
     builder.onLoad({ filter: /[\\/]legacy-catalog-v3\.json$/ }, async ({ path }) => {
       const groups = JSON.parse(await readFile(path, 'utf8'));
       const emblem = groups.find(group => group.fields.includes('Effect.Emblem'));
@@ -175,16 +184,14 @@ function groupSharedModules(compiled, entries, scriptOverrides) {
   const loadout = [...shared, 'frontend/attribute-label', 'frontend/projection', 'frontend/right-ice-cooldown'];
   const groups = new Map(Object.values(entries).map(path => [path, loadout]));
   groups.set(join(compiled, 'frontend/loadout-transfer.js'), loadout);
-  // Keep profile storage and the catalog index in their existing shared request.
-  // Archive readers belong only to the retryable transfer module.
-  groups.set(entries['beneficiary-defense'], [...loadout, 'frontend/profile-store']);
   groups.set(entries['transformation-score'], shared);
   groups.set(entries['ice-optimizer'], shared);
   groups.set(join(compiled, 'frontend/team-defense-reference.js'), shared);
   return { name: 'shared-modules', setup(builder) {
-    // A failed import is retried by changing the transfer URL. Keep its implementation
-    // in that file, not a second uncached chunk whose failed URL would stay unchanged.
-    builder.onResolve({ filter: /\/loadout-field-transfer\.js$/ }, ({ importer, path, resolveDir }) => {
+    // 讀取首頁草稿時，將這兩個模組用到的函式直接打包進入口檔。
+    // 兩個入口各自保留輕量的重試機制，配裝驗證本身仍共用同一個按需載入的檔案。
+    // 驗證傷害只需 validDamageBase，避免跨頁引用時額外下載隊伍傷害設定解析器。
+    builder.onResolve({ filter: /\/(?:loadout-transfer-loader|damage-basis-state)\.js$/ }, ({ importer, path, resolveDir }) => {
       if (importer === entries['beneficiary-defense']) return { path: resolve(resolveDir, path), suffix: '?beneficiary' };
     });
     builder.onLoad({ filter: /\.js$/ }, async ({ path }) => {
@@ -205,7 +212,7 @@ async function bundleScripts({ root, compiled, buff, files, js, treeShaking, scr
     'ice-worker': join(compiled, 'features/ice-optimizer/frontend/worker.js'),
     'transformation-score': join(compiled, 'features/transformation-score/main.js'),
     'ice-loadout': join(compiled, 'features/transformation-score/loadout.js'),
-    'beneficiary-defense': join(compiled, 'frontend/beneficiary-defense.js'),
+    'beneficiary-defense': join(compiled, 'frontend/beneficiary-bridge.js'),
   });
   const result = await build({ absWorkingDir: root, entryPoints, outdir: join(site, 'assets'),
     bundle: true, minify: true, treeShaking, splitting: true, format: 'esm', target: 'es2022',

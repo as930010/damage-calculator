@@ -93,6 +93,13 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
   const registerAll = (fields: readonly string[], resolve: (values: Values) => Choices) => {
     for (const field of fields) register(field, resolve);
   };
+  // 與選項來源一起登記父欄位，配裝檢查時只需複查父欄位有變動的選項。
+  const choiceParents = new Map<string, string>();
+  const registerDependent = (field: string, parent: string, choicesFor: (selection: unknown) => Choices) => {
+    if (resolvers.has(field)) return;
+    choiceParents.set(field, parent);
+    register(field, values => choicesFor(values[parent]));
+  };
   const names = (options: readonly { name: string }[]) => memoizeChoices(() => options.map(entry => entry.name));
   register('Atma.Element', memoizeChoices(() => ['火焰', '流水', '草木']));
   register('Atma.Color', memoizeChoices(() => ['藍色', '綠色', '紫色', '米色']));
@@ -113,9 +120,9 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
   for (const field of data.nephronArmor.fields) {
     for (const transform of field.transformFields) {
       register(transform.attributeField, transformNames);
-      register(transform.valueField, values => tiersByName(values[transform.attributeField]));
+      registerDependent(transform.valueField, transform.attributeField, tiersByName);
     }
-    register(field.magazineLevelField, values => fixedMagazineLevels.get(String(values[field.magazineField] ?? '')) ?? magazineLevels());
+    registerDependent(field.magazineLevelField, field.magazineField, id => fixedMagazineLevels.get(String(id ?? '')) ?? magazineLevels());
   }
   const armorEnhancements = memoizeChoices(() => Object.keys(data.innerwear.enhancementStats).map(level => `Lv.${level}`));
   const forging = memoizeChoices(() => Object.keys(data.innerwear.forgingAttack));
@@ -134,20 +141,21 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
     const overrides = new Map<string, () => Choices>();
     for (const [id, options] of Object.entries(group.optionsByEquipmentId)) overrides.set(id, ids(options));
     if (overrides.size) for (const field of group.inputFields) contextualAppraisals.add(field);
-    registerAll(group.inputFields, values => (overrides.get(String(values[group.selectionField] ?? '')) ?? shared)());
+    const appraisalChoices = (id: unknown) => (overrides.get(String(id ?? '')) ?? shared)();
+    for (const field of group.inputFields) registerDependent(field, group.selectionField, appraisalChoices);
   }
   const circuits = memoizeChoices(() => [...Object.keys(data.circuits.statKeyByAttributeName), '無關傷害']);
   for (const input of data.circuits.inputs) register(input.attributeField, circuits);
   const chipTunings = dependentChoices(data.chips.chips, entry => entry.id, entry => entry.tuningLevels.map(level => level.level));
   for (const slot of data.chipSlots.slots) {
-    register(slot.tuningField, values => chipTunings(values[slot.attributeField]));
+    registerDependent(slot.tuningField, slot.attributeField, chipTunings);
   }
   const transformations = memoizeChoices(() => [...data.transformations.options, UNRELATED_TRANSFORMATION]);
   for (const slot of data.transformations.slots) register(slot.choiceField, transformations);
   for (const skill of beastSkills) {
     register(skill.enabled, () => beastSkillEnabledChoices);
     register(skill.effect, memoizeChoices(() => skill.effects.map(effect => effect.id)));
-    register(skill.value, values => beastSkillValueChoices(skill, values[skill.effect]));
+    registerDependent(skill.value, skill.effect, effect => beastSkillValueChoices(skill, effect));
   }
   const attributes = data.masterBeast.customAttributeOptions;
   register('MasterBeast.Head.CustomAttribute', memoizeChoices(() => [...attributes.head]));
@@ -184,6 +192,7 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
     }
     return byCode.get(code) ?? null;
   }
+  choiceParents.set('MasterBeast.Head.CustomValue', 'MasterBeast.Head.CustomAttribute');
   const idChoices = new Map<ReadonlyMap<string, unknown>, Choices>();
   // 每份目錄只查一次欄位來源。連動選項保留查詢函式，每次都依當前配裝取值。
   type ChoiceSource = Choices | ((values: Values) => Choices);
@@ -239,7 +248,7 @@ export function createCatalogIndex(data: CatalogData, revision: unknown = Symbol
     get equipmentMappings() { return identity.mappings; }, equipmentItems,
     equipmentCode: codeForItem,
     equipmentById, equipmentEntry: identity.equipmentEntry, matchEquipment, resolveEquipmentCode,
-    resolveFieldChoices,
+    resolveFieldChoices, choiceParents: choiceParents as ReadonlyMap<string, string>,
   });
 }
 export type CatalogIndex = ReturnType<typeof createCatalogIndex>;
